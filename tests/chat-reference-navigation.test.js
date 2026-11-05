@@ -1,6 +1,6 @@
 import { expect, test } from '@jest/globals';
 import fs from 'node:fs';
-import { openChatReference } from '../public/scripts/chat-reference-navigation.js';
+import { openChatReference, selectListedGroupChat } from '../public/scripts/chat-reference-navigation.js';
 
 test('a character branch opens by UUID even when its displayed label is stale or resembles another identifier', async () => {
     const chats = new Map([['branch-uuid', { name: 'Renamed branch', messages: ['Preserved'] }], ['other-uuid', { name: 'Old branch label', messages: ['Other chat'] }]]);
@@ -20,6 +20,15 @@ test('a group branch selects by UUID and missing immutable identity fails before
     expect(calls).toEqual([['group-uuid', 'branch-uuid']]);
     await expect(openChatReference({ label: 'Only a title' }, { groupId: 'group-uuid', openGroupChat })).rejects.toThrow('immutable');
     expect(calls).toHaveLength(1);
+});
+test('explicit group navigation overrides current selection and never resolves a title as identity', () => {
+    const chats = [{ chatId: 'a', name: 'b' }, { chatId: 'b', name: 'Other', current: true }];
+    expect(selectListedGroupChat(chats, 'a', 'b')).toBe(chats[0]);
+    expect(selectListedGroupChat(chats, null, 'a')).toBe(chats[1]);
+    expect(() => selectListedGroupChat(chats, 'missing', 'b')).toThrow(expect.objectContaining({ code: 'CHAT_NOT_FOUND' }));
+    expect(() => selectListedGroupChat(chats, 'Other')).toThrow('not found');
+    expect(selectListedGroupChat([{ chatId: 'a' }, { chatId: 'b' }], null, 'b').chatId).toBe('b');
+    expect(selectListedGroupChat([])).toBeUndefined();
 });
 test('the native branch action retains a typed target while the public Timelines helper keeps returning a UUID', () => {
     const source = fs.readFileSync(new URL('../public/scripts/bookmarks.js', import.meta.url), 'utf8');

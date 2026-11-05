@@ -1,4 +1,5 @@
 import { Fuse } from '../lib.js';
+import { selectListedGroupChat } from './chat-reference-navigation.js';
 
 import {
     shuffle,
@@ -251,9 +252,10 @@ async function validateGroup(group) {
  * Loads the chat messages for a specific group.
  * @param {string} groupId - The ID of the group to load chat messages for.
  * @param {boolean} reload - Whether to reload the group chat after loading.
+ * @param {string|null} requestedChatId - Explicit immutable chat UUID when navigating.
  * @returns {Promise<void>} A promise that resolves when the chat messages have been loaded.
  */
-export async function getGroupChat(groupId, reload = false) {
+export async function getGroupChat(groupId, reload = false, requestedChatId = null) {
     const group = groups.find((x) => x.id === groupId);
     if (!group) {
         console.warn('Group not found', groupId);
@@ -268,9 +270,7 @@ export async function getGroupChat(groupId, reload = false) {
         body: JSON.stringify({ kind: 'group', ownerKey: group.id }) });
     if (!listResponse.ok) throw new Error('Could not list the group\'s SQLite chats.');
     const persistedChats = (await listResponse.json()).chats || [];
-    const selected = persistedChats.find(item => item.current)
-        || persistedChats.find(item => item.chatId === group.chat_id || item.name === group.chat_id)
-        || persistedChats[0];
+    const selected = selectListedGroupChat(persistedChats, requestedChatId, group.chat_id);
     if (!selected) {
         await createNewGroupChat(group.id);
         return;
@@ -2203,7 +2203,7 @@ export async function openGroupChat(groupId, chatId) {
     updateChatMetadata({}, true);
 
     await editGroup(groupId, true, false);
-    await getGroupChat(groupId);
+    await getGroupChat(groupId, false, chatId);
 }
 
 /**

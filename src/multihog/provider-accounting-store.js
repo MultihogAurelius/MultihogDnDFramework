@@ -23,9 +23,10 @@ export function recordProviderAccounting(repository, context, event) {
         const db = repository.database, now = Date.now();
         if (event.phase === 'start') {
             const owner = context.kind === 'generation'
-                ? db.prepare('SELECT run_id, status, lease_token FROM multihog_generation_jobs WHERE id=?').get(jobId)
-                : db.prepare('SELECT id AS run_id, status, lease_token FROM multihog_utility_runs WHERE id=?').get(runId);
-            if (!owner || owner.run_id !== runId || owner.status !== 'running' || !context.leaseToken || owner.lease_token !== context.leaseToken) {
+                ? db.prepare('SELECT run_id, status, lease_token, lease_expires_at FROM multihog_generation_jobs WHERE id=?').get(jobId)
+                : db.prepare('SELECT id AS run_id, status, lease_token, lease_expires_at FROM multihog_utility_runs WHERE id=?').get(runId);
+            if (!owner || owner.run_id !== runId || owner.status !== 'running' || !context.leaseToken
+                || owner.lease_token !== context.leaseToken || Number(owner.lease_expires_at) <= now) {
                 throw new MultihogStateError('Provider request no longer owns its execution lease.', 'GENERATION_JOB_LEASE_CONFLICT', 409);
             }
             db.prepare(`INSERT INTO multihog_provider_accounting VALUES (?, ?, ?, ?, ?, NULL, 'pending', 'pending', ?, ?)`)
@@ -54,4 +55,12 @@ export function readProviderAccounting(database, kind, runId) {
             return { requestId: row.id, jobId: row.job_id, status: row.status, footprint, usage,
                 usageStatus: row.usage_status === 'reported' && !usage ? 'invalid' : row.usage_status };
         });
+}
+
+/** Close open measurements when their worker lease expires. A late trailer may still supply usage. */
+export function cancelExpiredProviderAccounting(database, { jobId = null, utilityRunId = null, now }) {
+    database.prepare(`UPDATE multihog_provider_accounting
+        SET status = 'cancelled', usage_status = 'missing', updated_at = ?
+        WHERE status = 'pending' AND (job_id = ? OR utility_run_id = ?)`)
+        .run(now, jobId, utilityRunId);
 }

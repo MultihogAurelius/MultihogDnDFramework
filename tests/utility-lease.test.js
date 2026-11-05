@@ -7,6 +7,7 @@ import { ChatStateRepository } from '../src/chat-state/repository.js';
 import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
 import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js';
+import { measureProviderRequest } from '../src/multihog/provider-accounting.js';
 
 describe('utility job lease ownership', () => {
     let directories, app, chats, lore, repository, queued, clock;
@@ -46,6 +47,16 @@ describe('utility job lease ownership', () => {
         expect(row(repository).lease_expires_at).toBe(expires);
         clock = expires;
         expect(() => repository.renewUtilityLease({ runId: run.id, leaseToken: run.leaseToken })).toThrow(expect.objectContaining({ code: 'UTILITY_LEASE_CONFLICT' }));
+    });
+    test('an expired utility worker closes its open provider measurement before retrying', () => {
+        const run = repository.claimNextUtilityRun();
+        const requestId = crypto.randomUUID();
+        repository.recordProviderAccounting({ kind: 'utility', runId: run.id, leaseToken: run.leaseToken },
+            { phase: 'start', requestId, footprint: measureProviderRequest({ model: 'test/model', messages: [] }) });
+        clock = row(repository).lease_expires_at;
+        expect(repository.claimNextUtilityRun()).toBeNull();
+        expect(repository.getUtilityRun(run.id)).toMatchObject({ status: 'waiting_retry',
+            providerAccounting: [{ requestId, status: 'cancelled', usageStatus: 'missing', usage: null }] });
     });
     test('cancelled work cannot be resurrected through renewal', () => {
         const run = repository.claimNextUtilityRun();

@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { recordProviderAccounting, readProviderAccounting } from './provider-accounting-store.js';
+import { cancelExpiredProviderAccounting, recordProviderAccounting, readProviderAccounting } from './provider-accounting-store.js';
 import { readNativeGenerationProfile } from './native-profile-capture.js';
 import { reconcileMemoActorBindings, memoHistoryValue, memoHistoryText, decodeMemoHistory, prepareMemoActorRename, validateMemoActorBindings } from './memo-actors.js';
 import { appendCompanionTranscript, assertNoCompanionRun, finishCompanionRun, saveCompanionProgress } from './companion-run.js';
@@ -1997,6 +1997,7 @@ export class MultihogRepository {
                 const expiredRuns = this.database.prepare(`SELECT * FROM multihog_utility_runs
                     WHERE status = 'running' AND lease_expires_at <= ?`).all(now);
                 for (const run of expiredRuns) {
+                    cancelExpiredProviderAccounting(this.database, { utilityRunId: run.id, now });
                     this.#failUtilityWithinTransaction(run, {
                         code: 'UTILITY_LEASE_EXPIRED',
                         message: 'The utility worker did not finish before its lease expired.',
@@ -2465,6 +2466,7 @@ export class MultihogRepository {
                 const expiredJobs = this.database.prepare(`SELECT * FROM multihog_generation_jobs
                 WHERE status = 'running' AND lease_expires_at <= ?`).all(now);
                 for (const job of expiredJobs) {
+                    cancelExpiredProviderAccounting(this.database, { jobId: job.id, now });
                     this.#failJobWithinTransaction(job, { code: 'GENERATION_JOB_LEASE_EXPIRED',
                         message: 'The worker did not finish before its lease expired.' }, now);
                 }

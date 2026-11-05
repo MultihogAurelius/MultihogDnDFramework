@@ -85,6 +85,34 @@ describe('durable generation bookkeeping', () => {
         expect(multihog.database.prepare('SELECT COUNT(*) AS count FROM multihog_provider_accounting').get().count).toBe(0);
     });
 
+    test('restart expires an unfinished provider measurement without changing a completed request', () => {
+        const { context, start, queued } = accountingFixture();
+        const completed = { ...start, requestId: crypto.randomUUID() };
+        multihog.recordProviderAccounting(context, completed);
+        multihog.recordProviderAccounting(context, { phase: 'finish', requestId: completed.requestId, outcome: 'completed' });
+        multihog.recordProviderAccounting(context, start);
+        const deadline = multihog.database.prepare('SELECT lease_expires_at FROM multihog_generation_jobs WHERE id=?')
+            .get(context.jobId).lease_expires_at;
+        close();
+        open();
+        const clock = jest.spyOn(Date, 'now').mockReturnValue(deadline - 1);
+        try {
+            expect(multihog.claimNextJob()).toBeNull();
+            expect(multihog.getGenerationRun(queued.runId).providerAccounting.at(-1).status).toBe('pending');
+            clock.mockReturnValue(deadline);
+            expect(() => multihog.recordProviderAccounting(context, { ...start, requestId: crypto.randomUUID() }))
+                .toThrow(expect.objectContaining({ code: 'GENERATION_JOB_LEASE_CONFLICT' }));
+            expect(multihog.claimNextJob()).toBeNull();
+            expect(multihog.getGenerationRun(queued.runId).providerAccounting).toMatchObject([
+                { requestId: completed.requestId, status: 'completed', usageStatus: 'missing' },
+                { requestId: start.requestId, status: 'cancelled', usageStatus: 'missing', usage: null },
+            ]);
+            expect(multihog.recordProviderAccounting(context, { phase: 'finish', requestId: start.requestId,
+                outcome: 'completed', usage: { promptTokens: 12, completionTokens: 3, totalTokens: 15 } }))
+                .toMatchObject({ status: 'completed', usageStatus: 'reported' });
+        } finally { clock.mockRestore(); }
+    });
+
     test('request metrics and late reported usage survive corruption replay without changing frozen prompts', async () => {
         const { context, start, queued } = accountingFixture();
         await maintainRecoveryBases(chats);

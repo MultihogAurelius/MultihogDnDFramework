@@ -38,6 +38,9 @@ export function readWorldInfoFile(directories, worldInfoName, allowDummy) {
 }
 
 function sendLorebookError(response, error) {
+    if (error?.code === 'DATABASE_UNAVAILABLE') {
+        return response.status(503).json({ error: error.message, code: error.code });
+    }
     if (error instanceof LorebookError) {
         return response.status(error.status).json({ error: error.message, code: error.code, details: error.details });
     }

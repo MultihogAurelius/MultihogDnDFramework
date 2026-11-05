@@ -4,6 +4,7 @@ import path from 'node:path';
 import { DOCUMENT_TYPES, SINGLETON_DOCUMENT_KEY } from './document-types.js';
 import { AppStateError } from './errors.js';
 import { AppStateRepository } from './repository.js';
+import { assertUserStateAvailable } from '../user-state/initialization.js';
 import { getAllUserHandles, getUserDirectories } from '../users.js';
 
 const repositories = new Map();
@@ -27,6 +28,7 @@ export async function initializeAppState() {
 export function initializeAppStateRoot(userRoot) {
     if (repositories.has(userRoot)) return repositories.get(userRoot);
     try {
+        assertUserStateAvailable(userRoot);
         const repository = new AppStateRepository(userRoot);
         if (!repository.getDocument(DOCUMENT_TYPES.NATIVE_SETTINGS, SINGLETON_DOCUMENT_KEY)) {
             repository.commitDocument({

@@ -5,6 +5,7 @@ import { MultihogStateError } from './errors.js';
 import { GenerationCoordinator } from './generation-coordinator.js';
 import { createProviderDispatcher } from './provider-dispatch.js';
 import { MultihogRepository } from './repository.js';
+import { assertUserStateAvailable } from '../user-state/initialization.js';
 
 const repositories = new Map();
 const coordinators = new Map();
@@ -29,6 +30,7 @@ export function initializeMultihogRoot(userRoot, options = {}) {
     const priorFailure = failures.get(userRoot);
     if (priorFailure) throw priorFailure;
     try {
+        assertUserStateAvailable(userRoot);
         const repository = new MultihogRepository(userRoot);
         repositories.set(userRoot, repository);
         const directories = options.directories || null;

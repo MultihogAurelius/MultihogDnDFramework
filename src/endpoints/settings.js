@@ -10,7 +10,7 @@ import { getFileNameValidationFunction } from '../middleware/validateFileName.js
 import { createDatabaseBackup, createScheduledBackups, listDatabaseBackups, maintainScheduledBackups } from '../app-state/backup.js';
 import { DOCUMENT_TYPES, SINGLETON_DOCUMENT_KEY } from '../app-state/document-types.js';
 import { AppStateError } from '../app-state/errors.js';
-import { getAppStateRepository } from '../app-state/registry.js';
+import { getAppStateRepository, getAppStateStatus } from '../app-state/registry.js';
 import { getLorebookRepository } from '../lorebooks/registry.js';
 
 const ENABLE_EXTENSIONS = !!getConfigValue('extensions.enabled', true, 'boolean');
@@ -259,7 +259,9 @@ router.post('/restore-snapshot', getFileNameValidationFunction('name'), async (r
  */
 export async function init() {
     for (const handle of await getAllUserHandles()) {
-        const repository = getAppStateRepository(getUserDirectories(handle).root);
+        const { root } = getUserDirectories(handle);
+        if (!getAppStateStatus(root).healthy) continue;
+        const repository = getAppStateRepository(root);
         const backupDay = await createScheduledBackups(repository);
         scheduleBackups(handle, backupDay);
     }

@@ -4,6 +4,8 @@ Verbatim historical records extracted from `Stage 1D refactor_redesign.md` on 20
 
 ## 2026-11-05
 
+An unrecoverable unified database now blocks all first-party repositories for that user while leaving the HTTP listener available for recovery. Port 18090 served Chromium's recovery screen from an isolated root with an invalid primary and no backups. Chat creation, campaign commit and lore edit returned 503 DATABASE_UNAVAILABLE. The browser made no chat-load or Multihog bootstrap request, and the invalid primary's bytes were unchanged. Three focused Core suites passed 22 tests.
+
 The periodic backup task now creates daily and weekly backups when the UTC date rolls over, while continuing recovery-base checks between rollovers. Overlapping timer ticks are skipped until the active maintenance finishes. A same-repository fixture crossed Sunday midnight, verified both calendar generations and confirmed the newer daily backup covered a commit made after the old one. Core chat/app-state suites passed 29 tests.
 
 The FTS quick_check discrepancy reproduced in a minimal two-connection SQLite 3.50.4 WAL fixture. At the eighth short insert, the observer reported a malformed inverted index while the writer and fresh read-only connection passed and the observer's MATCH returned all eight rows. Repository health checks now verify that exact diagnostic on a fresh committed view before reporting corruption. The regression also deliberately damaged FTS shadow data and confirmed that persistent damage still fails. Focused quick-check and recovery suites passed 39 tests.

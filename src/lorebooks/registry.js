@@ -1,4 +1,5 @@
 import { LorebookRepository } from './repository.js';
+import { assertUserStateAvailable } from '../user-state/initialization.js';
 import { getAllUserHandles, getUserDirectories } from '../users.js';
 
 const repositories = new Map();
@@ -19,6 +20,7 @@ export async function initializeLorebooks() {
 
 export function initializeLorebookRoot(userRoot, worldsDirectory) {
     if (repositories.has(userRoot)) return repositories.get(userRoot);
+    assertUserStateAvailable(userRoot);
     const repository = new LorebookRepository(userRoot, { worldsDirectory });
     repositories.set(userRoot, repository);
     failures.delete(userRoot);

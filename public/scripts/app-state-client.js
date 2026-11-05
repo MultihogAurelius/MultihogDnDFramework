@@ -183,7 +183,7 @@ export class AppStateClient {
             const response = await this.post('/api/app-state/backups/list', {});
             const backups = response.ok ? await response.json() : [];
             if (!backups.length) {
-                container.textContent = 'No whole-database backup is available. The quarantined legacy import remains under this user’s backups folder.';
+                container.textContent = 'No whole-database backup is available.';
                 return;
             }
             container.textContent = '';

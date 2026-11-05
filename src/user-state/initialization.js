@@ -3,6 +3,19 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { userStateDatabasePath } from './paths.js';
 
+const unavailableRoots = new Map();
+
+export function markUserStateUnavailable(userRoot, error) {
+    unavailableRoots.set(userRoot, error);
+}
+
+export function assertUserStateAvailable(userRoot) {
+    const failure = unavailableRoots.get(userRoot);
+    if (failure) throw Object.assign(new Error(failure.message, { cause: failure }), {
+        code: 'DATABASE_UNAVAILABLE', status: 503,
+    });
+}
+
 function verifyDatabase(databasePath) {
     const database = new DatabaseSync(databasePath, {
         allowExtension: false,

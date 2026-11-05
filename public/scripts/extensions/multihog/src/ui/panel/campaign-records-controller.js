@@ -81,7 +81,7 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
             const staleBadge = document.createElement('div');
             staleBadge.className = 'rt-agent-manifest-stale';
             staleBadge.style.cssText = 'display:' + (opts.stale ? 'block' : 'none') + '; font-size:9px; color:#ffa500; font-style:italic;';
-            staleBadge.textContent = '⚠ Entry changed externally — save discards external changes or cancel to reload.';
+            staleBadge.textContent = 'Unsaved edits. If this entry changed elsewhere, cancel and reopen it before saving.';
             body.appendChild(staleBadge);
 
             // ── Read-only view (default when expanded) ─────────────────
@@ -270,6 +270,10 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
                         if (snap.keys !== undefined) keysInp.value = snap.keys;
                         if (snap.content !== undefined) contentArea.value = snap.content;
                     }
+                    _openEntries.add(item.id);
+                    body.style.display = 'flex';
+                    entryHdr.style.background = 'rgba(255,255,255,0.05)';
+                    entryHdr.parentElement?.classList.add('open');
                     readPane.style.display = 'none';
                     editPane.style.display = 'flex';
                 });

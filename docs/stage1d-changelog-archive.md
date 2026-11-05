@@ -4,6 +4,8 @@ Verbatim historical records extracted from `Stage 1D refactor_redesign.md` on 20
 
 ## 2026-11-05
 
+Utility generation and native manual jobs now share direct core connection and preset lookup. The shared resolver no longer consults extension context. A live fixture exposed that serialized native presets use keys such as temperature and top_p; normalization now applies them and retains the internal-name fallback. Focused Core passed 5 suites / 89 tests. Isolated Chromium on port 18094 loaded the Stage 1D Profile Smoke preset, preserved the fixture profile model, applied the saved temperature and explicit output cap, and captured the expected list/save calls without page errors. The test used fixture profile responses and made no provider request.
+
 Removed the remaining direct extension context lookups from the Multihog module trees. The API checklist reads core API state and events, lore/card/Companion requests use core headers, and map/visual/dice dialogs use core Popup. The architecture test now guards both trees. Full Browser passed 324 files / 2,058 tests. Isolated Chromium on port 18093 mounted both panels with no page errors. The shared utility profile resolver still defaults to extension context.
 
 Panel Builder, card events, World Progression controls, Scene View and Tracker rendering now import core dialogs, chat, macro substitution and Stop directly. The unused panel full-book fetch and dialog fallbacks were removed. Full Browser passed 324 files / 2,057 tests. A production scan still found ten extension-context lookups in other first-party modules.

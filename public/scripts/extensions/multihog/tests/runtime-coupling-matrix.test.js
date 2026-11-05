@@ -138,7 +138,10 @@ describe('runtime coupling matrix', () => {
     });
 
     it('keeps first-party modules off the extension context', () => {
-        for (const file of SCAN_ROOTS.flatMap(productionFiles)) {
+        const files = [...SCAN_ROOTS.flatMap(productionFiles),
+            new URL('../../../generation-client.js', import.meta.url),
+            new URL('../../../native-generation-profile.js', import.meta.url)];
+        for (const file of files) {
             expect(readFileSync(file, 'utf8'), file).not.toMatch(/\bSillyTavern\s*\??\.\s*getContext\b|['"][^'"]*st-context\.js['"]/);
         }
     });

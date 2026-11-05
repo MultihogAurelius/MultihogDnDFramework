@@ -664,7 +664,10 @@ describe('browser generation subscriber', () => {
                 }] } },
                 CONNECT_API_MAP: { openrouter: { selected: 'openai', source: 'openrouter' } },
                 getPresetManager: () => ({
-                    getCompletionPresetByName: name => name === 'Utility' ? { temp_openai: 0.2 } : null,
+                    getCompletionPresetByName: name => name === 'Utility' ? {
+                        temperature: 0.2, presence_penalty: 0.3, frequency_penalty: 0.4,
+                        top_p: 0.8, top_k: 20, min_p: 0.1, top_a: 0.2, repetition_penalty: 1.1,
+                    } : null,
                 }),
                 getRequestHeaders: () => ({ 'X-CSRF-Token': 'test' }),
             },
@@ -674,7 +677,10 @@ describe('browser generation subscriber', () => {
         expect(profile).toMatchObject({
             id: expect.stringMatching(/^st-utility-[a-f0-9]{64}$/),
             provider: 'openrouter', revision: 1,
-            config: { model: 'small/model', temperature: 0.2 },
+            config: {
+                model: 'small/model', temperature: 0.2, presence_penalty: 0.3, frequency_penalty: 0.4,
+                top_p: 0.8, top_k: 20, min_p: 0.1, top_a: 0.2, repetition_penalty: 1.1,
+            },
             secretRefs: { apiKey: { key: 'api_key_openrouter', id: 'named-key' } },
         });
         expect(requests[1].url).toBe('/api/multihog/profiles/save');

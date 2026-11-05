@@ -4,7 +4,7 @@ vi.mock('../../../chat-state-client.js', () => ({ getChatViewSignal: () => servi
 vi.mock('../../../../script.js', () => ({ getRequestHeaders: () => ({ 'Content-Type': 'application/json' }) }));
 vi.mock('../src/state/sqlite-state-store.js', () => ({ flushStateSaves: services.flush }));
 vi.mock('../../../multihog/utility-editor-context.js', () => ({ captureUtilityEditorContext: services.capture, assertUtilityEditorContext: services.assert }));
-vi.mock('../../../generation-client.js', () => ({ resolveUtilityGenerationProfile: services.profile }));
+vi.mock('../../../native-generation-profile.js', () => ({ resolveNativeUtilityProfile: services.profile }));
 vi.mock('../../../multihog/utility-generation-client.js', () => ({ runUtilityGeneration: services.run }));
 import { generateGameSystemPreview } from '../../../multihog/game-system-generation-client.js';
 

@@ -2,7 +2,7 @@ import { getChatViewSignal } from '../chat-state-client.js';
 import { getRequestHeaders } from '../../script.js';
 import { flushStateSaves } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { captureUtilityEditorContext, assertUtilityEditorContext } from './utility-editor-context.js';
-import { resolveUtilityGenerationProfile } from '../generation-client.js';
+import { resolveNativeUtilityProfile } from '../native-generation-profile.js';
 import { runUtilityGeneration } from './utility-generation-client.js';
 
 /** Wizard jobs produce reviewed previews, never automatic configuration writes. */
@@ -21,7 +21,7 @@ export async function generateGameSystemPreview(intent, { context: capturedConte
     };
     assertCurrent();
     const settings = context.globalView.value, headers = getRequestHeaders();
-    const profile = await resolveUtilityGenerationProfile({ settings: {
+    const profile = await resolveNativeUtilityProfile({ settings: {
         connectionSource: settings.gameSystemWizardConnectionSource || 'default', connectionProfileId: settings.gameSystemWizardConnectionProfileId || '',
         completionPresetId: settings.gameSystemWizardCompletionPresetId || '', maxTokens: settings.maxTokens, debugMode: settings.debugMode,
     }, headers, profileKey: 'game-system-preview' });

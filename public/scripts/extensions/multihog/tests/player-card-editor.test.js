@@ -3,7 +3,7 @@ const state = vi.hoisted(() => ({ read: vi.fn(), commit: vi.fn(), capture: vi.fn
 vi.mock('../src/state/sqlite-state-store.js', () => ({ readStateComponent: state.read, commitCampaignValues: state.commit }));
 vi.mock('../../../chat-state-client.js', () => ({ getChatViewSignal: () => state.signal }));
 vi.mock('../../../multihog/utility-editor-context.js', () => ({ captureUtilityEditorContext: state.capture, assertUtilityEditorContext: state.assert }));
-vi.mock('../../../generation-client.js', () => ({ resolveUtilityGenerationProfile: state.profile }));
+vi.mock('../../../native-generation-profile.js', () => ({ resolveNativeUtilityProfile: state.profile }));
 vi.mock('../../../multihog/utility-generation-client.js', () => ({ runUtilityGeneration: state.run }));
 vi.mock('../../../../script.js', () => ({ getRequestHeaders: () => ({}) }));
 import { createPlayerCardEditor } from '../../../multihog/player-card-editor.js';

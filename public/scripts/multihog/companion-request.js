@@ -1,6 +1,7 @@
 import { getRequestHeaders } from '../../script.js';
 import { getChatIdentity } from '../chat-state-client.js';
-import { AGENT_CONNECTION_BINDINGS, resolveUtilityGenerationProfile } from '../generation-client.js';
+import { AGENT_CONNECTION_BINDINGS } from '../generation-client.js';
+import { resolveNativeUtilityProfile } from '../native-generation-profile.js';
 import { readStateComponent, flushStateSaves } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { isCombatMemoActive } from './combat-state.js';
 
@@ -11,7 +12,7 @@ const fields = [...new Set([...companionFields, ...combatFields, ...Object.value
 
 /** Capture references/revisions only; the server builds prompts, history and action context. */
 export async function captureCompanionRequest(text, { identity = getChatIdentity, read = readStateComponent,
-    flush = flushStateSaves, resolveProfile = resolveUtilityGenerationProfile,
+    flush = flushStateSaves, resolveProfile = resolveNativeUtilityProfile,
     getHeaders = getRequestHeaders } = {}) {
     await flush();
     const current = identity();

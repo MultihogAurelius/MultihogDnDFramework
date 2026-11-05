@@ -6,7 +6,7 @@ vi.mock('../../../../script.js', () => ({ getRequestHeaders: () => ({ 'Content-T
 vi.mock('../src/state/sqlite-state-store.js', () => ({ readStateComponent: () => services.visual }));
 vi.mock('../../../multihog/utility-editor-context.js', () => ({ captureUtilityEditorContext: services.capture, assertUtilityEditorContext: services.assert }));
 vi.mock('../../../multihog/visual-subject-client.js', () => ({ resolveImageSubjectContext: services.resolve }));
-vi.mock('../../../generation-client.js', () => ({ resolveUtilityGenerationProfile: services.profile }));
+vi.mock('../../../native-generation-profile.js', () => ({ resolveNativeUtilityProfile: services.profile }));
 vi.mock('../../../multihog/utility-generation-client.js', () => ({ runUtilityGeneration: services.run }));
 import { generateVisualPrompt } from '../../../multihog/portrait-generation-client.js';
 

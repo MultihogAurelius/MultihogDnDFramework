@@ -5,7 +5,7 @@ vi.mock('../../../chat-state-client.js', () => ({ getChatIdentity: () => service
 vi.mock('../src/state/sqlite-state-store.js', () => ({ refreshDatabaseCampaign: services.refresh }));
 vi.mock('../../../../script.js', () => ({ getRequestHeaders: () => ({ 'Content-Type': 'application/json' }) }));
 vi.mock('../../../multihog/utility-editor-context.js', () => ({ captureUtilityEditorContext: services.capture, assertUtilityEditorContext: services.assert }));
-vi.mock('../../../generation-client.js', () => ({ resolveUtilityGenerationProfile: services.profile }));
+vi.mock('../../../native-generation-profile.js', () => ({ resolveNativeUtilityProfile: services.profile }));
 vi.mock('../../../multihog/utility-generation-client.js', () => ({ runUtilityGeneration: services.run }));
 import { createNpcCreator } from '../../../multihog/npc-creation-client.js';
 

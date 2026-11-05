@@ -1,9 +1,9 @@
-import { resolveUtilityGenerationProfile } from '../generation-client.js';
+import { resolveNativeUtilityProfile } from '../native-generation-profile.js';
 import { runUtilityGeneration } from './utility-generation-client.js';
 
 /** The browser submits intent; the durable server job owns prompts and output interpretation. */
 export async function generateTrackerTheme({ description, iterate, view, headers }) {
-    const profile = await resolveUtilityGenerationProfile({ settings: view.value, headers, profileKey: 'theme-wizard' });
+    const profile = await resolveNativeUtilityProfile({ settings: view.value, headers, profileKey: 'theme-wizard' });
     const run = await runUtilityGeneration({
         callerId: 'theme-wizard', purpose: 'Theme Wizard', scope: 'global',
         profileId: profile.id, expectedProfileRevision: profile.revision, expectedGlobalRevision: view.revision,

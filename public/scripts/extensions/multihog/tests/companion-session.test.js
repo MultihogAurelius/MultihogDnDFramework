@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../../../../script.js', () => ({ getRequestHeaders: () => ({}) }));
 import { createCompanionSession } from '../../../multihog/companion-session.js';
+vi.mock('../../../native-generation-profile.js', () => ({ resolveNativeUtilityProfile: vi.fn() }));
 import { captureCompanionRequest } from '../../../multihog/companion-request.js';
 
 describe('detachable durable Companion viewer', () => {

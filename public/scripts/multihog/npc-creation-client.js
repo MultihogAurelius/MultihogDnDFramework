@@ -2,7 +2,7 @@ import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { refreshDatabaseCampaign } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { getRequestHeaders } from '../../script.js';
 import { captureUtilityEditorContext, assertUtilityEditorContext } from './utility-editor-context.js';
-import { resolveUtilityGenerationProfile } from '../generation-client.js';
+import { resolveNativeUtilityProfile } from '../native-generation-profile.js';
 import { runUtilityGeneration } from './utility-generation-client.js';
 
 const conflict = () => Object.assign(new Error('The NPC creator context changed. Reopen it before adding.'), { code: 'REVISION_CONFLICT' });
@@ -58,7 +58,7 @@ export async function createNpcCreator(bookName) {
             const settings = context.globalView.value;
             const headers = getRequestHeaders();
             const callerId = `panel-npc-${mode}`;
-            const profile = await resolveUtilityGenerationProfile({ settings: {
+            const profile = await resolveNativeUtilityProfile({ settings: {
                 connectionSource: settings.routerConnectionSource ?? 'default', connectionProfileId: settings.routerConnectionProfileId || '',
                 completionPresetId: settings.routerCompletionPresetId || '', maxTokens: settings.routerMaxTokens || 0, debugMode: settings.debugMode,
             }, headers, profileKey: callerId });

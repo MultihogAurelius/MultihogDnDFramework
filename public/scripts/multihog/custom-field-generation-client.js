@@ -1,8 +1,8 @@
-import { resolveUtilityGenerationProfile } from '../generation-client.js';
+import { resolveNativeUtilityProfile } from '../native-generation-profile.js';
 import { runUtilityGeneration } from './utility-generation-client.js';
 
 export async function generateCustomField({ description, view, context = null, headers }) {
-    const profile = await resolveUtilityGenerationProfile({ settings: view.value, headers, profileKey: 'custom-field-ai' });
+    const profile = await resolveNativeUtilityProfile({ settings: view.value, headers, profileKey: 'custom-field-ai' });
     const run = await runUtilityGeneration({ callerId: 'custom-field-ai', purpose: 'Custom Field Creator', scope: context?.chat ? 'campaign' : 'global',
         chatId: context?.chat?.chatId, expectedChatRevision: context?.chat?.revision, expectedCampaignRevision: context?.campaignView?.revision,
         profileId: profile.id, expectedProfileRevision: profile.revision, expectedGlobalRevision: view.revision,

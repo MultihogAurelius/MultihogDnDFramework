@@ -3,7 +3,7 @@ const services = vi.hoisted(() => ({ identity: { state: 'loaded', chatId: 'campa
     capture: vi.fn(), assert: vi.fn(), profile: vi.fn(), run: vi.fn() }));
 vi.mock('../../../chat-state-client.js', () => ({ getChatIdentity: () => services.identity, getChatViewSignal: () => services.signal }));
 vi.mock('../../../multihog/utility-editor-context.js', () => ({ captureUtilityEditorContext: services.capture, assertUtilityEditorContext: services.assert }));
-vi.mock('../../../generation-client.js', () => ({ resolveUtilityGenerationProfile: services.profile }));
+vi.mock('../../../native-generation-profile.js', () => ({ resolveNativeUtilityProfile: services.profile }));
 vi.mock('../../../multihog/utility-generation-client.js', () => ({ runUtilityGeneration: services.run }));
 vi.mock('../../../../script.js', () => ({ getRequestHeaders: () => ({ 'Content-Type': 'application/json' }) }));
 import { createNpcEntryEditor } from '../../../multihog/npc-entry-editor.js';

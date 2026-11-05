@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const services = vi.hoisted(() => ({ profile: vi.fn(), run: vi.fn() }));
-vi.mock('../../../generation-client.js', () => ({ resolveUtilityGenerationProfile: services.profile }));
+vi.mock('../../../native-generation-profile.js', () => ({ resolveNativeUtilityProfile: services.profile }));
 vi.mock('../../../multihog/utility-generation-client.js', () => ({ runUtilityGeneration: services.run }));
 import { generateTrackerTheme } from '../../../multihog/theme-generation-client.js';
 

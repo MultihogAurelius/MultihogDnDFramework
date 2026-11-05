@@ -1,5 +1,5 @@
 import { getChatIdentity } from '../chat-state-client.js';
-import { resolveUtilityGenerationProfile } from '../generation-client.js';
+import { resolveNativeUtilityProfile } from '../native-generation-profile.js';
 import { getRequestHeaders } from '../../script.js';
 import { getCharacterCreationConnectionSettings } from '../extensions/multihog/character-creation-connection.js';
 import { runUtilityGeneration } from './utility-generation-client.js';
@@ -29,7 +29,7 @@ export async function generateCharacterBiography({ kind, name, wordCount, hints 
     }
     const callerId = kind === 'persona-biography' ? 'character-creator-persona-bio'
         : kind === 'pc-import-minimal' ? 'character-creator-pc-import-minimal' : 'character-creator-pc-import-full';
-    const profile = await resolveUtilityGenerationProfile({ settings: getCharacterCreationConnectionSettings(context.globalView.value), headers, profileKey: callerId });
+    const profile = await resolveNativeUtilityProfile({ settings: getCharacterCreationConnectionSettings(context.globalView.value), headers, profileKey: callerId });
     assertUtilityEditorContext(context);
     const run = await runUtilityGeneration({ callerId, purpose: 'Character Biography', scope: 'campaign',
         chatId: context.chat.chatId, expectedChatRevision: context.chat.revision,

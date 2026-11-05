@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const services = vi.hoisted(() => ({ capture: vi.fn(), assert: vi.fn(), run: vi.fn(), profile: vi.fn() }));
 vi.mock('../../../chat-state-client.js', () => ({ getChatIdentity: () => ({ loadToken: 'loaded-token' }) }));
-vi.mock('../../../generation-client.js', () => ({ resolveUtilityGenerationProfile: services.profile }));
+vi.mock('../../../native-generation-profile.js', () => ({ resolveNativeUtilityProfile: services.profile }));
 vi.mock('../../../../script.js', () => ({ getRequestHeaders: () => ({ 'Content-Type': 'application/json' }) }));
 vi.mock('../character-creation-connection.js', () => ({ getCharacterCreationConnectionSettings: value => value }));
 vi.mock('../../../multihog/utility-generation-client.js', () => ({ runUtilityGeneration: services.run }));

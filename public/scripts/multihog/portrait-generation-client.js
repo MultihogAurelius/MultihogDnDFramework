@@ -3,7 +3,7 @@ import { getRequestHeaders } from '../../script.js';
 import { readStateComponent } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { captureUtilityEditorContext, assertUtilityEditorContext } from './utility-editor-context.js';
 import { resolveImageSubjectContext } from './visual-subject-client.js';
-import { resolveUtilityGenerationProfile } from '../generation-client.js';
+import { resolveNativeUtilityProfile } from '../native-generation-profile.js';
 import { runUtilityGeneration } from './utility-generation-client.js';
 
 const conflict = () => Object.assign(new Error('The portrait editor context changed. Start again from its original campaign.'), { code: 'REVISION_CONFLICT' });
@@ -29,7 +29,7 @@ export async function generateVisualPrompt(mode, label, imageContext) {
     assertCurrent();
     const settings = context.globalView.value;
     const headers = getRequestHeaders();
-    const profile = await resolveUtilityGenerationProfile({ settings: {
+    const profile = await resolveNativeUtilityProfile({ settings: {
         connectionSource: settings.portraitConnectionSource ?? 'default', connectionProfileId: settings.portraitConnectionProfileId || '',
         completionPresetId: settings.portraitCompletionPresetId || '', maxTokens: settings.maxTokens, debugMode: settings.debugMode,
     }, headers, profileKey: 'portrait-subject' });

@@ -1,6 +1,6 @@
 import { readStateComponent, commitCampaignValues } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { captureUtilityEditorContext, assertUtilityEditorContext } from './utility-editor-context.js';
-import { resolveUtilityGenerationProfile } from '../generation-client.js';
+import { resolveNativeUtilityProfile } from '../native-generation-profile.js';
 import { runUtilityGeneration } from './utility-generation-client.js';
 import { getRequestHeaders } from '../../script.js';
 import { getChatViewSignal } from '../chat-state-client.js';
@@ -37,7 +37,7 @@ export function createPlayerCardEditor() {
             if (!context.chat || context.chat.chatId !== view.scopeId || context.trackerView.revision !== view.revision) throw conflict();
             const settings = context.globalView.value;
             const headers = getRequestHeaders();
-            const profile = await resolveUtilityGenerationProfile({ settings: {
+            const profile = await resolveNativeUtilityProfile({ settings: {
                 connectionSource: settings.routerConnectionSource ?? 'default', connectionProfileId: settings.routerConnectionProfileId || '',
                 completionPresetId: settings.routerCompletionPresetId || '', maxTokens: settings.routerMaxTokens || 0, debugMode: settings.debugMode,
             }, headers, profileKey: 'panel-pc-ai-edit' });

@@ -274,7 +274,7 @@ import { loader } from './scripts/action-loader.js';
 import { BulkEditOverlay } from './scripts/BulkEditOverlay.js';
 import { initTextGenModels } from './scripts/textgen-models.js';
 import { appendFileContent, hasPendingFileAttachment, populateFileAttachment, decodeStyleTags, encodeStyleTags, isExternalMediaAllowed, preserveNeutralChat, restoreNeutralChat, formatCreatorNotes, initChatUtilities, addDOMPurifyHooks } from './scripts/chats.js';
-import { getPresetManager, initPresetManager } from './scripts/preset-manager.js';
+import { initPresetManager } from './scripts/preset-manager.js';
 import { evaluateMacros, getLastMessageId, initMacros } from './scripts/macros.js';
 import { currentUser, setUserControls } from './scripts/user.js';
 import { POPUP_RESULT, POPUP_TYPE, Popup, callGenericPopup, fixToastrForDialogs } from './scripts/popup.js';
@@ -312,10 +312,10 @@ import {
     canStartServerGeneration,
     isTerminalGenerationStatus,
     resolveNarratorGenerationProfile,
-    resolveUtilityGenerationProfile,
     syncAgentGenerationProfiles,
     getServerArchitectReferences,
 } from './scripts/generation-client.js';
+import { resolveNativeUtilityProfile } from './scripts/native-generation-profile.js';
 import { createGenerationSession } from './scripts/multihog/generation-session.js';
 import { createTrackerTaskController } from './scripts/multihog/tracker-task-controller.js';
 import { createManualTaskController } from './scripts/multihog/manual-task-controller.js';
@@ -2041,8 +2041,7 @@ async function submitServerImpersonation(options) {
         await flushFirstPartyMultihogState();
         signal.throwIfAborted();
         const content = await generateImpersonation({ prefix, options, signal, headers: getRequestHeaders(),
-            resolveProfile: () => resolveUtilityGenerationProfile({ profileKey: 'native-impersonation', headers: getRequestHeaders(),
-                context: { mainApi: main_api, chatCompletionSettings: oai_settings, getChatCompletionModel, getPresetManager } }) });
+            resolveProfile: () => resolveNativeUtilityProfile({ profileKey: 'native-impersonation' }) });
         signal.throwIfAborted();
         if (String($('#send_textarea').val() || '') !== prefix) {
             throw Object.assign(new Error('The composer changed while its draft was generated. Your text was kept.'), { code: 'REVISION_CONFLICT' });
@@ -2074,9 +2073,7 @@ registerQueuedGenerationObserver(async ({ chatId }) => {
 
 registerTrackerTaskController(createTrackerTaskController({
     session: generationSession, flush: flushFirstPartyMultihogState, readConnection: () => readFirstPartyAgentConnection('state-tracker'),
-    resolveProfile: settings => resolveUtilityGenerationProfile({ settings, profileKey: 'manual-tracker',
-        headers: getRequestHeaders(), context: { mainApi: main_api, chatCompletionSettings: oai_settings,
-            getChatCompletionModel, getPresetManager } }),
+    resolveProfile: settings => resolveNativeUtilityProfile({ settings, profileKey: 'manual-tracker' }),
     refresh: refreshFirstPartyCampaign,
 }));
 
@@ -2084,9 +2081,7 @@ registerEvolutionTaskController(createManualTaskController({
     session: generationSession, submitTask: options => generationSession.submitEvolution(options), label: 'Map Evolution', kind: 'map-evolution',
     flush: flushFirstPartyMultihogState,
     readConnection: () => readFirstPartyAgentConnection('map-evolution'),
-    resolveProfile: settings => resolveUtilityGenerationProfile({ settings, profileKey: 'manual-map-evolution',
-        headers: getRequestHeaders(), context: { mainApi: main_api, chatCompletionSettings: oai_settings,
-            getChatCompletionModel, getPresetManager } }),
+    resolveProfile: settings => resolveNativeUtilityProfile({ settings, profileKey: 'manual-map-evolution' }),
     refresh: refreshFirstPartyCampaign,
 }));
 
@@ -2094,9 +2089,7 @@ registerLorebookTaskController(createManualTaskController({
     session: generationSession, submitTask: options => generationSession.submitLorebook(options), label: 'Lorebook Agent', kind: 'lorebook-agent',
     flush: flushFirstPartyMultihogState,
     readConnection: () => readFirstPartyAgentConnection('lorebook-agent'),
-    resolveProfile: settings => resolveUtilityGenerationProfile({ settings, profileKey: 'manual-lorebook',
-        headers: getRequestHeaders(), context: { mainApi: main_api, chatCompletionSettings: oai_settings,
-            getChatCompletionModel, getPresetManager } }),
+    resolveProfile: settings => resolveNativeUtilityProfile({ settings, profileKey: 'manual-lorebook' }),
     refresh: refreshFirstPartyCampaign,
 }));
 
@@ -2104,9 +2097,7 @@ registerUpdaterTaskController(createManualTaskController({
     session: generationSession, submitTask: options => generationSession.submitUpdater(options), label: 'Map Updater', kind: 'map-updater',
     flush: flushFirstPartyMultihogState,
     readConnection: () => readFirstPartyAgentConnection('map-updater'),
-    resolveProfile: settings => resolveUtilityGenerationProfile({ settings, profileKey: 'manual-map-updater',
-        headers: getRequestHeaders(), context: { mainApi: main_api, chatCompletionSettings: oai_settings,
-            getChatCompletionModel, getPresetManager } }),
+    resolveProfile: settings => resolveNativeUtilityProfile({ settings, profileKey: 'manual-map-updater' }),
     refresh: refreshFirstPartyCampaign,
 }));
 
@@ -2114,9 +2105,7 @@ registerArchitectTaskController({ ...createManualTaskController({
     session: generationSession, submitTask: options => generationSession.submitArchitect(options), label: 'Map Architect', kind: 'map-architect',
     flush: flushFirstPartyMultihogState,
     readConnection: () => readFirstPartyAgentConnection('map-architect'),
-    resolveProfile: settings => resolveUtilityGenerationProfile({ settings, profileKey: 'manual-map-architect',
-        headers: getRequestHeaders(), context: { mainApi: main_api, chatCompletionSettings: oai_settings,
-            getChatCompletionModel, getPresetManager } }),
+    resolveProfile: settings => resolveNativeUtilityProfile({ settings, profileKey: 'manual-map-architect' }),
     refresh: refreshFirstPartyCampaign,
 }), references: identity => getServerArchitectReferences({ identity, headers: getRequestHeaders() }) });
 
@@ -2124,9 +2113,7 @@ registerWorldTaskController(createManualTaskController({
     session: generationSession, submitTask: options => generationSession.submitWorld(options), label: 'World Progression', kind: 'world-progression',
     flush: flushFirstPartyMultihogState,
     readConnection: () => readFirstPartyAgentConnection('world-progression'),
-    resolveProfile: settings => resolveUtilityGenerationProfile({ settings, profileKey: 'manual-world-progression',
-        headers: getRequestHeaders(), context: { mainApi: main_api, chatCompletionSettings: oai_settings,
-            getChatCompletionModel, getPresetManager } }),
+    resolveProfile: settings => resolveNativeUtilityProfile({ settings, profileKey: 'manual-world-progression' }),
     refresh: refreshFirstPartyCampaign,
 }));
 

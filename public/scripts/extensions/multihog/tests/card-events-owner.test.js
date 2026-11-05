@@ -1,6 +1,7 @@
 vi.mock('../src/ui/panel/campaign-records-controller.js', () => ({ refreshCampaignRecordsView: vi.fn(async () => {}) }));
 vi.mock('../../../multihog/cyoa-settings-dialog.js', () => ({ showCyoaSettingsPopup: vi.fn() }));
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+vi.mock('../../../native-generation-profile.js', () => ({ resolveNativeUtilityProfile: vi.fn() }));
 vi.mock('../../../popup.js', () => ({ callGenericPopup: async () => 'cropped', POPUP_TYPE: { CROP: 5 } }));
 const portraits = vi.hoisted(() => ({ capture: vi.fn(), refresh: vi.fn(), quickStart: vi.fn() }));
 vi.mock('../../../multihog/tracker-view.js', () => ({ refreshRenderedView: portraits.refresh, syncMemoView: vi.fn() }));

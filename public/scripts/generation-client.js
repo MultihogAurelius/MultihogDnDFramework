@@ -382,7 +382,7 @@ async function saveProfileDraft(draft, existing, { headers, fetchImpl }) {
 
 /** Resolve a saved SQLite profile or capture the native connection without changing it. */
 export async function resolveUtilityGenerationProfile({
-    settings = {}, context = globalThis.SillyTavern?.getContext?.(), headers,
+    settings = {}, context, headers,
     fetchImpl = globalThis.fetch, profileKey = 'utility',
 } = {}) {
     await flushNativeSettingsSource();
@@ -437,12 +437,27 @@ const COMPLETION_SAMPLER_KEYS = Object.freeze([
     'top_k_openai', 'min_p_openai', 'top_a_openai', 'repetition_penalty_openai', 'seed',
     'reasoning_effort', 'show_thoughts', 'openrouter_providers', 'openrouter_allow_fallbacks',
 ]);
+const PRESET_SAMPLER_NAMES = Object.freeze({
+    temp_openai: 'temperature',
+    pres_pen_openai: 'presence_penalty',
+    freq_pen_openai: 'frequency_penalty',
+    top_p_openai: 'top_p',
+    top_k_openai: 'top_k',
+    min_p_openai: 'min_p',
+    top_a_openai: 'top_a',
+    repetition_penalty_openai: 'repetition_penalty',
+});
 
 /** Capture only sampler policy, never a preset's prompts, credentials or connection identity. */
 function captureCompletionSampler(preset) {
     if (!preset) return null;
-    return Object.fromEntries(COMPLETION_SAMPLER_KEYS.filter(key => Object.hasOwn(preset, key))
-        .map(key => [key, structuredClone(preset[key])]));
+    const sampler = {};
+    for (const key of COMPLETION_SAMPLER_KEYS) {
+        const nativeKey = PRESET_SAMPLER_NAMES[key] ?? key;
+        if (Object.hasOwn(preset, nativeKey)) sampler[key] = structuredClone(preset[nativeKey]);
+        else if (Object.hasOwn(preset, key)) sampler[key] = structuredClone(preset[key]);
+    }
+    return sampler;
 }
 
 /** Translate SillyTavern's reasoning selector into the provider-normalized server contract. */

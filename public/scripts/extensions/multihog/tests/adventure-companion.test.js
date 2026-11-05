@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+vi.mock('../../../native-generation-profile.js', () => ({ resolveNativeUtilityProfile: vi.fn() }));
 import { readFileSync } from 'node:fs';
 
 const state = vi.hoisted(() => ({ chatId: 'alpha', global: {}, campaigns: {}, commit: vi.fn(), clear: vi.fn() }));

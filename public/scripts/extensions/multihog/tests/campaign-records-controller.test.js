@@ -1,4 +1,5 @@
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
+vi.mock('../../../popup.js', () => ({ Popup: { show: { confirm: vi.fn() } } }));
 const f = vi.hoisted(() => ({ chat: 'a', signal: { aborted: false }, scene: vi.fn(), records: vi.fn(), catalog: vi.fn(), groups: vi.fn(), readScene: vi.fn() }));
 vi.mock('../../../multihog/npc-detail-dialog.js', () => ({ showNpcDetail: vi.fn() }));
 vi.mock('../../../multihog/manifest-edit-drafts.js', () => ({ manifestDrafts: vi.fn() }));

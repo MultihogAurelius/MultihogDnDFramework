@@ -1,3 +1,4 @@
+import { Popup } from '../../../../../popup.js';
 import { showNpcDetail } from '../../../../../multihog/npc-detail-dialog.js';
 import { manifestDrafts } from '../../../../../multihog/manifest-edit-drafts.js';
 import { renderRelTierRow } from '../../../../../multihog/relationship-tier-view.js';
@@ -233,7 +234,6 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
                         return;
                     }
 
-                    const { Popup } = SillyTavern.getContext();
                     const promptHtml = `
                             <div style="text-align: left; font-size: 0.9em; line-height: 1.4;">
                                 <p>You are triggering a targeted cleanup pass for <b>${escapeHtml(item.label)}</b>.</p>

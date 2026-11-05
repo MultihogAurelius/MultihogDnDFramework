@@ -1,3 +1,4 @@
+import { Popup } from '../../popup.js';
 import { DEFAULT_PC_SECTIONS } from './src/state/schema-sections.js';
 import { readCreatorPreferences, readCharacterCreationConfiguration, readCharacterCreationMemo, setCharacterCreatorPanelOpen } from '../../multihog/character-creator-state.js';
 import { saveCharacterCreatorValues, createCharacterPresetEditor } from '../../multihog/character-creator-editor.js';
@@ -670,7 +671,6 @@ export function showCharacterRollPanel(el) {
             try {
                 if (!pendingSave) {
                     const editor = await createCharacterPresetEditor();
-                    const { Popup } = SillyTavern.getContext();
                     const name = Popup?.show?.input ? await Popup.show.input('Character Creator', 'Name this preset:', 'My Preset') : prompt('Name this preset:');
                     if (!name?.trim() || !panel.isConnected) return;
                     const trimmedName = name.trim(), draft = collectCharacterCreatorDraft(panel);

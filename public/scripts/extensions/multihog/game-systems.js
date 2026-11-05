@@ -25,7 +25,7 @@ import { escapeHtml } from './memo-processor.js';
 import { renderMemoAsCards } from './renderer.js';
 import { refreshOrderList } from './ui-editors.js';
 import { getSortableDelay } from '../../utils.js';
-import { POPUP_RESULT } from '../../popup.js';
+import { Popup, POPUP_RESULT } from '../../popup.js';
 import { openManageGameCartridges } from './game-cartridges.js';
 import { flushStateSaves, approveGameSystemValues, manageGameSystemValues, commitControlRoomValues, readStateComponent } from './src/state/sqlite-state-store.js';
 import { resolvePromptSettings } from '../../multihog/managed-main.js';
@@ -311,7 +311,6 @@ export function getSectionRowDescriptor(key, settings, baseSectionMap) {
  * @returns {Promise<{tag:string, description:string, content:string, saveMode:string}|null>}
  */
 export async function showSectionEditor({ mode = 'manual', tag = '', description = '', content = '', onRegenerate = null } = {}) {
-    const { Popup } = SillyTavern.getContext();
     const editorContent = mode === 'edit' && tag
         ? unwrapManagedSectionContent(tag, content)
         : content;
@@ -491,7 +490,6 @@ export async function runAiSectionBuilder(options = {}) {
     };
 
     // Step 1: get description
-    const { Popup } = SillyTavern.getContext();
     const inputContent = `
         <div style="display:flex; flex-direction:column; gap:10px; width:100%; box-sizing:border-box;">
             <div style="font-size:13px; opacity:0.9; font-weight:bold;">✨ AI Section Builder</div>
@@ -610,7 +608,6 @@ async function iterateGameSystemDraft(wizard, options) {
 
 /** @returns {Promise<string|null>} User's iteration feedback, or null if cancelled. */
 async function promptGameSystemIterationFeedback() {
-    const { Popup } = SillyTavern.getContext();
     let feedback = '';
 
     const inputHtml = `
@@ -660,7 +657,6 @@ async function showGameSystemPreview(parsed, { description = '', isEdit = false,
     await flushStateSaves();
     assertWizardView(wizardViewSignal);
     const approvalContext = captureUtilityEditorContext({ globalFields: [] });
-    const { Popup } = SillyTavern.getContext();
     const wizard = createWizardPreferences({ context: approvalContext,
         onError: error => reportGameSystemSaveError('Wizard preferences', error) });
     const settings = wizard.settings;
@@ -1211,7 +1207,6 @@ function bindWizardExampleChips(textarea) {
 
 /** @returns {Promise<{description: string, systemPrompt: string}|null>} User's mechanic description + wizard system prompt, or null if cancelled. */
 async function promptGameSystemWizardDescription(initialDescription = '') {
-    const { Popup } = SillyTavern.getContext();
     const wizard = createWizardPreferences({ onError: error => reportGameSystemSaveError('Wizard preferences', error) });
     const settings = wizard.settings;
     let description = initialDescription;
@@ -1453,7 +1448,6 @@ export function exportGameSystemToText(gs) {
 }
 
 async function showExportPopup(text) {
-    const { Popup } = SillyTavern.getContext();
     const html = `
         <div style="display:flex; flex-direction:column; gap:8px; text-align:left;">
             <div style="font-size:11px; opacity:0.7;">Copy this text to share the Game System, or paste it back in via Import.</div>
@@ -1464,7 +1458,6 @@ async function showExportPopup(text) {
 }
 
 async function showImportPopup() {
-    const { Popup } = SillyTavern.getContext();
     let pasted = '';
     const html = `
         <div style="display:flex; flex-direction:column; gap:8px; text-align:left;">
@@ -1545,7 +1538,6 @@ export async function deleteGameSystemWithConfirm(gs, options = {}) {
 }
 
 export async function openManageGameSystems() {
-    const { Popup } = SillyTavern.getContext();
     const signal = getChatViewSignal();
     await flushStateSaves(); assertWizardView(signal);
     let reviewContext, settings;
@@ -1781,7 +1773,6 @@ function renderControlRoomRow(row) {
 }
 
 export async function openSystemPromptControlRoom() {
-    const { Popup } = SillyTavern.getContext();
     const signal = getChatViewSignal();
     await flushStateSaves(); assertWizardView(signal);
     let { context, settings } = readControlRoomDraft();

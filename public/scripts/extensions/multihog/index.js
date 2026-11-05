@@ -1,3 +1,4 @@
+import { Popup } from '../../popup.js';
 import { refreshSettingsView } from '../../multihog/settings-view.js';
 import { registerLayoutResetCommand } from '../../multihog/layout-reset-command.js';
 import { refreshAll, refreshRenderedView, syncMemoView } from '../../multihog/tracker-view.js';
@@ -48,7 +49,8 @@ import { initializeDebugViewer, toggleDebugViewer } from './debug-viewer.js';
 import { getLorebookManifest, deleteDungeonMapFromLocationEntry, isRouterRunning, stopRouterPass } from './router.js';
 import { isUpdaterTaskRunning as isMapUpdaterRunning, stopUpdaterTask as stopMapUpdaterPass } from '../../chat-submission-service.js';
 import { isMapEvolutionRunning, listMappedEvolutionSites, runMapEvolutionPass, stopMapEvolutionPass } from './map-evolution.js';
-import { getRequestHeaders } from '../../../script.js';
+import { chat, getCurrentChatId, getRequestHeaders } from '../../../script.js';
+import { renderTemplateAsync } from '../../templates.js';
 
 import { submitUserMessage, submitLorebookTask } from '../../chat-submission-service.js';
 import { captureWorldTask } from '../../multihog/world-actions.js';
@@ -190,7 +192,6 @@ async function confirmAndPurgeWorldHistory() {
     try {
         const inspection = await task.inspect();
         if (inspection.detached) return;
-        const { Popup } = SillyTavern.getContext();
         const body = `
             <div style="text-align:left; font-size:13px; line-height:1.5;">
                 <p>Remove the inspected World Progression history from this campaign?</p>
@@ -632,14 +633,11 @@ export const multihogReady = (async function init() {
     document.getElementById('rt-settings-overlay')?.remove();
     closeSettingsOverlay();
 
-    const ctx = SillyTavern.getContext();
-    const { renderExtensionTemplateAsync } = ctx;
-
     // Load global configuration and the active campaign before building the UI.
     try {
         await initializeSqliteStateStore({
             getRequestHeaders,
-            chatId: ctx.chatId || ctx.getCurrentChatId?.() || null,
+            chatId: getCurrentChatId() || null,
             onStatus: syncPersistenceSafetyWarning,
         });
         installDatabaseChatChangeGuard();
@@ -657,8 +655,8 @@ export const multihogReady = (async function init() {
         // Load Settings UI using the dynamic folder name
         // Use a cache-busting parameter to ensure we get the fresh file from the server
         const cacheBust = { v: Date.now() };
-        const settingsHtml = await renderExtensionTemplateAsync(FOLDER_NAME, 'settings', cacheBust);
-        const stubHtml = await renderExtensionTemplateAsync(FOLDER_NAME, 'settings-stub', cacheBust);
+        const settingsHtml = await renderTemplateAsync(`/scripts/extensions/${FOLDER_NAME}/settings.html`, cacheBust, true, true, true);
+        const stubHtml = await renderTemplateAsync(`/scripts/extensions/${FOLDER_NAME}/settings-stub.html`, cacheBust, true, true, true);
 
         // Lightweight stub stays in the extensions drawer; full settings go into the floating window.
         if ($('#extensions_settings2').length) {
@@ -946,7 +944,6 @@ export const multihogReady = (async function init() {
 
         // ── AI Custom Field Creator ──
         $('#rpg_tracker_add_custom_field_ai').on('click', async function () {
-            const { Popup } = SillyTavern.getContext();
             const editorContext = captureUtilityEditorContext();
             editorContext.viewSignal = getChatViewSignal();
             const view = editorContext.globalView;
@@ -1033,7 +1030,6 @@ export const multihogReady = (async function init() {
         });
 
         $('#rpg_tracker_import_modules').on('click', async () => {
-            const { Popup } = SillyTavern.getContext();
             let pastedValue = '';
 
             // Attach the file input directly to body so the OS file picker
@@ -1113,7 +1109,6 @@ export const multihogReady = (async function init() {
         });
 
         $('#rt_btn_tag_library').on('click', async function () {
-            const { Popup } = SillyTavern.getContext();
             const { tryRenderMarker } = await import('./renderer.js');
 
             const escapeHtml = (unsafe) => (unsafe || '').replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
@@ -1230,12 +1225,7 @@ export const multihogReady = (async function init() {
          * @see public/scripts/welcome-screen.js openWelcomeScreen
          */
         function isSillyTavernWelcomeScreen() {
-            try {
-                const ctx = SillyTavern.getContext?.();
-                return ctx?.chatId === undefined || ctx?.chatId === null || ctx?.chatId === '';
-            } catch (_) {
-                return false;
-            }
+            return !getCurrentChatId();
         }
 
         /**
@@ -1590,7 +1580,6 @@ export const multihogReady = (async function init() {
         $('#rt-agent-router-full-audit, #rt-agent-router-full-audit-panel').on('click', async function () {
             const auditChatId = getChatIdentity().chatId;
             const auditViewSignal = getChatViewSignal();
-            const { Popup } = SillyTavern.getContext();
             const confirmHtml = `
                     <div style="text-align: left; font-size: 0.9em; line-height: 1.5;">
                         <p>You are about to run a <b>Full Audit</b> of the entire chat history through the Lorebook Agent.</p>
@@ -1680,7 +1669,6 @@ export const multihogReady = (async function init() {
                 }
             }, 100);
 
-            const { Popup } = SillyTavern.getContext();
             const choice = await Popup.show.confirm('World Progression', popupBody, { okButton: 'Fire', cancelButton: 'Cancel' });
             if (!choice || !task.isCurrent()) return;
             $wpFireWithInstructions.prop('disabled', true).text('Generating…');
@@ -1788,7 +1776,6 @@ export const multihogReady = (async function init() {
 
 
         $('#rpg_tracker_btn_update').on('click', async function () {
-            const { chat } = SillyTavern.getContext();
             if (!chat || chat.length === 0) return toastr['info']("No chat history found.", "RPG Tracker");
 
             let lastAssistantMsg = "";
@@ -1906,7 +1893,6 @@ export const multihogReady = (async function init() {
     _dbgWin.rpgDebug.testCleanToolCall = function (text) {
         if (text === undefined) {
             // Auto-grab the last non-user message from the current chat
-            const { chat } = SillyTavern.getContext();
             const last = chat && [...chat].reverse().find(m => !m.is_user && m['role'] !== 'user');
             text = last ? (last.mes || last['content'] || '') : '';
             if (!text) { console.warn('[rpgDebug] No assistant message found in chat.'); return; }

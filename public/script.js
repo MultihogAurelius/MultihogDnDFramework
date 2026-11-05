@@ -10797,8 +10797,11 @@ jQuery(async function () {
         $('#option_continue').trigger('click');
     });
 
-    $('#send_but').on('click', async function () {
-        await userInputGenerateMutex.update();
+    $('#send_but').on('click', function () {
+        void userInputGenerateMutex.update().catch(error => {
+            console.error('Could not send the chat message.', error);
+            if (!isGenerating()) showSwipeButtons();
+        });
     });
 
     //menu buttons setup

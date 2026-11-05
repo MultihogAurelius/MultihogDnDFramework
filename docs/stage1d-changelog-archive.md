@@ -4,6 +4,91 @@ Verbatim historical records extracted from `Stage 1D refactor_redesign.md` on 20
 
 ## 2026-11-05
 
+Natural Narrator lease acceptance used isolated port 18095, run da58a8a7-14fb-4891-9110-fb21fde992b6. Process 43416 was force-stopped after committing draft 0492709a-4f54-460d-8fd3-49178b9ee810 (3,280 characters). Process 51032 reopened it unchanged at 1793842648338 with no second provider call. The original persisted deadline 1793842943912 elapsed without clock or database changes. The same Narrator job dispatched again at 1793842945110, succeeded on attempt 2, and committed one variant 444c3745-8b8e-43cc-b35a-0d12fd32a47f on the original assistant message UUID. SQLite held exactly the user message and one assistant reply, no draft, quick_check ok and no foreign key violations. The wider harness timed out waiting for the barrier because its loopback fixture returned SSE to the non-streaming State Tracker; full graph recovery after an abrupt process stop is still open. The two isolated server processes stopped. The first test setup attempt never reached the provider because the custom fixture profile lacked a secret reference.
+
+On isolated port 18095 two independent Chromium API request contexts loaded chat 518eabc4-6eb8-486f-a0c1-c6fbc742afd2 at revision 1 and submitted different append mutations concurrently. The replies were 200 and 409 REVISION_CONFLICT. Retrying the winning mutation returned the identical acknowledged envelope. A fresh load from the losing context returned revision 2 and exactly one message. This used the revisioned HTTP endpoints and isolated storage. The focused entrypoint, generation client and native settings suites passed 3 suites / 74 tests after the panel storage cleanup.
+
+<details>
+<summary>Prior active baseline and gates before compaction (verbatim)</summary>
+
+### Current Verified Baseline
+
+- Removed two write-only browser panel keys. The storage architecture test uses a UI allowlist across both Multihog roots. Full Browser passed 324 files / 2,057 tests. Isolated Chromium confirmed cleanup and in-memory switching on startup and reload. The preceding full Core run passed 143 suites / 2,103 tests using a workspace fixture directory after sandbox rename errors.
+
+- Latest local HEAD **3532f177c**. First-party browser modules and utility profile resolution use direct core services. The architecture guard covers the module trees and shared generation profile path. Native Chat Completion presets now apply serialized sampler keys. Full Browser passed 324 files / 2,058 tests and focused Core passed 5 suites / 89 tests. Isolated Chromium on port 18094 verified native preset lookup and sampler application with fixture profile responses.
+
+- Companion, Character Creator, portrait dialogs, command registration and Campaign Branch now use direct core imports. Full Browser passed 324 files / 2,057 tests. Remaining context lookups concentrate in panel and scene features.
+
+- The first-party entrypoint no longer reads the extension context. Direct imports cover its chat identity, templates, and Popup, plus four feature modules' Popup lookups. Full Browser passed 324 files / 2,057 tests and isolated Chromium mounted both panels. Remaining feature-specific extension-context calls are open.
+
+- Image service and native compatibility route now suppress credential-bearing failures at their source. Image job, HTTP, and secret-input suites passed 24 tests. Real-provider image acceptance remains open.
+
+- Nov5 isolated Chromium reached recovery mode with an unrecoverable database. Chat, Multihog and lore writes returned 503; the invalid SQLite file was unchanged. Focused startup and recovery tests passed (22 tests).
+
+- The periodic backup task now rolls daily and weekly backups over without a server restart. Core chat/app-state suites passed 29 tests, including a controlled UTC day/week rollover.
+
+- Terminal generation history uses a 16 MiB UTF-8 budget alongside the 128-run limit. The disposable growth fixture verified retention, exact corruption replay, and rotation after reaching 67,981,671 redo bytes. Base B recovered the later memo after base A was damaged. The reproduced connection-local FTS diagnostic now requires fresh committed-view confirmation. Focused health and recovery checks passed (39 tests).
+
+- Nov5 live branch from a pruned swipe rebuilt the requested baseline, rendered in Chromium, and completed a new turn while the parent transcript, component checksums, effects and scope stayed identical.
+
+- Nov5 isolated Chromium verified native selection of a pruned variant, durable recompute, and a 1/2 counter after reload. The disposable fixture used the real retention function with a zero-byte budget.
+
+- Nov5 isolated Chromium verified that navigation detaches a pending send without retrying it on the new chat. The in-flight job finalized on the original UUID. Rename failed closed during the unresolved job and succeeded afterward with the same UUID and transcript.
+
+- Nov5 Chromium accepted Retry and confirmed Continue with stale state after four State Tracker fixture failures per turn. Both committed replies survived. Isolated HTTP rejected forced overlap with TURN_BARRIER_PENDING. Run IDs are in the archive.
+
+- **3a7f6314a** records isolated Chromium acceptance for two reloads during a held Narrator stream and physical removal of both retired IndexedDB databases plus retired local/session keys. The same draft reappeared after both reloads and one assistant message finalized. Wall-clock lease expiry across a server restart remains open.
+
+- Latest implementation **175be5d62**. Isolated Chromium verified zero provider dispatches for normal dry-run, one successful native Kobold quiet fixture, unchanged chat identity and transcript length, and AbortError on a cancelled quiet request. Focused Core Normal suite passed (9 tests). Earlier full Core refresh finished **142 suites / 2,097 tests**.
+
+- Latest implementation **214e7ba65**. Durable message renders carry streaming state for CYOA. Full Browser **324 files / 2,057 tests** and focused Core **3 suites / 45 tests** passed. A full Core refresh started before the render fix and was still running at this checkpoint.
+
+- Latest local HEAD **c5cc9caf1**. Durable Narrator profiles capture native media capabilities and dispatch authorized local image, WAV/MP3 audio, and OpenRouter MP4/WebM video inputs when enabled. The provider fixture exercised all three parts and their accounting. Four focused suites passed (113 tests).
+
+- Latest local HEAD **3bb7daaa0**. Opted-in Narrator image dispatch freezes local PNG/JPEG/WebP references by checksum and resolves bytes at dispatch. The HTTP provider fixture received an image part, recorded the media count, and rejected a changed file on re-resolution. Four focused suites passed (113 tests).
+
+- Latest local HEAD **3bcb20f92**. Narrator snapshots include bounded UTF-8 text uploads from the owning user's upload directory. The integration fixture verified attachment-only dispatch, path traversal rejection, and snapshot replay after the upload was removed. Narrator/composer suites passed (45 tests).
+
+- Latest local HEAD **7a364bbe2**. Durable foreground sends include uploaded composer attachment references on the user message, including attachment-only sends. File selection resets after queue acknowledgement. Five focused suites passed (72 tests).
+
+- Latest local HEAD **76f9c8097**. The native token-probability preference reaches the Narrator profile, and Smooth Streaming leaves committed probabilities visible. Five focused suites passed (113 tests). **0c7579026** separates tool arguments and results from framing and conversation text and keeps version 1 footprints readable (56 tests passed).
+- **afe43d9a3** lets the token probability panel reroll from committed OpenAI probabilities and passes the exact prefix to the durable Continue path. Four target tests passed, including trailing whitespace. **b60009e7e** added bounded opt-in capture, with streamed and non-streamed fixtures and SQLite reopen coverage (150 focused tests). Other providers and live panel/reroll acceptance remain open.
+
+- Latest local HEAD **5704d9747**. Foreground option validation rejects unsupported forced-speaker indexes including zero. Normal, Regenerate, and Impersonate suites passed (22 tests). **3eff8eec4** verifies persisted lease and retry deadlines after repository reopen with a controlled clock (38 recovery tests passed). Browser reload and process-level wall-clock expiry remain open.
+
+- Latest implementation **5caef81ef**, local/unpushed. Normal/direct normal, empty-send, Regenerate, Continue and Impersonate enter server-owned services before browser generation. Recursive foreground browser calls fail closed. The unused browser StreamingProcessor and private response parsers are retired. Durable commits emit native received/rendered events for the owning view. Quiet third-party generation and dry-run preview remain separate; advanced native compatibility and live quiet/preview checks remain audit gates.
+- Full Core **142 suites / 2,081 tests** (session 42290) and Browser **324 files / 2,057 tests** (session 27476) passed at 5caef81ef.
+- Multihog browser LLM callers, getSettings/getRuntimeSettings, snapshot-save/action bridges and shared runtime-state callbacks remain **0**. Native foreground routing now has separate source guards; that inventory alone never proves core routing.
+- Prior production startup on 7daf6c06d: **PID36560/session96998**, all5SQLite/runtime startup stages ready, listening8000. Live log data/stage1d-live-server.log. Parent10messages/no toast restored; originals39component payloads/campaign revisions and36lore revision/body hashes unchanged; quick_check ok/FK0.
+- Latest live branch88657f7c-ecc7-477b-997a-ca04d6a2feb6: Impersonate utility succeeded without adding messages; empty-send and user-tail regeneration completed all13jobs without extra user rows and persisted on reload. Rendering/eligibility no longer fabricate swipe fields on old messages; fresh reply deletion passed. Branch recycled(deleted_at1793694957731,revision9). Full run IDs, diagnostic evidence and limitations in archive/live matrix.
+- Earlier real-provider scheduled World/Evolution, exact Evolution Undo/Redo, Narrator→Architect→Narrator tool round, native Regenerate, Continue across retry/restart, and ordinary historical rebuild passed. Pruned-effect UI, browser barrier controls and restart races, other-provider/media, storage and final growth/recovery gates remain open. See [acceptance matrix](docs/stage1d-acceptance-matrix.md), [live evidence](docs/stage1d-live-acceptance.md) and [archive](docs/stage1d-changelog-archive.md).
+
+### Immediate Blockers
+
+1. Nov3 backend startup and fresh browser reload passed, original10messages/no error toast. Wider restart/multi-tab acceptance remains open; earlier native-settings conflict remains historical unexplained evidence.
+2. Supported live UI works. Nov1 Narrator/Tracker/Map Updater and inspection passed; World Progression/Map Evolution manual real-provider runs and Evolution Undo/Redo/reload passed Nov3; scheduled World/Evolution due runs and normal barrier completion passed Nov3; Isolated HTTP forced overlap, failed-barrier Retry and Continue-with-stale-state passed. Isolated restart during a required-job retry preserved the committed reply and resumed post-turn work. An active Continue draft survived process restart and finalized once after simulated lease expiry. Browser barrier confirmation now captures the inspected run and holds the action lock. Live browser control acceptance and physical retired IndexedDB cleanup remain open.
+
+### Remaining Implementation & Acceptance Gates
+
+- [ ] Verify real-provider supported-model media dispatch. Nov5 Chromium sent text/PNG via the native composer, retained selections on failed upload, and reloaded the committed turn after retry. Isolated HTTP also verified audio/video wire parts and SQLite accounting.
+
+- [ ] Core foreground services delivered for ordinary normal/empty-send, Regenerate/Continue/swipe and Impersonate; live acceptance passed. Nov5 isolated Chromium verified native Kobold quiet generation, cancellation, and no dispatch during dry-run. Advanced native option/group/logprobs compatibility remains open.
+
+- [x] Router/entry/map/book legacy scope/edit writers retired in implementation; native compatibility endpoints retained. Finish editor/undo live acceptance.
+- [x] Retire mutable getSettings() consumer facade, including Game Systems/prefix/core runtime routing. Exact component readers replace every production caller; startup, Wizard saves and real Narrator/manual Tracker verified.
+- [x] Retire unused snapshot-save/split APIs and queue;48 former test declarations mapped to current executable coverage. Live600ms memo writer and navigation still work.
+- [x] Remove internal flat browser compatibility projection and test accessor; component-only bootstrap/refresh/navigation and independent renderer fixtures verified.
+- [x] Retire the entrypoint action bridge/proxy/registry; direct renderer/dialog/feature imports verified, bridge sites0.
+- [x] Retire shared runtime-state callbacks/module;0sites/0fields. Mounted Campaign Records owns its render generation and coalesced refresh, with chat/disconnection fences; direct refresh consumers replace manifest aliases.
+- [x] New chats capture relationship-scale defaults transactionally; branch inheritance and existing scales unchanged. Rollback, lost acknowledgement, restart and corrupt-primary replay tested; no migration/write-on-read backfill.
+- [ ] Provider accounting transport delivered/live-tested: final wire bytes, reference text/tool/envelope estimates, media counts and actual reported usage for every retained request. Remaining other-provider/media acceptance (OpenRouter Narrator→Architect→Narrator tool round passed Nov3); estimates are not model-accurate usage.
+- [x] Native itemized-prompts IndexedDB authority retired in implementation. Server inspection exposes initial composed messages and committed tool transcript, not reconstructed later provider rounds. Isolated Chromium verified healthy-bootstrap removal of the retired database and storage keys. Production scans enforce the first-party UI allowlist.
+- [ ] Complete final cross-feature live/provider/fault/growth matrix: remaining controls, restart races, corruption replay, retention and bounded growth. Nov5 verified pruned-effect swipe rebuild and downstream branch isolation, browser navigation, and barrier overlap, Retry and Continue.
+
+**Going-forward rule:** append detailed checkpoints to the archive under reverse-chronological dated headings, preserving hashes, counts and PID notes verbatim. Update only this section and the Workstream Status Table for routine progress. Preserve amendments, architecture, public interfaces, tests/acceptance criteria and assumptions. Never infer completion from a percentage or narrow green suite.
+
+</details>
+
 Retired two write-only integrated panel preferences and moved their removal to healthy bootstrap. The pane mode is page-local and rebuilt panels start on Tracker. The browser storage architecture test checks allowed keys and geometry owners across both Multihog module trees. Full Browser passed 324 files / 2,057 tests. On isolated port 18095 Chromium seeded both retired keys before startup and reload, observed both removed, switched Tracker to Agent in memory without recreating them, and reported zero page errors. The full Core retry from the preceding native profile slice passed 143 suites / 2,103 tests with workspace temporary fixtures. The initial sandbox run failed with EPERM on atomic renames.
 
 Utility generation and native manual jobs now share direct core connection and preset lookup. The shared resolver no longer consults extension context. A live fixture exposed that serialized native presets use keys such as temperature and top_p; normalization now applies them and retains the internal-name fallback. Focused Core passed 5 suites / 89 tests. Isolated Chromium on port 18094 loaded the Stage 1D Profile Smoke preset, preserved the fixture profile model, applied the saved temperature and explicit output cap, and captured the expected list/save calls without page errors. The test used fixture profile responses and made no provider request.

@@ -1,3 +1,4 @@
+import { getRequestHeaders } from '../../script.js';
 import { getChatIdentity } from '../chat-state-client.js';
 import { AGENT_CONNECTION_BINDINGS, resolveUtilityGenerationProfile } from '../generation-client.js';
 import { readStateComponent, flushStateSaves } from '../extensions/multihog/src/state/sqlite-state-store.js';
@@ -11,7 +12,7 @@ const fields = [...new Set([...companionFields, ...combatFields, ...Object.value
 /** Capture references/revisions only; the server builds prompts, history and action context. */
 export async function captureCompanionRequest(text, { identity = getChatIdentity, read = readStateComponent,
     flush = flushStateSaves, resolveProfile = resolveUtilityGenerationProfile,
-    context = globalThis.SillyTavern?.getContext?.() } = {}) {
+    getHeaders = getRequestHeaders } = {}) {
     await flush();
     const current = identity();
     const chat = { state: current.state, chatId: current.chatId, revision: current.revision };
@@ -21,13 +22,13 @@ export async function captureCompanionRequest(text, { identity = getChatIdentity
     const tracker = read('tracker', { fields: ['currentMemo'] });
     const companion = read('companion', { fields: [] });
     const settings = global.value;
-    const headers = context?.getRequestHeaders?.() || {};
-    const profileFor = (keys, key, maxTokens) => resolveProfile({ context, headers, profileKey: key,
+    const headers = getHeaders();
+    const profileFor = (keys, key, maxTokens) => resolveProfile({ headers, profileKey: key,
         settings: { connectionSource: settings[keys[0]] || 'default', connectionProfileId: settings[keys[1]] || '',
             completionPresetId: settings[keys[2]] || '', ...(maxTokens ? { maxTokens } : {}) } });
     const own = await profileFor(companionFields, 'companion', settings.adventureCompanionMaxTokens);
     const combat = settings.enabled && !settings.paused && settings.combatProfileAutoSwitch && isCombatMemoActive(tracker.value.currentMemo);
-    const narrator = await resolveProfile({ context, headers, profileKey: 'companion-narrator', settings: combat
+    const narrator = await resolveProfile({ headers, profileKey: 'companion-narrator', settings: combat
         ? { connectionSource: 'profile', connectionProfileId: settings.combatConnectionProfileId, completionPresetId: settings.combatCompletionPresetId }
         : { connectionSource: 'default' } });
     const profiles = { narrator: { id: narrator.id, revision: narrator.revision } };

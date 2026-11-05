@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
 vi.mock('../../../../script.js', () => ({ getRequestHeaders: () => ({}) }));
+vi.mock('../../../popup.js', () => ({ Popup: {} }));
 vi.mock('../../../system-messages.js', () => ({ appendCommittedSystemMessage: vi.fn() }));
 import { runManualDiceRoll } from '../../../multihog/manual-dice.js';
 

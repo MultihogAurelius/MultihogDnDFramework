@@ -1,4 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+const native = vi.hoisted(() => ({ mainApi: '', completion: {} }));
+vi.mock('../../../../script.js', () => ({ get main_api() { return native.mainApi; } }));
+vi.mock('../../../openai.js', () => ({ get oai_settings() { return native.completion; } }));
 import {
     CHAT_COMPLETION_API,
     RECOMMENDED_OUTPUT_LENGTH,
@@ -15,7 +18,8 @@ import {
 
 describe('API setup checklist', () => {
     afterEach(() => {
-        delete globalThis.SillyTavern;
+        native.mainApi = '';
+        native.completion = {};
     });
 
     it('treats only openai as Chat Completion', () => {
@@ -33,11 +37,11 @@ describe('API setup checklist', () => {
         expect(describeMainApi('')).toBe('not set');
     });
 
-    it('reads the live API from SillyTavern context', () => {
-        globalThis.SillyTavern = { getContext: () => ({ mainApi: 'textgenerationwebui' }) };
+    it('reads the live API from core state', () => {
+        native.mainApi = 'textgenerationwebui';
         expect(getSillyTavernMainApi()).toBe('textgenerationwebui');
         expect(isChatCompletionApi()).toBe(false);
-        globalThis.SillyTavern = { getContext: () => ({ mainApi: 'openai' }) };
+        native.mainApi = 'openai';
         expect(isChatCompletionApi()).toBe(true);
     });
 
@@ -64,15 +68,11 @@ describe('API setup checklist', () => {
     });
 
     it('collects all four live statuses independently', () => {
-        globalThis.SillyTavern = {
-            getContext: () => ({
-                mainApi: 'openai',
-                chatCompletionSettings: {
-                    function_calling: false,
-                    max_context_unlocked: true,
-                    openai_max_tokens: 4096,
-                },
-            }),
+        native.mainApi = 'openai';
+        native.completion = {
+            function_calling: false,
+            max_context_unlocked: true,
+            openai_max_tokens: 4096,
         };
         expect(getApiSetupStatuses()).toEqual({
             chatCompletion: true,

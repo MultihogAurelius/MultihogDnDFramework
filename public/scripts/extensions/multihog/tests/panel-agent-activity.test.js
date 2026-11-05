@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+vi.mock('../../../../script.js', () => ({ getRequestHeaders: () => ({}) }));
 import { readFileSync } from 'node:fs';
 import { wireAgentActivity } from '../src/ui/panel/panel-agent-activity.js';
 

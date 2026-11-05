@@ -1,16 +1,11 @@
-function getLorebookRequestHeaders() {
-    const requestHeaders = globalThis.SillyTavern?.getContext?.()?.getRequestHeaders;
-    return typeof requestHeaders === 'function'
-        ? requestHeaders()
-        : { 'Content-Type': 'application/json' };
-}
+import { getRequestHeaders } from '../../../../../script.js';
 
 export async function readLorebookEntryRows(ids) {
     const requested = [...new Set((Array.isArray(ids) ? ids : [ids]).map(String).filter(Boolean))];
     if (!requested.length) return [];
     const response = await fetch('/api/worldinfo/entries/read', {
         method: 'POST',
-        headers: getLorebookRequestHeaders(),
+        headers: getRequestHeaders(),
         body: JSON.stringify({ ids: requested }),
     });
     if (!response.ok) throw new Error(`Lorebook entry read failed (HTTP ${response.status}).`);
@@ -25,7 +20,7 @@ export async function readLorebookEntryMap(ids) {
 async function postLorebookHistory(action, request) {
     const response = await fetch(`/api/worldinfo/history/${action}`, {
         method: 'POST',
-        headers: getLorebookRequestHeaders(),
+        headers: getRequestHeaders(),
         body: JSON.stringify(request),
     });
     const result = await response.json().catch(() => ({}));
@@ -42,7 +37,7 @@ export const clearLorebookHistory = request => postLorebookHistory('clear', requ
 
 export async function deleteLorebookScope(scopeId) {
     const response = await fetch('/api/worldinfo/scope/delete', {
-        method: 'POST', headers: getLorebookRequestHeaders(), body: JSON.stringify({ scopeId }),
+        method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ scopeId }),
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || `Lorebook scope delete failed (HTTP ${response.status}).`);

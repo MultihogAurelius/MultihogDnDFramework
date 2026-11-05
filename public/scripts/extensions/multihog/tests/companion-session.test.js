@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+vi.mock('../../../../script.js', () => ({ getRequestHeaders: () => ({}) }));
 import { createCompanionSession } from '../../../multihog/companion-session.js';
 import { captureCompanionRequest } from '../../../multihog/companion-request.js';
 
@@ -80,7 +81,7 @@ describe('typed Companion intent capture', () => {
             adventureCompanionCompletionPresetId: 'gentle', adventureCompanionMaxTokens: 2000, connectionProfileId: 'tracker' };
         const read = vi.fn((component, { fields }) => ({ scopeId: 'alpha', revision: 3, value: Object.fromEntries(fields.map(key => [key, preferences[key]])) }));
         return { chat, read, flush: vi.fn().mockResolvedValue({}), identity: () => chat,
-            context: { getRequestHeaders: () => ({ 'X-CSRF-Token': 'test' }) },
+            getHeaders: () => ({ 'X-CSRF-Token': 'test' }),
             resolveProfile: vi.fn().mockResolvedValue({ id: 'saved', revision: 4 }) };
     }
     it('queues no prompt, transcript, configuration or secret values', async () => {

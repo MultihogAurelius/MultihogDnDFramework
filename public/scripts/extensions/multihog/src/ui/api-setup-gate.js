@@ -4,6 +4,9 @@
  * a hard gate and can always be dismissed.
  */
 
+import { main_api } from '../../../../../script.js';
+import { eventSource, event_types } from '../../../../events.js';
+import { oai_settings } from '../../../../openai.js';
 import { commitGlobalValues, readStateComponent } from '../state/sqlite-state-store.js';
 import { GAME_MASTER_CARD_NAME, resolveNarratorCardName } from './game-master-card-lib.js';
 
@@ -47,13 +50,7 @@ const CHECKLIST_ITEMS = [
 ];
 
 export function getSillyTavernMainApi() {
-    try {
-        const ctx = globalThis.SillyTavern?.getContext?.();
-        const fromContext = String(ctx?.mainApi || '').trim();
-        if (fromContext) return fromContext;
-    } catch (_) { /* context not ready */ }
-    if (typeof document === 'undefined') return '';
-    return String(document.querySelector('#main_api')?.value || '').trim();
+    return String(main_api || '').trim();
 }
 
 export function isChatCompletionApi(api = getSillyTavernMainApi()) {
@@ -67,12 +64,7 @@ export function describeMainApi(api = getSillyTavernMainApi()) {
 }
 
 export function getChatCompletionSettings() {
-    try {
-        const ctx = globalThis.SillyTavern?.getContext?.();
-        const settings = ctx?.chatCompletionSettings;
-        if (settings && typeof settings === 'object') return settings;
-    } catch (_) { /* context not ready */ }
-    return null;
+    return oai_settings;
 }
 
 function readBoolSetting(settings, key, selector) {
@@ -357,15 +349,8 @@ export function syncApiSetupGate() {
 }
 
 function bindLiveStatusRefresh() {
-    try {
-        const ctx = globalThis.SillyTavern?.getContext?.();
-        const eventSource = ctx?.eventSource;
-        const eventTypes = ctx?.eventTypes || ctx?.event_types;
-        if (eventSource?.on) {
-            if (eventTypes?.MAIN_API_CHANGED) eventSource.on(eventTypes.MAIN_API_CHANGED, refreshIfOpen);
-            if (eventTypes?.SETTINGS_UPDATED) eventSource.on(eventTypes.SETTINGS_UPDATED, refreshIfOpen);
-        }
-    } catch (_) { /* ST events not ready */ }
+    eventSource.on(event_types.MAIN_API_CHANGED, refreshIfOpen);
+    eventSource.on(event_types.SETTINGS_UPDATED, refreshIfOpen);
     if (typeof document === 'undefined') return;
     document.addEventListener('change', (event) => {
         if (event.target?.id === 'main_api') refreshIfOpen();

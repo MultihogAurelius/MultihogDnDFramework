@@ -1,3 +1,4 @@
+import { callGenericPopup, POPUP_TYPE } from '../../../../../popup.js';
 import { bindMapDirectControls } from '../../../../../multihog/map-direct-controls.js';
 import { readMapPanelMemo, readMapPanelBacklog, readMapPanelTheme, isMapPanelMappingEnabled } from '../../../../../multihog/map-panel-state.js';
 import { createMapRevealEditor, readMapRevealValue } from '../../../../../multihog/map-reveal-control.js';
@@ -480,8 +481,7 @@ export function renderMapEvolutionHistoryHtml(backlogBySite, siteId, { revealAll
  * @param {{ siteLabel?: string, currentLocation?: string }} [options]
  */
 export async function openDungeonMapReadablePopup(mapDocument, { siteId = '', siteLabel = '', currentLocation = '' } = {}) {
-    const ctx = globalThis.SillyTavern?.getContext?.();
-    if (!ctx?.callGenericPopup || !mapDocument) return;
+    if (!mapDocument) return;
     let mapEditor;
     try { mapEditor = await createManualMapEditor(siteId); }
     catch (error) {
@@ -709,7 +709,7 @@ export async function openDungeonMapReadablePopup(mapDocument, { siteId = '', si
         siteRoot: site,
         onSuccess: () => reloadInspectorFromLiveMap(),
     });
-    await ctx.callGenericPopup(popupDom, ctx.POPUP_TYPE?.TEXT ?? 1, '', {
+    await callGenericPopup(popupDom, POPUP_TYPE.TEXT, '', {
         okButton: 'Close', cancelButton: false, wide: true, large: true,
         allowVerticalScrolling: true,
         leftAlign: true,

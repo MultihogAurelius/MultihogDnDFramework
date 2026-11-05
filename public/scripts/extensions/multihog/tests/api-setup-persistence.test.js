@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+vi.mock('../../../../script.js', () => ({ main_api: '' }));
+vi.mock('../../../openai.js', () => ({ oai_settings: {} }));
 const state = vi.hoisted(() => ({ read: vi.fn(), commit: vi.fn() }));
 vi.mock('../src/state/sqlite-state-store.js', () => ({ readStateComponent: state.read, commitGlobalValues: state.commit }));
 import { acknowledgeApiSetupGate, shouldShowApiSetupGate } from '../src/ui/api-setup-gate.js';

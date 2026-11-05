@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+vi.mock('../../../../script.js', () => ({ getRequestHeaders: () => ({}) }));
 import { createLoreHistoryController } from '../../../multihog/lore-history-controller.js';
 
 const revision = 'a'.repeat(64), nextRevision = 'b'.repeat(64);

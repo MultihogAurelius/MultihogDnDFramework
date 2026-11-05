@@ -4,6 +4,8 @@ Verbatim historical records extracted from `Stage 1D refactor_redesign.md` on 20
 
 ## 2026-11-05
 
+Removed the remaining direct extension context lookups from the Multihog module trees. The API checklist reads core API state and events, lore/card/Companion requests use core headers, and map/visual/dice dialogs use core Popup. The architecture test now guards both trees. Full Browser passed 324 files / 2,058 tests. Isolated Chromium on port 18093 mounted both panels with no page errors. The shared utility profile resolver still defaults to extension context.
+
 Panel Builder, card events, World Progression controls, Scene View and Tracker rendering now import core dialogs, chat, macro substitution and Stop directly. The unused panel full-book fetch and dialog fallbacks were removed. Full Browser passed 324 files / 2,057 tests. A production scan still found ten extension-context lookups in other first-party modules.
 
 Adventure Companion, Character Creator, Narrator dice/lore command registration, portrait dialogs and Campaign Branch now import the core services they call directly. The isolated unit fixtures mock those imported services and still verify portrait approval and branch cancellation/navigation. Full Browser passed 324 files / 2,057 tests. Panel and scene feature context lookups remain.

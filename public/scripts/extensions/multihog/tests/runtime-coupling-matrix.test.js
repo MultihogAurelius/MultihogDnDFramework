@@ -137,6 +137,12 @@ describe('runtime coupling matrix', () => {
         }
     });
 
+    it('keeps first-party modules off the extension context', () => {
+        for (const file of SCAN_ROOTS.flatMap(productionFiles)) {
+            expect(readFileSync(file, 'utf8'), file).not.toMatch(/\bSillyTavern\s*\??\.\s*getContext\b|['"][^'"]*st-context\.js['"]/);
+        }
+    });
+
     it('has removed the shared runtime-state module entirely', () => {
         expect(existsSync(new URL('../src/app/runtime-state.js', import.meta.url))).toBe(false);
         expect(discoverRuntimeStateSites()).toEqual([]);

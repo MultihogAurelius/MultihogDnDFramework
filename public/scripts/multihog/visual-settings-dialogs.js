@@ -1,3 +1,4 @@
+import { callGenericPopup, POPUP_TYPE } from '../popup.js';
 import { readVisualState } from './visual-state.js';
 import { captureImageContext, capturePortraitReferenceEditor, imageGenToast, generateNpcPortraitPrompt, generatePortraitPrompt, generatePortraitDirect, showPortraitPromptPopup, normalizeLocationPath, captureLocationReferenceEditor, resolveLocationImageWithMeta, scaleImageToLandscape, generateLocationImagePrompt } from '../extensions/multihog/portraits.js';
 import { getChatViewSignal, getChatIdentity } from '../chat-state-client.js';
@@ -40,8 +41,6 @@ export async function showPortraitSettingsMenu(entityName, onRefresh, npcContent
             <input id="${fileId}" type="file" accept="image/*" style="display:none"/>
             <div style="font-size:0.78em;opacity:0.55;margin-top:5px;">Or drag &amp; drop onto the portrait box / paste (Ctrl+V) anywhere on this screen.</div>
         </div>`;
-    const ctx = SillyTavern.getContext();
-    if (!ctx.callGenericPopup) { toastr['warning']('Popup API not available.', 'RPG Tracker'); return; }
     const popupOpts = {
         okButton: 'Apply', cancelButton: 'Cancel', wide: !!currentSrc,
         customButtons: [
@@ -361,7 +360,7 @@ export async function showPortraitSettingsMenu(entityName, onRefresh, npcContent
         // ─────────────────────────────────────────────────────────────────────
     }, 0);
 
-    const result = await ctx.callGenericPopup(popupContent, ctx.POPUP_TYPE?.CONFIRM ?? 1, '', popupOpts);
+    const result = await callGenericPopup(popupContent, POPUP_TYPE.CONFIRM, '', popupOpts);
     cleanupPortraitZoom();
 
     document.removeEventListener('paste', popupPasteHandler);
@@ -370,15 +369,15 @@ export async function showPortraitSettingsMenu(entityName, onRefresh, npcContent
         try { await showMemoActorRename(actorRename, refresh); }
         catch (error) { toastr['error'](error.message, 'Multihog'); }
     } else if (result === 6) {
-        try { await reviewRetainedImage(referenceEditor, ctx, refresh); }
+        try { await reviewRetainedImage(referenceEditor, { callGenericPopup, POPUP_TYPE }, refresh); }
         catch (error) { toastr['error']('Retained image was not attached: ' + error.message, 'Multihog'); }
     } else if (result === 2) {
         await localApply(null);
     } else if (result === 5) {
         try {
-            const cropped = await ctx.callGenericPopup(
+            const cropped = await callGenericPopup(
                 'Set the crop position of the portrait',
-                ctx.POPUP_TYPE?.CROP ?? 4,
+                POPUP_TYPE.CROP,
                 '',
                 { cropImage: currentSrc, cropAspect: 1 }
             );
@@ -427,9 +426,9 @@ export async function showPortraitSettingsMenu(entityName, onRefresh, npcContent
     } else if (result) {
         if (capturedRawUrl) {
             try {
-                const cropped = await ctx.callGenericPopup(
+                const cropped = await callGenericPopup(
                     'Set the crop position of the portrait',
-                    ctx.POPUP_TYPE?.CROP ?? 4,
+                    POPUP_TYPE.CROP,
                     '',
                     { cropImage: capturedRawUrl, cropAspect: 1 }
                 );
@@ -475,8 +474,6 @@ export async function showLocationImageSettingsMenu(locationPath, onRefresh, loc
             <input id="${fileId}" type="file" accept="image/*" style="display:none"/>
             <div style="font-size:0.78em;opacity:0.55;margin-top:5px;">Or drag &amp; drop onto the image / paste (Ctrl+V) on this screen.</div>
         </div>`;
-    const ctx = SillyTavern.getContext();
-    if (!ctx.callGenericPopup) { toastr['warning']('Popup API not available.', 'RPG Tracker'); return; }
     const popupOpts = {
         okButton: 'Apply', cancelButton: 'Cancel', wide: false,
         customButtons: [
@@ -558,19 +555,19 @@ export async function showLocationImageSettingsMenu(locationPath, onRefresh, loc
         document.addEventListener('paste', popupPasteHandler);
     }, 0);
 
-    const result = await ctx.callGenericPopup(popupContent, ctx.POPUP_TYPE?.CONFIRM ?? 1, '', popupOpts);
+    const result = await callGenericPopup(popupContent, POPUP_TYPE.CONFIRM, '', popupOpts);
     document.removeEventListener('paste', popupPasteHandler);
 
     if (result === 6) {
-        try { await reviewRetainedImage(referenceEditor, ctx, refresh); }
+        try { await reviewRetainedImage(referenceEditor, { callGenericPopup, POPUP_TYPE }, refresh); }
         catch (error) { toastr['error']('Retained image was not attached: ' + error.message, 'Multihog'); }
     } else if (result === 2) {
         await localApply(null);
     } else if (result === 5) {
         try {
-            const cropped = await ctx.callGenericPopup(
+            const cropped = await callGenericPopup(
                 'Set the crop position of the location image',
-                ctx.POPUP_TYPE?.CROP ?? 4,
+                POPUP_TYPE.CROP,
                 '',
                 { cropImage: currentSrc, cropAspect: 16 / 9 }
             );
@@ -611,9 +608,9 @@ export async function showLocationImageSettingsMenu(locationPath, onRefresh, loc
     } else if (result) {
         if (capturedRawUrl) {
             try {
-                const cropped = await ctx.callGenericPopup(
+                const cropped = await callGenericPopup(
                     'Set the crop position of the location image',
-                    ctx.POPUP_TYPE?.CROP ?? 4,
+                    POPUP_TYPE.CROP,
                     '',
                     { cropImage: capturedRawUrl, cropAspect: 16 / 9 }
                 );

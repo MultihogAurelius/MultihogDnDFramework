@@ -1,3 +1,4 @@
+import { Popup, POPUP_RESULT } from '../popup.js';
 import { DEFAULT_MAP_THEME, FACTORY_MAP_THEME_PRESETS, MAP_THEME_FIELDS, normalizeMapTheme, applyMapThemeToRoot } from '../extensions/multihog/src/state/map-themes.js';
 import { createMapThemeQueue } from './map-theme-queue.js';
 import { readMapThemePreferences } from './map-theme-editor.js';
@@ -5,7 +6,7 @@ import { onManagedMainChanged } from './main-prompt-slot.js';
 
 const bindings = new WeakMap();
 export function bindMapThemeControls({ document = globalThis.document, read = readMapThemePreferences,
-    readFile, scale = async source => source, context = () => globalThis.SillyTavern.getContext(),
+    readFile, scale = async source => source, context = () => ({ Popup, POPUP_RESULT }),
     report = error => globalThis.toastr?.error(error.message, 'Map theme was not saved') } = {}) {
     const previous = bindings.get(document); if (previous) { previous.refresh(); return previous; }
     const field = suffix => document.getElementById('rpg_map_theme_' + suffix);

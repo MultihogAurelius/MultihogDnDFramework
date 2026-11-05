@@ -1,3 +1,5 @@
+import { name1 } from '../../script.js';
+import { Popup } from '../popup.js';
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { readDicePolicy } from './narrative-policy.js';
 import { rollDiceFormula } from './dice-engine.js';
@@ -6,7 +8,7 @@ import { appendCommittedSystemMessage } from '../system-messages.js';
 /** Manual slash-command rolls share the Narrator's bounded grammar, never its tool loop. */
 export async function runManualDiceRoll(customFormula, quiet = false, {
     policy = readDicePolicy, identity = getChatIdentity, signal = getChatViewSignal,
-    context = () => SillyTavern.getContext(), roll = rollDiceFormula, append = appendCommittedSystemMessage,
+    context = () => ({ Popup, name1 }), roll = rollDiceFormula, append = appendCommittedSystemMessage,
     warn = message => globalThis.toastr?.warning(message),
 } = {}) {
     const d100 = !!policy().diceD100Mode, defaultFormula = d100 ? '1d100' : '1d20';

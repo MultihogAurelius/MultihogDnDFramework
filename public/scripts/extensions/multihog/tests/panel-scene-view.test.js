@@ -4,6 +4,7 @@ vi.mock('../../../multihog/npc-detail-dialog.js', () => ({ showNpcDetail: vi.fn(
 vi.mock('../../../multihog/location-detail-dialog.js', () => ({ showLocationDetail: vi.fn(), getLocationDescription: vi.fn() }));
 vi.mock('../../../multihog/player-card-dialog.js', () => ({ showPlayerCardDetail: vi.fn() }));
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+vi.mock('../../../popup.js', () => ({ callGenericPopup: vi.fn(), POPUP_TYPE: { TEXT: 1 } }));
 vi.mock('../../../../script.js', () => ({ getRequestHeaders: () => ({}) }));
 vi.mock('../map-evolution.js', () => ({ loadMappedEvolutionSite: vi.fn(), runMapEvolutionPass: vi.fn() }));
 vi.mock('../../../multihog/scene-state.js', () => ({ readSceneViewState: vi.fn() }));

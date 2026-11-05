@@ -22,9 +22,7 @@ export {
  */
 export async function createOrSelectGameMasterCard(options = {}) {
     const name = resolveNarratorCardName(options.name);
-    const ctx = globalThis.SillyTavern?.getContext?.();
-    const headers = (typeof ctx?.getRequestHeaders === 'function' ? ctx.getRequestHeaders() : null)
-        || getRequestHeaders();
+    const headers = getRequestHeaders();
 
     let allChars = [];
     try {

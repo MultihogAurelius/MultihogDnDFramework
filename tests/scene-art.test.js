@@ -168,7 +168,7 @@ describe('atomic server-owned scene-art handoff', () => {
     test('preset capture preserves native model selection and rejects traversal before queueing', () => {
         const directory = path.join(directories.root, 'OpenAI Settings'); fs.mkdirSync(directory);
         // Fixture creation, not application persistence.
-        fs.writeFileSync(path.join(directory, 'Art.json'), JSON.stringify({ temp_openai: 0.25, openrouter_model: 'not-the-connection-model' }));
+        fs.writeFileSync(path.join(directory, 'Art.json'), JSON.stringify({ temperature: 0.25, openrouter_model: 'not-the-connection-model' }));
         configure({ portraitCompletionPresetId: 'Art' }); finishBarrier();
         const job = repository.images.claim();
         expect(job.request.promptRequest.profile.config.model).toBe('native/art');

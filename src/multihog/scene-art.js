@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { MultihogStateError } from './errors.js';
-import { buildGenerationProfileDraft, applyCompletionPreset } from '../../public/scripts/generation-client.js';
+import { buildGenerationProfileDraft, applyCompletionPreset, captureCompletionSampler } from '../../public/scripts/generation-client.js';
 import { resolvePromptSettings } from '../../public/scripts/multihog/managed-main.js';
 import { resolveCurrentLocationPath } from '../../public/scripts/extensions/multihog/location-resolver.js';
 import { normalizeLocationPath } from '../../public/scripts/multihog/location-path.js';
@@ -39,7 +39,8 @@ export function sceneArtProfile(repository, settings) {
         const realDirectory = fs.realpathSync(directory), realFile = fs.realpathSync(file);
         if (realDirectory !== path.join(fs.realpathSync(repository.userRoot), 'OpenAI Settings')
             || path.dirname(realFile) !== realDirectory || fs.statSync(realFile).size > 2 * 1024 * 1024) fail('The scene-art preset is outside its settings directory or too large.');
-        profile.config = applyCompletionPreset(profile.config, JSON.parse(fs.readFileSync(realFile, 'utf8')));
+        const preset = JSON.parse(fs.readFileSync(realFile, 'utf8'));
+        profile.config = applyCompletionPreset(profile.config, captureCompletionSampler(preset));
     }
     if (credentialConfigPaths(profile.config).length) fail('Scene-art profiles must contain secret references, not credentials.');
     return structuredClone(profile);

@@ -175,7 +175,19 @@ export function buildGenerationProfileDraft(connection = {}) {
     if (mapping.provider === 'openai' && connection.power_user?.request_token_probabilities === true) {
         config.tokenProbabilities = true;
     }
-    if (mapping.provider === 'custom') config.endpoint = endpoint;
+    if (mapping.provider === 'custom') {
+        try {
+            const url = new URL(endpoint);
+            const pathname = url.pathname.replace(/\/+$/, '');
+            // Native Custom settings specify an API base. Explicit profile endpoints are already complete.
+            if (!connection.endpoint && !pathname.endsWith('/chat/completions')) {
+                url.pathname = pathname + '/chat/completions';
+            }
+            config.endpoint = url.toString();
+        } catch {
+            return null;
+        }
+    }
     const temperature = connection.temperature ?? settings.temp_openai;
     const maxTokens = connection.max_tokens ?? settings.openai_max_tokens;
     if (temperature != null && Number.isFinite(Number(temperature))) config.temperature = Number(temperature);
@@ -449,7 +461,7 @@ const PRESET_SAMPLER_NAMES = Object.freeze({
 });
 
 /** Capture only sampler policy, never a preset's prompts, credentials or connection identity. */
-function captureCompletionSampler(preset) {
+export function captureCompletionSampler(preset) {
     if (!preset) return null;
     const sampler = {};
     for (const key of COMPLETION_SAMPLER_KEYS) {

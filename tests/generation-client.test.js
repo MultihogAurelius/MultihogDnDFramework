@@ -523,6 +523,19 @@ describe('browser generation subscriber', () => {
         expect(buildGenerationProfileDraft({ mainApi: 'textgenerationwebui', model: 'local' })).toBeNull();
     });
 
+    test.each([
+        ['http://localhost:1234/v1', undefined, 'http://localhost:1234/v1/chat/completions'],
+        ['http://localhost:1234/v1/?tenant=test', undefined, 'http://localhost:1234/v1/chat/completions?tenant=test'],
+        ['http://localhost:1234/v1/chat/completions', undefined, 'http://localhost:1234/v1/chat/completions'],
+        ['http://localhost:1234/v1', 'http://localhost:1234/generate', 'http://localhost:1234/generate'],
+    ])('captures a native Custom API base or explicit endpoint (%s, %s)', (customUrl, endpoint, expected) => {
+        expect(buildGenerationProfileDraft({
+            mainApi: 'openai', endpoint,
+            chatCompletionSettings: { chat_completion_source: 'custom', custom_url: customUrl, custom_model: 'fixture' },
+        })).toMatchObject({ provider: 'custom', config: { endpoint: expected, model: 'fixture' },
+            secretRefs: { apiKey: 'api_key_custom' } });
+    });
+
     test('creates a connection snapshot when no generation profile exists', async () => {
         const requests = [];
         const fetchImpl = async (url, init) => {

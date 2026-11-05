@@ -1,3 +1,5 @@
+import { getRequestHeaders } from '../../../script.js';
+import { callGenericPopup, POPUP_TYPE } from '../../popup.js';
 import { readVisualState, readVisualChatId as getActiveChatId } from '../../multihog/visual-state.js';
 import { normalizeLocationPath } from '../../multihog/location-path.js';
 import { findMemoActorId, memoActorSelector } from '../../multihog/memo-actor-identity.js';
@@ -104,9 +106,7 @@ export async function generateNpcPortraitPrompt(entityName, context) {
  * @param {function} refresh - callback to refresh the view
  */
 export async function showPortraitPromptPopup(prompt, entityName, localApply, refresh, context = captureImageContext()) {
-    const ctx = SillyTavern.getContext();
     const s = readVisualState();
-    if (!ctx.callGenericPopup) return;
     const preferences = createVisualPreferencesEditor(['portraitSkipPromptDialog']);
 
     const isNative = s.portraitGeneratorSource === 'native';
@@ -150,7 +150,7 @@ export async function showPortraitPromptPopup(prompt, entityName, localApply, re
         }
     }, 0);
 
-    const result = await ctx.callGenericPopup(popupContent, ctx.POPUP_TYPE?.CONFIRM ?? 1, '', popupOpts);
+    const result = await callGenericPopup(popupContent, POPUP_TYPE.CONFIRM, '', popupOpts);
 
     if (result === 3) {
         // Copy to clipboard
@@ -184,7 +184,7 @@ export async function generatePortraitDirect(prompt, entityName, opts = {}) {
     if (isNative) throw new Error('Native browser image generation is not supported. Select the server Pollinations image service.');
     if (!await ensurePollinationsKey()) throw new Error('Pollinations API key is required');
     const job = await runImageGeneration({ ...context, ...(opts.preview ? { target: null, expectedVisualRevision: null } : {}), prompt, allowFallback, signal: externalSignal,
-        headers: SillyTavern.getContext().getRequestHeaders() });
+        headers: getRequestHeaders() });
     if (context.target && !opts.preview) await refreshDatabaseCampaign(context.chatId);
     return job.output.reference;
 }
@@ -207,8 +207,6 @@ export function captureImageContext() {
 export async function ensurePollinationsKey() {
     if (secret_state[SECRET_KEYS.POLLINATIONS]) return true;
 
-    const ctx = SillyTavern.getContext();
-    if (!ctx.callGenericPopup) return null;
 
     const inputId = `rt-pollinations-key-${Date.now()}`;
     const popupContent = `<div style="padding:10px;min-width:300px;">
@@ -233,7 +231,7 @@ export async function ensurePollinationsKey() {
         }
     }, 0);
 
-    const result = await ctx.callGenericPopup(popupContent, ctx.POPUP_TYPE?.CONFIRM ?? 1, '', {
+    const result = await callGenericPopup(popupContent, POPUP_TYPE.CONFIRM, '', {
         okButton: 'Save & Continue',
         cancelButton: 'Cancel',
         wide: false,
@@ -266,8 +264,6 @@ export function hasPollinationsKey() {
  * @param {function} refresh
  */
 export async function generateWithPollinations(prompt, entityName, localApply, refresh, context = captureImageContext()) {
-    const ctx = SillyTavern.getContext();
-    if (!ctx.callGenericPopup) return;
     const preferences = createVisualPreferencesEditor(['pollinationsModel']);
     let currentModel = preferences.value.pollinationsModel || 'flux';
     let modelSave = Promise.resolve();
@@ -337,7 +333,7 @@ export async function generateWithPollinations(prompt, entityName, localApply, r
             });
         }, 0);
 
-        const result = await ctx.callGenericPopup(popupContent, ctx.POPUP_TYPE?.CONFIRM ?? 1, '', popupOpts);
+        const result = await callGenericPopup(popupContent, POPUP_TYPE.CONFIRM, '', popupOpts);
         // Closing a preview never makes an unacknowledged selection a generation policy.
         if (result) await modelSave;
 
@@ -347,9 +343,9 @@ export async function generateWithPollinations(prompt, entityName, localApply, r
             // Crop button clicked
             try {
                 const dataUrl = await genPromise;
-                const cropped = await ctx.callGenericPopup(
+                const cropped = await callGenericPopup(
                     'Set the crop position of the portrait',
-                    ctx.POPUP_TYPE?.CROP ?? 4,
+                    POPUP_TYPE.CROP,
                     '',
                     { cropImage: dataUrl, cropAspect: 1 }
                 );

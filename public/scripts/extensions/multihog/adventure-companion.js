@@ -5,6 +5,7 @@
  */
 import { clampFloatingPanelToViewport, isMobileLayout, makeDraggable, makeResizableBL, makeResizableBR, resolveViewportClampedGeometry } from './ui-geometry.js';
 import { getChatIdentity } from '../../chat-state-client.js';
+import { getRequestHeaders } from '../../../script.js';
 import { getPanelContentMode } from '../../multihog/panel-content-mode.js';
 import { observeQueuedGeneration } from '../../chat-submission-service.js';
 import { createCompanionSession } from '../../multihog/companion-session.js';
@@ -981,7 +982,7 @@ let companionSession = null;
 function session() {
     companionSession ||= createCompanionSession({
         capture: captureCompanionRequest,
-        options: () => ({ headers: SillyTavern.getContext().getRequestHeaders() }),
+        options: () => ({ headers: getRequestHeaders() }),
         refresh: async chatId => {
             await refreshDatabaseCampaign(chatId, { force: true });
             if (resolveActiveChatId() !== chatId) return;

@@ -4,6 +4,8 @@ Verbatim historical records extracted from `Stage 1D refactor_redesign.md` on 20
 
 ## 2026-11-05
 
+Adventure Companion, Character Creator, Narrator dice/lore command registration, portrait dialogs and Campaign Branch now import the core services they call directly. The isolated unit fixtures mock those imported services and still verify portrait approval and branch cancellation/navigation. Full Browser passed 324 files / 2,057 tests. Panel and scene feature context lookups remain.
+
 The runtime audit removed extension-context calls from the Multihog entrypoint. It now imports core chat identity, template rendering, and dialogs directly. Game Systems, character creation, UI editors, and Campaign Records import Popup directly. Full Browser suite passed 324 files / 2,057 tests. On isolated port 18092, Chromium loaded both settings templates with HTTP 200 and mounted both panels without page errors. Feature-specific context calls remain outside the entrypoint.
 
 Image credential audit found that the native Pollinations compatibility route logged arbitrary errors, including exceptions from the secret reader. The route now logs a fixed diagnostic, and the shared image service strips secret-reader failures before they can reach callers. Separate fixture exceptions from the reader and provider verified that neither stacks nor structured details include the credential. Core image jobs, HTTP and secret-input suites passed 24 tests.

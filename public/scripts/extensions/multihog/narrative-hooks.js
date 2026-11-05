@@ -1,4 +1,8 @@
 import { isTrackerBusy, readRuntimeStatus } from '../../multihog/runtime-status.js';
+import { chat } from '../../../script.js';
+import { SlashCommand } from '../../slash-commands/SlashCommand.js';
+import { SlashCommandParser } from '../../slash-commands/SlashCommandParser.js';
+import { ARGUMENT_TYPE, SlashCommandArgument, SlashCommandNamedArgument } from '../../slash-commands/SlashCommandArgument.js';
 import { readDicePolicy, readLoreCommandPolicy } from '../../multihog/narrative-policy.js';
 import { runManualDiceRoll } from '../../multihog/manual-dice.js';
 import { readLocationMappingPreferences } from '../../multihog/campaign-records-view.js';
@@ -44,8 +48,6 @@ export function syncLocationMappingRuntime() {
 }
 
 export function registerDiceSlashCommand() {
-    const { SlashCommand, SlashCommandParser, ARGUMENT_TYPE, SlashCommandArgument, SlashCommandNamedArgument } = SillyTavern.getContext();
-    if (!SlashCommand || !SlashCommandParser) return;
 
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: getDiceCommandName(),
@@ -202,7 +204,6 @@ export function registerDiceSlashCommand() {
                 return 'Usage: /statetracker | /statetracker run | /statetracker full | /statetracker lookback=N';
             }
 
-            const { chat } = SillyTavern.getContext();
             let narrative = '';
             if (isFullAudit) {
                 narrative = '';

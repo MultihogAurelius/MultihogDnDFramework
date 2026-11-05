@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 
 const state = vi.hoisted(() => ({ chatId: 'alpha', global: {}, campaigns: {}, commit: vi.fn(), clear: vi.fn() }));
+vi.mock('../../../../script.js', () => ({ getRequestHeaders: () => ({}) }));
 vi.mock('../../../chat-state-client.js', () => ({ getChatIdentity: () => ({ state: 'loaded', chatId: state.chatId, revision: 1 }) }));
 vi.mock('../src/state/sqlite-state-store.js', async original => ({
     ...await original(),

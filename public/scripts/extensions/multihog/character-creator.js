@@ -7,7 +7,7 @@ import { captureCharacterSetupSession, runCharacterSetupInstruction } from '../.
 import { importPlayerAvatar } from '../../multihog/player-avatar-import.js';
 import { buildOnboardingXpHint, buildOnboardingTimeHint, buildStartingGearHint, buildOnboardingActiveBlocks, buildCombatAndSkillScalingHint } from './constants.js';
 import { escapeHtml } from './memo-processor.js';
-import { getRequestHeaders, saveSettings as saveNativeSettings } from '../../../script.js';
+import { chat, characters, getRequestHeaders, saveSettings as saveNativeSettings, this_chid } from '../../../script.js';
 import { refreshAgentManifestNow } from '../../multihog/agent-view-refresh.js';
 import { refreshRenderedView } from '../../multihog/tracker-view.js';
 import { bindCalendarConfiguration } from '../../multihog/calendar-configuration.js';
@@ -140,9 +140,7 @@ export function buildCharacterGenerationPrompt(opts) {
 
     const isStoryFitting = classRaw === '__story__';
     const isOther = classRaw === '__other__';
-    const ctx2 = SillyTavern.getContext();
-    const charId = ctx2.characterId;
-    const card = charId !== undefined ? ctx2.characters?.[charId] : null;
+    const card = characters[this_chid];
     const cardSnippet = card ? `\nActive Card: ${(card.name || '')} — ${(card.description || '')}` : '';
 
     let classLine = '';
@@ -1077,8 +1075,7 @@ export function showPcImportPanel(el) {
         });
     }
 
-    const ctx = SillyTavern.getContext();
-    const allChars = (ctx.characters || []).filter(c => c.name);
+    const allChars = characters.filter(c => c.name);
     let currentFilter = '';
     let displayCount = 10;
 
@@ -1189,7 +1186,6 @@ export function showPcImportPanel(el) {
 async function importPcFromCard(charCard, mode, el) {
     const setupSession = captureCharacterSetupSession();
     const s = readCharacterCreationConfiguration();
-    const ctx = SillyTavern.getContext();
     const name = charCard.name || 'Unnamed';
 
     // Read word count synchronously from the DOM before any async operations 
@@ -1207,12 +1203,12 @@ async function importPcFromCard(charCard, mode, el) {
     contextLines.push(`CHARACTER CARD:\nName: ${name}\nDescription: ${(charCard.description || '')}\nPersonality: ${(charCard.personality || '')}`);
     const memo = readCharacterCreationMemo(setupSession.chatId);
     if (memo) contextLines.push(`CURRENT GAME STATE:\n${memo}`);
-    if (ctx.chat && Array.isArray(ctx.chat)) {
-        const msgs = ctx.chat.filter(m => !m.is_system && m.mes?.trim()).slice(-8);
+    if (chat.length) {
+        const msgs = chat.filter(m => !m.is_system && m.mes?.trim()).slice(-8);
         if (msgs.length > 0) contextLines.push(`RECENT CHAT:\n${msgs.map(m => `${m.name || (m.is_user ? 'User' : 'Character')}: ${m.mes}`).join('\n\n').substring(0, 3000)}`);
     }
     try {
-        const charData = ctx.characters?.[ctx.characterId];
+        const charData = characters[this_chid];
         if (charData?.description) contextLines.push(`NARRATOR/WORLD CARD:\n${charData.description}`);
     } catch (_) {}
     const worldCtx = contextLines.join('\n\n---\n\n');

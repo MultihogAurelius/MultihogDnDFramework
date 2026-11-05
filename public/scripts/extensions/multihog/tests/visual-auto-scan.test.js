@@ -1,5 +1,7 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
-const services = vi.hoisted(() => ({ settings: {}, chatId: '', entries: {}, blocks: {}, resolve: vi.fn(), read: vi.fn(), image: vi.fn(), refresh: vi.fn() }));
+const services = vi.hoisted(() => ({ settings: {}, chatId: '', entries: {}, blocks: {}, resolve: vi.fn(), read: vi.fn(), image: vi.fn(), refresh: vi.fn(), popup: vi.fn() }));
+vi.mock('../../../../script.js', () => ({ getRequestHeaders: () => ({}) }));
+vi.mock('../../../popup.js', () => ({ callGenericPopup: services.popup, POPUP_TYPE: { CONFIRM: 2, CROP: 5 } }));
 vi.mock('../state-manager.js', () => ({ getSettings: () => services.settings, getActiveChatId: () => services.chatId }));
 vi.mock('../../../multihog/visual-state.js', () => ({ readVisualState: () => services.settings, readVisualChatId: () => services.chatId }));
 vi.mock('../../../chat-state-client.js', () => ({ getChatIdentity: () => ({ state: 'loaded', chatId: services.chatId, revision: 1 }) }));
@@ -38,8 +40,7 @@ describe('automatic art scheduling from scoped catalog identities', () => {
         vi.useFakeTimers();
         const apply = vi.fn(async () => {}), refresh = vi.fn();
         vi.stubGlobal('document', { getElementById: () => null });
-        vi.stubGlobal('SillyTavern', { getContext: () => ({ getRequestHeaders: () => ({}), POPUP_TYPE: { CONFIRM: 1 },
-            callGenericPopup: async () => approved }) });
+        services.popup.mockResolvedValue(approved);
         services.image.mockResolvedValue({ output: { reference: 'managed-preview' } });
         const context = { chatId: services.chatId, expectedChatRevision: 1, expectedVisualRevision: 5,
             target: { subjectId: 'original-subject', subjectChecksum: 'a'.repeat(64) }, source: 'pollinations', model: 'flux' };
@@ -74,7 +75,6 @@ describe('automatic art scheduling from scoped catalog identities', () => {
         expect(services.resolve).toHaveBeenCalledWith({ kind: 'npc', entryId: 'NPC:99' });
     });
     it('generates previews without assigning the inspected subject or refreshing its component', async () => {
-        vi.stubGlobal('SillyTavern', { getContext: () => ({ getRequestHeaders: () => ({}) }) });
         services.image.mockResolvedValue({ output: { reference: 'managed-preview' } });
         const context = { chatId: services.chatId, expectedChatRevision: 1, expectedVisualRevision: 5,
             target: { subjectId: 'original-subject', subjectChecksum: 'a'.repeat(64) }, source: 'pollinations', model: 'flux' };

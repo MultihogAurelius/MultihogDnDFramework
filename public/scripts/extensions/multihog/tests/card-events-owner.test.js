@@ -1,6 +1,7 @@
 vi.mock('../src/ui/panel/campaign-records-controller.js', () => ({ refreshCampaignRecordsView: vi.fn(async () => {}) }));
 vi.mock('../../../multihog/cyoa-settings-dialog.js', () => ({ showCyoaSettingsPopup: vi.fn() }));
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+vi.mock('../../../popup.js', () => ({ callGenericPopup: async () => 'cropped', POPUP_TYPE: { CROP: 5 } }));
 const portraits = vi.hoisted(() => ({ capture: vi.fn(), refresh: vi.fn(), quickStart: vi.fn() }));
 vi.mock('../../../multihog/tracker-view.js', () => ({ refreshRenderedView: portraits.refresh, syncMemoView: vi.fn() }));
 vi.mock('../quickstart.js', () => ({ bindQuickStartEvents: portraits.quickStart }));
@@ -29,7 +30,6 @@ describe('card event feature owners', () => {
             readAsDataURL() { order.push('read'); this.onload({ target: { result: 'data:image/png;base64,AQID' } }); }
         });
         globalThis.document = { addEventListener() {}, removeEventListener() {} };
-        globalThis.SillyTavern = { getContext: () => ({ callGenericPopup: async () => 'cropped', POPUP_TYPE: { CROP: 4 } }) };
         try {
             bindRenderedCardEvents({ querySelector: () => null, querySelectorAll: selector => selector === '.rt-entity-portrait-container' ? [container] : [],
                 addEventListener() {}, contains: () => false }, '');
@@ -37,7 +37,7 @@ describe('card event feature owners', () => {
             expect(portraits.capture).toHaveBeenCalledWith('Sera', { kind: 'actor', actorId: 'actor-uuid' });
             expect(order).toEqual(['capture', 'read', 'saved', 'refresh']);
             expect(editor.apply).toHaveBeenCalledWith('cropped');
-        } finally { delete globalThis.document; delete globalThis.SillyTavern; vi.unstubAllGlobals(); }
+        } finally { delete globalThis.document; vi.unstubAllGlobals(); }
     });
     it('loads extracted UI modules without loading the application entry point', () => {
         expect(typeof bindRenderedCardEvents).toBe('function');

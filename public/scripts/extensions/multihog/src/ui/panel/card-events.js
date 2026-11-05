@@ -1,3 +1,4 @@
+import { callGenericPopup, POPUP_TYPE } from '../../../../../popup.js';
 import { showCyoaSettingsPopup } from '../../../../../multihog/cyoa-settings-dialog.js';
 import { refreshManagedMain } from '../../../../../multihog/main-prompt-runtime.js';
 import { fileToDataUrl } from '../../../../../multihog/image-file.js';
@@ -740,10 +741,9 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
                 try {
                     const editor = capture();
                     const dataUrl = await fileToDataUrl(file);
-                    const ctx = SillyTavern.getContext();
-                    const cropped = await ctx.callGenericPopup(
+                    const cropped = await callGenericPopup(
                         'Set the crop position of the portrait',
-                        ctx.POPUP_TYPE?.CROP ?? 4,
+                        POPUP_TYPE.CROP,
                         '',
                         { cropImage: dataUrl, cropAspect: 1 }
                     );

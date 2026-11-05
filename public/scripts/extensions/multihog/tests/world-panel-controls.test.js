@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+vi.mock('../../../popup.js', () => ({ Popup: vi.fn() }));
 vi.mock('../../../multihog/native-schedule-controls.js', () => ({ refreshNativeScheduleControls: vi.fn() }));
 const state = vi.hoisted(() => ({ value: {}, editors: new Map(), hooks: new Map() }));
 vi.mock('../../../multihog/world-panel-state.js', () => ({

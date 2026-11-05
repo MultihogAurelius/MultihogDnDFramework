@@ -1,3 +1,5 @@
+import { chat, stopGeneration, substituteParams } from '../../../../../../script.js';
+import { callGenericPopup, Popup, POPUP_TYPE, POPUP_RESULT } from '../../../../../popup.js';
 
 
 
@@ -89,10 +91,8 @@ const MAPS_GUIDE_HTML = `
     </div>`;
 
 async function openMapsGuide() {
-    const ctx = SillyTavern.getContext();
-    if (!ctx?.callGenericPopup) return;
 
-    await ctx.callGenericPopup(MAPS_GUIDE_HTML, ctx.POPUP_TYPE?.TEXT ?? 1, '', {
+    await callGenericPopup(MAPS_GUIDE_HTML, POPUP_TYPE.TEXT, '', {
         okButton: 'Close',
         cancelButton: false,
         wide: false,
@@ -114,8 +114,7 @@ async function openMapsGuide() {
 function substituteDisplayMacros(text) {
     if (!text) return text;
     try {
-        const substituteParams = SillyTavern.getContext()?.substituteParams;
-        return typeof substituteParams === 'function' ? substituteParams(text) : text;
+        return substituteParams(text);
     } catch (_) {
         return text;
     }
@@ -153,17 +152,6 @@ function parseLookbackValue(value, fallback) {
     return Math.max(0, Math.min(100, parsed));
 }
 
-async function loadLorebookSnapshot(bookName, ctx) {
-    const response = await fetch('/api/worldinfo/get', {
-        method: 'POST',
-        headers: ctx?.getRequestHeaders?.() || {},
-        body: JSON.stringify({ name: bookName }),
-    });
-    if (!response.ok) return null;
-    const payload = await response.json();
-    return payload?.entries ? payload : null;
-}
-
 async function populateMapCreationContextOptions(root, task) {
     const lorebooks = root?.querySelector?.('[data-map-context-lorebooks]');
     const cards = root?.querySelector?.('[data-map-context-character-cards]');
@@ -196,9 +184,6 @@ async function promptAndRunLorebookAgentMap(siteRoot, locationContent, escapeHtm
     const task = captureArchitectTask();
     const site = String(siteRoot || '').trim();
     if (!site) return { ok: false, error: 'No location root to map.' };
-    const ctx = SillyTavern.getContext();
-    const { Popup } = ctx || {};
-    if (!Popup?.show?.confirm) return { ok: false, error: 'Popup API is not available.' };
 
     const loreEntry = premiseFromLocationContent(locationContent);
     const premiseDefault = loreEntry
@@ -331,9 +316,6 @@ function parseKeywordInput(value) {
 
 async function promptAndCreateMappedLocation({ listMappedEvolutionSites, escapeHtml, lookbackDefault } = {}) {
     const task = captureArchitectTask();
-    const ctx = SillyTavern.getContext();
-    const { Popup } = ctx || {};
-    if (!Popup?.show?.confirm) return { ok: false, error: 'Popup API is not available.' };
     const lookbackValue = Math.max(0, Math.min(100, Number(lookbackDefault) || 12));
     const mappedSites = typeof listMappedEvolutionSites === 'function'
         ? await listMappedEvolutionSites().catch(() => [])
@@ -521,7 +503,6 @@ async function promptMappedEvolutionSites(sites, escapeHtml) {
     };
     bindPickers(body);
 
-    const ctx = SillyTavern.getContext();
     let selected = null;
     const readSelected = (root) => [...(root?.querySelectorAll('input[data-site-id]:checked') || [])]
         .map(box => String(box.getAttribute('data-site-id') || '').trim())
@@ -535,17 +516,8 @@ async function promptMappedEvolutionSites(sites, escapeHtml) {
             return true;
         },
     };
-    let result;
-    if (ctx.Popup && ctx.POPUP_TYPE) {
-        const popup = new ctx.Popup(body, ctx.POPUP_TYPE.CONFIRM, '', popupOpts);
-        result = await popup.show();
-        if (result !== (ctx.POPUP_RESULT?.AFFIRMATIVE ?? 1)) return null;
-    } else if (ctx.callGenericPopup) {
-        result = await ctx.callGenericPopup(body, ctx.POPUP_TYPE?.CONFIRM ?? 1, '', popupOpts);
-        if (result !== 1) return null;
-    } else {
-        return rows.filter(site => site.current).map(site => site.siteRoot);
-    }
+    const popup = new Popup(body, POPUP_TYPE.CONFIRM, '', popupOpts);
+    if (await popup.show() !== POPUP_RESULT.AFFIRMATIVE) return null;
     return selected || readSelected(body);
 }
 
@@ -710,8 +682,7 @@ export function createPanel(dependencies) {
             e.stopPropagation();
             if (await stopTrackerTask()) return;
             // Native / third-party generation retains its core Stop behavior.
-            const { stopGeneration } = SillyTavern.getContext();
-            if (stopGeneration) stopGeneration();
+            stopGeneration();
         });
     }
 
@@ -916,8 +887,7 @@ export function createPanel(dependencies) {
          * @param {object} record
          */
         const openLibraryNpcCard = async (record) => {
-            const ctx = SillyTavern.getContext();
-            if (!ctx.callGenericPopup || !record) return;
+            if (!record) return;
             let libraryEditor;
             try {
                 libraryEditor = createNpcLibraryEditor(record.id);
@@ -1042,7 +1012,7 @@ export function createPanel(dependencies) {
                 }
             });
 
-            await ctx.callGenericPopup(popupDom, ctx.POPUP_TYPE?.TEXT ?? 1, '', {
+            await callGenericPopup(popupDom, POPUP_TYPE.TEXT, '', {
                 okButton: 'Close', cancelButton: false, wide: true, large: true,
             });
         };
@@ -1129,7 +1099,6 @@ export function createPanel(dependencies) {
 
             try {
             const npcCreator = await createNpcCreator(bookName);
-            const ctx = SillyTavern.getContext();
 
 
             // Fetch character list with timeout to prevent UI hang
@@ -1237,7 +1206,7 @@ export function createPanel(dependencies) {
 
             // ── Helper: AI preview + add flow ──────────────────────────────
             const showNpcPreviewAndAdd = async (npc, toastLabel, originalAvatar = null, portraitSrc = null) => {
-                if (!ctx.callGenericPopup || !overlay.isConnected) return;
+                if (!overlay.isConnected) return;
                 npcCreator.assertCurrent();
                 const preview = document.createElement('div');
                 preview.style.cssText = 'padding:10px;min-width:320px;max-width:520px;';
@@ -1259,7 +1228,7 @@ export function createPanel(dependencies) {
                 const nameInput = field('Name', npc.name);
                 const contentInput = field('NPC identity', npc.content, true);
                 const keywordsInput = field('Keywords (comma-separated)', npc.keywords.join(', '));
-                const result = await ctx.callGenericPopup(preview, ctx.POPUP_TYPE?.CONFIRM ?? 1, '', {
+                const result = await callGenericPopup(preview, POPUP_TYPE.CONFIRM, '', {
                     okButton: 'Add NPC', cancelButton: 'Cancel', wide: false,
                 });
                 if (!result || !overlay.isConnected) return;
@@ -1643,7 +1612,6 @@ export function createPanel(dependencies) {
                         const message = String(existing.name) === String(rec.name)
                             ? `"${rec.name}" is already the Player Card. Overwrite it from the library?`
                             : `Replace Player Card "${existing.name}" with "${rec.name}"?`;
-                        const { Popup } = SillyTavern.getContext();
                         if (!await Popup.show.confirm('Player Card', escapeHtml(message))) return false;
                         action.assertCurrent();
                     }
@@ -1857,7 +1825,6 @@ export function createPanel(dependencies) {
                             e.stopPropagation();
                             try {
                                 const editor = createNpcLibraryEditor(rec.id, { expectedRevision: libraryRevision });
-                                const { Popup } = SillyTavern.getContext();
                                 if (!await Popup.show.confirm('Remove library card', escapeHtml(`Remove "${rec.name}" from the Library? This does not delete them from the current story.`))) return;
                                 await editor.remove();
                                 toastr['info'](`Removed "${rec.name}" from the library.`, 'NPC Library');
@@ -2283,7 +2250,6 @@ export function createPanel(dependencies) {
                         return;
                     }
 
-                    const { Popup } = SillyTavern.getContext();
                     const threshold = readStateComponent('global-config', { fields: ['routerCleanupTokenThreshold'] }).value.routerCleanupTokenThreshold || 300;
                     const promptHtml = `
                             <div style="text-align: left; font-size: 0.9em; line-height: 1.4;">
@@ -2504,7 +2470,7 @@ export function createPanel(dependencies) {
     // ── Lorebook Agent History Nav (← [LIVE] →) ─────────────────────────
     const agentActivity = wireAgentActivity({
         agentPanel,
-        getChat: () => SillyTavern.getContext().chat || [],
+        getChat: () => chat,
         renderRouter,
         refreshManifest,
     });
@@ -2805,8 +2771,6 @@ export function createPanel(dependencies) {
     // Portraits menu action
     panel.querySelector('#rpg-tracker-portraits-menu-btn').addEventListener('click', async (e) => {
         e.stopPropagation();
-        const ctx = SillyTavern.getContext();
-        if (!ctx.callGenericPopup) return;
 
         const popupContent = `<div style="padding:10px;min-width:260px;">
             <b style="display:block;margin-bottom:8px;">🖼️ AI Portrait Actions</b>
@@ -2824,7 +2788,7 @@ export function createPanel(dependencies) {
             ],
         };
 
-        const choice = await ctx.callGenericPopup(popupContent, ctx.POPUP_TYPE?.TEXT ?? 1, '', popupOpts);
+        const choice = await callGenericPopup(popupContent, POPUP_TYPE.TEXT, '', popupOpts);
         if (choice === 1001) {
             await autoGeneratePartyPortraits(refreshRenderedView);
             if (typeof refreshManifest === 'function') void refreshManifest().catch(() => { });
@@ -2914,7 +2878,6 @@ export function createPanel(dependencies) {
 
     // Manual update from panel button
     const manualUpdate = async (type = 'regular') => {
-        const { chat, Popup } = SillyTavern.getContext();
         let narrative = "";
         let isFullAudit = false;
         let customLookbackN = null;

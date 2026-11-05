@@ -987,12 +987,10 @@ export function scaleImageToLandscape(dataUrl) {
 /**
  * Linked Player Character for the active chat (Campaign Records PC card).
  * @param {object} [settings]
- * @param {object} [ctx]
  * @returns {{ name: string, bio: string }|null}
  */
-export function getLinkedPlayerCharacter(settings, ctx) {
+export function getLinkedPlayerCharacter(settings) {
     const s = settings || readVisualState();
-    void ctx;
     const pc = s.playerCharacter;
     if (!pc) return null;
     const name = String(pc.name || '').trim();

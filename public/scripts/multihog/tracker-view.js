@@ -1,4 +1,5 @@
 import { refreshCampaignRecordsView } from '../extensions/multihog/src/ui/panel/campaign-records-controller.js';
+import { substituteParams } from '../../script.js';
 import { readTrackerDisplayState } from './tracker-display-state.js';
 import { parseQuestsFromMemo, isArchivedQuestStatus, extractCurrentTimeStr, computeDelta } from '../extensions/multihog/memo-processor.js';
 import { getTrackerHistoryIndex } from './tracker-history-selection.js';
@@ -28,8 +29,7 @@ export const refreshAll = () => {
 export function substituteDisplayMacros(text) {
     if (!text) return text;
     try {
-        const substituteParams = SillyTavern.getContext()?.substituteParams;
-        return typeof substituteParams === 'function' ? substituteParams(text) : text;
+        return substituteParams(text);
     } catch (_) {
         return text;
     }
@@ -142,8 +142,7 @@ export function refreshRenderedView() {
         }
 
         // Update footer location: try parsing from recent chat status footer first, fallback to memo
-        const ctx = SillyTavern.getContext();
-        const locText = getCurrentLocationText(memo, ctx);
+        const locText = getCurrentLocationText(memo);
         const locLabel = locText || 'Unknown Location';
         const locTitle = locText ? `Location: ${locText}` : 'Unknown Location';
         document.querySelectorAll('#rt-footer-location, #rt-agent-footer-location').forEach((el) => {

@@ -9,6 +9,7 @@ vi.mock('../../../multihog/campaign-card-library.js', () => ({ saveCampaignNpcTo
 vi.mock('../../../multihog/player-card-dialog.js', () => ({ showPlayerCardDetail: vi.fn() }));
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('../../../../script.js', () => ({ getRequestHeaders: () => ({ 'Content-Type': 'application/json' }) }));
+vi.mock('../../../popup.js', () => ({ Popup: vi.fn(), callGenericPopup: vi.fn(), POPUP_TYPE: {}, POPUP_RESULT: {} }));
 vi.mock('../map-evolution.js', () => ({ loadMappedEvolutionSite: vi.fn(), runMapEvolutionPass: vi.fn() }));
 vi.mock('../../../multihog/player-card-editor.js', () => ({ createPlayerCardEditor: vi.fn() }));
 vi.mock('../../../multihog/npc-entry-editor.js', () => ({ createNpcEntryEditor: vi.fn() }));

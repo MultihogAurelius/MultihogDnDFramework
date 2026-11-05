@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+vi.mock('../../../popup.js', () => ({ Popup: vi.fn() }));
 import { readFileSync } from 'node:fs';
 vi.mock('../../../multihog/native-schedule-controls.js', () => ({ refreshNativeScheduleControls: vi.fn() }));
 vi.mock('../../../multihog/world-panel-state.js', () => ({

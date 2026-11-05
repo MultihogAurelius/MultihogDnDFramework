@@ -1,3 +1,4 @@
+import { Popup } from '../../../../../popup.js';
 import { readPanelUi, togglePanelUi } from '../../../../../multihog/panel-ui-state.js';
 import { renderWorldScheduleStatus, holdScheduleControl } from '../../../../../multihog/schedule-status.js';
 import { createWorldPanelEditor, readWorldPanelState } from '../../../../../multihog/world-panel-state.js';
@@ -136,7 +137,6 @@ export function wireAgentWorldProgression({
                     }
                 }, 100);
 
-                const { Popup } = SillyTavern.getContext();
                 const choice = await Popup.show.confirm('World Progression', popupBody, { okButton: 'Fire', cancelButton: 'Cancel' });
                 if (!choice || !task.isCurrent()) return;
                 const release = holdScheduleControl(worldFireExtraBtn, undefined, () => {

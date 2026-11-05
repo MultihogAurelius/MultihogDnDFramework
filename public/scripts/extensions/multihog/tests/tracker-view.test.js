@@ -1,6 +1,7 @@
 vi.mock('../src/ui/panel/campaign-records-controller.js', () => ({ refreshCampaignRecordsView: vi.fn(async () => {}) }));
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
-const fixture = vi.hoisted(() => ({ view: null, committed: vi.fn(), tint: vi.fn(), backdrop: vi.fn() }));
+const fixture = vi.hoisted(() => ({ view: null, committed: vi.fn(), tint: vi.fn(), backdrop: vi.fn(), substitute: vi.fn() }));
+vi.mock('../../../../script.js', () => ({ substituteParams: fixture.substitute }));
 vi.mock('../../../multihog/tracker-display-state.js', () => ({ readTrackerDisplayState: () => fixture.view }));
 vi.mock('../../../multihog/tracker-history-selection.js', () => ({ getTrackerHistoryIndex: history => (history || fixture.view.history).index }));
 vi.mock('../../../multihog/panel-ui-state.js', () => ({ readPanelUi: () => false }));
@@ -56,10 +57,10 @@ it('clears and locks the editor on an unloaded chat and tolerates an absent pane
     expect(() => syncMemoView()).not.toThrow();
 });
 it('expands macros only in returned display text and preserves input on unavailable host substitution', () => {
-    vi.stubGlobal('SillyTavern', { getContext: () => ({ substituteParams: text => text.replace('{{user}}', 'Sera') }) });
+    fixture.substitute.mockImplementation(text => text.replace('{{user}}', 'Sera'));
     const stored = '{{user}} walks.';
     expect(substituteDisplayMacros(stored)).toBe('Sera walks.');
     expect(stored).toBe('{{user}} walks.');
-    vi.stubGlobal('SillyTavern', { getContext() { throw new Error('not loaded'); } });
+    fixture.substitute.mockImplementation(() => { throw new Error('not loaded'); });
     expect(substituteDisplayMacros(stored)).toBe(stored);
 });

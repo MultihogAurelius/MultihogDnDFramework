@@ -1,4 +1,5 @@
 import { escapeHtml } from './memo-processor.js';
+import { chat } from '../../../script.js';
 import { normalizeLocationPath, resolveLocationImageWithMeta, getLinkedPlayerCharacter, isLocationImageGenerating, resolvePortraitSrcForPlayerCharacter } from './portraits.js';
 import { resolvePortraitDisplaySrc, lookupCustomPortraitSrc } from './portrait-storage.js';
 import { formatLocationBreadcrumb } from './location-resolver.js';
@@ -16,17 +17,13 @@ import { readSceneViewState } from '../../multihog/scene-state.js';
 /**
  * Parse current location from recent chat status footer, then memo [TIME] block.
  * @param {string} [memo]
- * @param {object} [ctx] SillyTavern context
  * @returns {string}
  */
-export function getCurrentLocationText(memo, ctx) {
-    const chatCtx = ctx || SillyTavern.getContext();
-    if (chatCtx?.chat?.length) {
-        for (let i = chatCtx.chat.length - 1; i >= 0; i--) {
-            const msgContent = chatCtx.chat[i]?.mes || chatCtx.chat[i]?.['content'] || '';
-            const m = msgContent.match(/\(Location:\s*([^)]+)\)/i);
-            if (m) return m[1].trim();
-        }
+export function getCurrentLocationText(memo) {
+    for (let i = chat.length - 1; i >= 0; i--) {
+        const msgContent = chat[i]?.mes || chat[i]?.content || '';
+        const m = msgContent.match(/\(Location:\s*([^)]+)\)/i);
+        if (m) return m[1].trim();
     }
     const locMatch = (memo || '').match(/Location:\s*([^)\n]+)/i);
     return locMatch ? locMatch[1].trim() : '';
@@ -38,10 +35,9 @@ export function getCurrentLocationText(memo, ctx) {
  * Matches NPC entry labels (first/last name); ignores lorebook key[] keywords.
  * Independent of Lorebook Agent activeRouterKeys (avoids stale characters).
  * @param {object} settings
- * @param {object} ctx
  * @returns {Promise<Array<{ id: string, label: string, portraitSrc: string, entryId: string, content?: string }>>}
  */
-export async function loadActiveSceneNpcs(settings, ctx) {
+export async function loadActiveSceneNpcs(settings) {
     const s = settings || readSceneViewState();
     const matched = await readPresentSceneNpcs();
     return matched.map(m => ({
@@ -57,11 +53,10 @@ export async function loadActiveSceneNpcs(settings, ctx) {
  * Player Character is always present in Scene View when linked to the chat.
  * @param {Array<{ id: string, label: string, portraitSrc: string, entryId: string, content?: string, isPlayerCharacter?: boolean }>} npcs
  * @param {object} settings
- * @param {object} ctx
  */
-function prependPlayerCharacterToSceneNpcs(npcs, settings, ctx) {
+function prependPlayerCharacterToSceneNpcs(npcs, settings) {
     const s = settings || readSceneViewState();
-    const pc = getLinkedPlayerCharacter(s, ctx);
+    const pc = getLinkedPlayerCharacter(s);
     if (!pc) return npcs;
     const portraitSrc = resolvePortraitSrcForPlayerCharacter(s, pc.name);
     return [{
@@ -100,11 +95,10 @@ export async function loadNpcEntryByKey(entryId) {
  */
 export async function buildImmersionSceneState() {
     const s = readSceneViewState();
-    const ctx = SillyTavern.getContext();
     const assertCurrent = captureVisualScan();
     if (!assertCurrent) throw Object.assign(new Error('No campaign is loaded for Scene View.'), { code: 'CAMPAIGN_NOT_LOADED' });
 
-    const rawLocationText = getCurrentLocationText(s.currentMemo, ctx);
+    const rawLocationText = getCurrentLocationText(s.currentMemo);
     const { resolvedPath, locationId, locationContent, entries } = await readSceneLocation(rawLocationText);
     assertCurrent();
 
@@ -114,9 +108,9 @@ export async function buildImmersionSceneState() {
     const locationBreadcrumb = resolvedPath ? formatLocationBreadcrumb(resolvedPath) : '';
     const locationLeaf = resolvedPath ? resolvedPath.split(' :: ').pop() : rawLocationText;
 
-    let npcs = await loadActiveSceneNpcs(s, ctx);
+    let npcs = await loadActiveSceneNpcs(s);
     assertCurrent();
-    npcs = prependPlayerCharacterToSceneNpcs(npcs, s, ctx);
+    npcs = prependPlayerCharacterToSceneNpcs(npcs, s);
 
     let dungeonMap = null;
     if (isLocationMappingEnabled(s)) {

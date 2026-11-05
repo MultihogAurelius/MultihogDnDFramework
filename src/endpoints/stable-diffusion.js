@@ -1054,8 +1054,8 @@ pollinations.post('/generate', async (request, response) => {
             },
         });
         return response.send({ image: result.content.toString('base64'), format: mime.extension(result.contentType) || 'jpg' });
-    } catch (error) {
-        console.error(error);
+    } catch {
+        console.error('[Pollinations] Image generation failed.');
         return response.sendStatus(500);
     }
 });

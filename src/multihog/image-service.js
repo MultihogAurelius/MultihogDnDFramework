@@ -110,7 +110,14 @@ export async function generatePollinationsImage({
         throw error;
     }
     if (typeof readSecret !== 'function') throw new Error('The server secret authority is unavailable.');
-    const apiKey = String(readSecret(directories, SECRET_KEYS.POLLINATIONS) || '');
+    let apiKey;
+    try {
+        apiKey = String(readSecret(directories, SECRET_KEYS.POLLINATIONS) || '');
+    } catch {
+        throw Object.assign(new Error('The server secret authority is unavailable.'), {
+            code: 'IMAGE_SECRET_UNAVAILABLE', status: 503,
+        });
+    }
     if (!apiKey) {
         const error = new Error('A Pollinations API key is required.');
         error.code = 'IMAGE_SECRET_REQUIRED';
@@ -125,7 +132,7 @@ export async function generatePollinationsImage({
                 prompt: text, model: candidate, apiKey, fetchImpl, signal, timeoutMs, providerOptions,
             });
         } catch (error) {
-            if (error.code === 'IMAGE_ABORTED' || error.code === 'IMAGE_TIMEOUT') throw error;
+            if (error?.code === 'IMAGE_ABORTED' || error?.code === 'IMAGE_TIMEOUT') throw error;
             failures.push({ model: candidate, message: safeImageFailure(error) });
         }
     }

@@ -9,6 +9,7 @@ import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js
 import { maintainRecoveryBases } from '../src/app-state/backup.js';
 import { recoverUserStateDatabase } from '../src/user-state/recovery.js';
 import { ImageJobRepository } from '../src/multihog/image-jobs.js';
+import { generatePollinationsImage } from '../src/multihog/image-service.js';
 import { LorebookRepository } from '../src/lorebooks/repository.js';
 
 describe('durable non-blocking image jobs', () => {
@@ -237,7 +238,21 @@ describe('durable non-blocking image jobs', () => {
         expect(multihog.images.list({ chatId: chat.chatId })[0].status).toBe('succeeded');
         expect(JSON.stringify(multihog.images.list({ chatId: chat.chatId }))).not.toContain('server-secret');
     });
-    test('provider exceptions and secret authority errors are redacted', async () => {
+    test.each(['secret authority', 'provider'])('%s exceptions are redacted at the image service boundary', async source => {
+        const fixtureSecret = 'image-fixture-secret';
+        const fail = () => { throw new Error(`Rejected credential: ${fixtureSecret}`); };
+        const input = { directories, prompt: 'A fixture portrait.', allowFallback: false,
+            readSecret: source === 'secret authority' ? fail : () => fixtureSecret, fetchImpl: fail };
+        await expect(generatePollinationsImage(input)).rejects.toMatchObject({
+            code: source === 'secret authority' ? 'IMAGE_SECRET_UNAVAILABLE' : 'IMAGE_GENERATION_FAILED',
+        });
+        await generatePollinationsImage(input).catch(error => {
+            expect(error.stack).not.toContain(fixtureSecret);
+            expect(JSON.stringify(error)).not.toContain(fixtureSecret);
+        });
+    });
+
+    test('a secret authority error cannot escape the persisted image job', async () => {
         queue();
         coordinator = new GenerationCoordinator(multihog, { chats, directories,
             readSecret: () => { throw new Error('secret-value'); }, imageFetch: async () => { throw new Error('secret-value'); } });

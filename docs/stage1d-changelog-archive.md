@@ -4,6 +4,8 @@ Verbatim historical records extracted from `Stage 1D refactor_redesign.md` on 20
 
 ## 2026-11-05
 
+Image credential audit found that the native Pollinations compatibility route logged arbitrary errors, including exceptions from the secret reader. The route now logs a fixed diagnostic, and the shared image service strips secret-reader failures before they can reach callers. Separate fixture exceptions from the reader and provider verified that neither stacks nor structured details include the credential. Core image jobs, HTTP and secret-input suites passed 24 tests.
+
 On disposable port 18091, Chromium attached a text file and PNG and sent an attachment-only message via the native Send button. The loopback provider received both parts, the file input reset after acknowledgement, and two messages persisted after reload. Injecting an upload HTTP 503 exposed an unhandled rejection from the click handler. After the fix, retry preserved both file selections, made no provider call or message on failure, and committed one user message and reply with no page errors. Chat `fb5d571f-b583-40fb-b3d6-d916297c5e1e`, run `181e0380-b9b5-4686-8964-ca8b34cb7598`. Nine focused Core tests passed.
 
 An unrecoverable unified database now blocks all first-party repositories for that user while leaving the HTTP listener available for recovery. Port 18090 served Chromium's recovery screen from an isolated root with an invalid primary and no backups. Chat creation, campaign commit and lore edit returned 503 DATABASE_UNAVAILABLE. The browser made no chat-load or Multihog bootstrap request, and the invalid primary's bytes were unchanged. Three focused Core suites passed 22 tests.

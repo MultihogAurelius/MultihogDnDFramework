@@ -56,17 +56,53 @@ function secretValues(secrets) {
         .filter(Boolean);
 }
 
-/** Replace resolved secret material so it cannot leak through errors or events. */
-export function redactSecrets(value, secrets) {
-    const needles = [...new Set(secretValues(secrets).flatMap(secret => [
+function secretSpellings(secrets) {
+    return [...new Set(secretValues(secrets).flatMap(secret => [
         secret, JSON.stringify(secret).slice(1, -1), encodeURIComponent(secret),
     ]))].sort((a, b) => b.length - a.length);
+}
+
+/** Replace resolved secret material so it cannot leak through errors or events. */
+export function redactSecrets(value, secrets) {
+    const needles = secretSpellings(secrets);
     if (!needles.length) return value;
     const replace = text => needles.reduce((result, secret) => result.split(secret).join('[redacted]'), String(text));
-    if (typeof value === 'string') return replace(value);
-    if (!value || typeof value !== 'object') return value;
-    if (Array.isArray(value)) return value.map(child => redactSecrets(child, secrets));
-    return Object.fromEntries(Object.entries(value).map(([key, child]) => [replace(key), redactSecrets(child, secrets)]));
+    const redact = child => {
+        if (typeof child === 'string') return replace(child);
+        if (!child || typeof child !== 'object') return child;
+        if (Array.isArray(child)) return child.map(redact);
+        return Object.fromEntries(Object.entries(child).map(([key, item]) => [replace(key), redact(item)]));
+    };
+    return redact(value);
+}
+
+/** Hold only a trailing partial credential, which may finish in the next SSE frame. */
+function createStreamRedactor(secrets) {
+    const needles = secretSpellings(secrets);
+    if (!needles.length) return value => value;
+    const fullMatch = new RegExp(needles.map(value => RegExp.escape(value)).join('|'), 'g');
+    let pending = '';
+    return (text, done = false) => {
+        let tail = pending + text;
+        let safe = '';
+        let end = 0;
+        for (const match of tail.matchAll(fullMatch)) {
+            safe += tail.slice(end, match.index) + '[redacted]';
+            end = match.index + match[0].length;
+        }
+        tail = tail.slice(end);
+        pending = '';
+        if (!done) {
+            for (let length = Math.min(tail.length, needles[0].length - 1); length > 0; length--) {
+                const suffix = tail.slice(-length);
+                if (!needles.some(secret => secret.startsWith(suffix))) continue;
+                pending = suffix;
+                tail = tail.slice(0, -length);
+                break;
+            }
+        }
+        return safe + tail;
+    };
 }
 
 export function resolveGenerationSecrets(directories, secretRefs, { readSecret } = {}) {
@@ -79,7 +115,12 @@ export function resolveGenerationSecrets(directories, secretRefs, { readSecret }
     for (const [name, reference] of Object.entries(refs)) {
         const key = typeof reference === 'string' ? reference : reference?.key;
         const id = typeof reference === 'object' && reference ? reference.id : null;
-        const value = key ? String(readSecret(directories, key, id) || '') : '';
+        let value;
+        try {
+            value = key ? String(readSecret(directories, key, id) || '') : '';
+        } catch {
+            throw new MultihogStateError('The server secret authority is unavailable.', 'PROVIDER_SECRET_UNAVAILABLE', 503);
+        }
         if (!value) missing.push(name);
         else secrets[name] = value;
     }
@@ -211,6 +252,10 @@ function completionEvents(message, finishReason) {
     }
     events.push({ type: 'done', finishReason: finishReason || 'stop' });
     return events;
+}
+
+function redactCompletionEvent(event, secrets) {
+    return Object.fromEntries(Object.entries(event).map(([key, value]) => [key, key === 'type' ? value : redactSecrets(value, secrets)]));
 }
 
 function tokenProbabilityEvent(choice, secrets) {
@@ -389,7 +434,9 @@ export function createProviderDispatcher({
                         'PROVIDER_DISPATCH_FAILED', 502, { status: response.status });
                 }
                 if (prepared.body.stream === false) {
-                    const payload = await response.json();
+                    const payload = await response.json().catch(() => {
+                        throw new MultihogStateError('Provider sent invalid completion data.', 'PROVIDER_RESPONSE_INVALID', 502);
+                    });
                     verifyCompletionPayload(payload, secrets);
                     usage = normalizeProviderUsage(payload.usage);
                     invalidUsage = payload.usage != null && !usage;
@@ -400,19 +447,26 @@ export function createProviderDispatcher({
                     completed = true;
                     const probabilities = prepared.body.logprobs && tokenProbabilityEvent(payload.choices[0], secrets);
                     if (probabilities) yield probabilities;
-                    for (const event of completionEvents(message, payload?.choices?.[0]?.finish_reason)) yield event;
+                    for (const event of completionEvents(message, payload?.choices?.[0]?.finish_reason)) yield redactCompletionEvent(event, secrets);
                     return;
                 }
                 let toolCalls = [];
                 let streamedText = false;
+                const redactText = createStreamRedactor(secrets);
+                const redactReasoning = createStreamRedactor(secrets);
+                function* finish(finishReason) {
+                    const text = redactText('', true);
+                    const reasoning = redactReasoning('', true);
+                    if (text) yield { type: 'delta', text };
+                    if (reasoning) yield { type: 'reasoning', text: reasoning };
+                    for (const call of toolCalls.filter(item => item.name)) yield redactCompletionEvent({ type: 'tool_call', ...call }, secrets);
+                    yield { type: 'done', finishReason: redactSecrets(finishReason, secrets) };
+                }
                 if (sink && response.body) observation = observeProviderUsage(response.body, record);
                 for await (const payload of readSse(observation || response)) {
                     if (payload === SSE_DONE) {
                         completed = true;
-                        for (const call of toolCalls.filter(item => item.name)) {
-                            yield { type: 'tool_call', id: call.id, name: call.name, arguments: call.arguments };
-                        }
-                        yield { type: 'done', finishReason: 'stop' };
+                        yield* finish('stop');
                         return;
                     }
                     verifyCompletionPayload(payload, secrets);
@@ -422,30 +476,25 @@ export function createProviderDispatcher({
                     const deltaText = extractCompletionText(delta.content);
                     if (deltaText) {
                         streamedText = true;
-                        yield { type: 'delta', text: deltaText };
+                        const text = redactText(deltaText);
+                        if (text) yield { type: 'delta', text };
                     }
                     const nextReasoning = delta.reasoning_content || delta.reasoning;
                     if (nextReasoning) {
-                        yield { type: 'reasoning', text: nextReasoning };
+                        const text = redactReasoning(String(nextReasoning));
+                        if (text) yield { type: 'reasoning', text };
                     }
                     if (delta.tool_calls?.length) {
-                        const previous = toolCalls.length;
                         toolCalls = collectToolCalls(toolCalls, delta.tool_calls);
-                        for (const call of toolCalls.slice(previous)) {
-                            if (call.name) yield { type: 'tool_call_delta', ...call };
-                        }
                     }
                     const finishReason = payload?.choices?.[0]?.finish_reason;
                     if (finishReason) {
                         completed = true;
                         if (!streamedText) {
                             const messageText = extractCompletionText(payload?.choices?.[0]?.message?.content);
-                            if (messageText) yield { type: 'delta', text: messageText };
+                            if (messageText) yield { type: 'delta', text: redactSecrets(messageText, secrets) };
                         }
-                        for (const call of toolCalls.filter(item => item.name)) {
-                            yield { type: 'tool_call', id: call.id, name: call.name, arguments: call.arguments };
-                        }
-                        yield { type: 'done', finishReason };
+                        yield* finish(finishReason);
                         return;
                     }
                 }

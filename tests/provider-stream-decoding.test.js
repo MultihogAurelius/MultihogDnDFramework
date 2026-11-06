@@ -86,6 +86,49 @@ test('provider console traces contain the exact body but redact secrets and auth
     expect(trace.url).toContain('api_key=%5Bredacted%5D');
 });
 
+test('redacts credential echoes across SSE frames without buffering ordinary prose', async () => {
+    const frames = [
+        { content: 'Answer test-', reasoning: 'Thinking test-', tool_calls: [
+            { index: 0, id: 'call', function: { name: 'tool', arguments: '{"text":"test-' } },
+        ] },
+        { content: 'key remains. test-', reasoning: 'key.', tool_calls: [
+            { index: 0, function: { arguments: 'key"}' } },
+        ] },
+    ];
+    const wire = frames.map(delta => `data: ${JSON.stringify({ choices: [{ delta }] })}\n\n`).join('') + 'data: [DONE]\n\n';
+    expect(await collect(new Response(wire))).toEqual([
+        { type: 'delta', text: 'Answer ' },
+        { type: 'reasoning', text: 'Thinking ' },
+        { type: 'delta', text: '[redacted] remains. ' },
+        { type: 'reasoning', text: '[redacted].' },
+        { type: 'delta', text: 'test-' },
+        { type: 'tool_call', id: 'call', name: 'tool', arguments: '{"text":"[redacted]"}' },
+        { type: 'done', finishReason: 'stop' },
+    ]);
+});
+
+test('redacts nonstreaming response echoes and withholds secret reader errors', async () => {
+    const response = Response.json({ choices: [{ message: { content: 'Echo test-key', reasoning_content: 'test-key' } }] });
+    expect(await collect(response, { ...requestInput(), stream: false })).toEqual([
+        { type: 'delta', text: 'Echo [redacted]' },
+        { type: 'reasoning', text: '[redacted]' },
+        { type: 'done', finishReason: 'stop' },
+    ]);
+    const overlapping = Response.json({ choices: [{ message: { content: 'Echo text' } }] });
+    expect(await collect(overlapping, { ...requestInput(), secrets: { apiKey: 'text' }, stream: false })).toContainEqual({
+        type: 'delta', text: 'Echo [redacted]',
+    });
+    const dispatcher = createProviderDispatcher({ readSecret: () => { throw new Error('private credential'); } });
+    const input = { ...requestInput(), secrets: undefined };
+    input.profile.secretRefs = { apiKey: 'provider' };
+    await expect(dispatcher.dispatch(input).next()).rejects.toMatchObject({
+        code: 'PROVIDER_SECRET_UNAVAILABLE', status: 503, message: 'The server secret authority is unavailable.',
+    });
+    await expect(collect(new Response('test-key'), { ...requestInput(), stream: false })).rejects.toMatchObject({
+        code: 'PROVIDER_RESPONSE_INVALID', status: 502, message: 'Provider sent invalid completion data.',
+    });
+});
+
 test.each(['\n', '\r\n'])('native fetch streams decode fragmented UTF-8 and %j frames', async newline => {
     const payload = { choices: [{ delta: { content: 'Hello, 世界 🐉' } }] };
     const wire = `: keepalive${newline}${newline}data: ${JSON.stringify(payload)}${newline}${newline}data: [DONE]${newline}${newline}`;

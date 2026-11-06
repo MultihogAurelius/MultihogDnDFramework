@@ -4,6 +4,8 @@ Verbatim historical records extracted from `Stage 1D refactor_redesign.md` on 20
 
 ## 2026-11-06
 
+The final sign-off audit reconfirmed the Core, Browser, and native Chromium totals and matched all ten production content fingerprints. SQLite integrity checks passed. Fresh synthetic audio and video probes again returned OpenRouter HTTP 402 with reported minimum balances of $0.50 and $1.00 respectively. A presence-only check confirmed that Pollinations, direct OpenAI, and direct Gemini credentials are absent. The remaining successful real media tests depend on provider access.
+
 Full native Chromium passed after `3cdc64038`: 541 passed, 13 skipped, zero failures in 5.8 minutes on the isolated server. The 13 cases are the repository's existing `Macro Output Modifiers` skip group. The run included swipe, tool-call deletion, all 14 reasoning cases, both native lore rename cases, and scoped lore isolation. It used installed Chrome and the repository's default four-worker concurrency. The temporary runner configuration was removed after verification.
 
 The first complete native Chromium run on the image-worker baseline finished with 538 passes, 13 skips, and three reasoning edit failures. Commit `3cdc64038` ignores duplicate reasoning confirmation after the textarea has been removed and renders the edited block before awaiting the chat save. The affected suite passed all 14 cases on rerun. Full Browser passed 324 files / 2,057 tests. A fresh production Chrome session reopened the same ten-message chat with no exceptions or observed content writes, and all ten content fingerprints and both SQLite integrity checks matched. The native 554-case rerun with four workers was still active at this checkpoint. The reasoning fix is browser-only.

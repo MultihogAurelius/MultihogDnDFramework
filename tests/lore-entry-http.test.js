@@ -37,7 +37,8 @@ test('HTTP manifest revisions bind edits/deletion without accepting replacement 
         };
         const inspect = () => post('worldinfo/entries/read', { ids: [id], scopeId: chat.chatId, includeEditTargets: true });
         const ordinary = { entries: { 0: { uid: 0, comment: 'Global record', content: 'Available to all.' } } };
-        lore.replaceBook('Looks_Scoped_NPCs', ordinary);
+        const ordinaryBook = await post('worldinfo/edit', { name: 'Looks_Scoped_NPCs', data: ordinary, expectedRevision: 0 });
+        expect(ordinaryBook).toMatchObject({ status: 200, body: { bookId: lore.getBookId('Looks_Scoped_NPCs'), revision: 1 } });
         expect(await post('worldinfo/list', {})).toMatchObject({ status: 200, cache: 'no-store', body: [
             { file_id: 'Looks_Scoped_NPCs', scoped: false }, { file_id: 'Mutable book', scoped: true },
         ] });

@@ -2021,7 +2021,7 @@ export async function showWorldEditor(name) {
  * This function will return from `worldInfoCache` if it has already been loaded before.
  *
  * @param {string} name - The name of the world to load
- * @param {{ unscopedOnly?: boolean }} [options] - Restrict native activation to globally available lorebooks.
+ * @param {{ unscopedOnly?: boolean }} [options] - Restrict native activation to unscoped lorebooks.
  * @return {Promise<Object|null>} A promise that resolves to the loaded world information, or null if the request fails.
  */
 export async function loadWorldInfo(name, { unscopedOnly = false } = {}) {
@@ -4521,6 +4521,11 @@ export async function createNewWorldInfo(worldName, { interactive = false } = {}
     return true;
 }
 
+async function loadNativeLoreEntries(world) {
+    const data = await loadWorldInfo(world, { unscopedOnly: true });
+    return Object.values(data?.entries ?? {}).map(entry => ({ ...entry, world }));
+}
+
 async function getCharacterLore() {
     const character = characters[this_chid];
     const name = character?.name;
@@ -4560,8 +4565,7 @@ async function getCharacterLore() {
             continue;
         }
 
-        const data = await loadWorldInfo(worldName);
-        const newEntries = data ? Object.keys(data.entries).map((x) => data.entries[x]).map(({ uid, ...rest }) => ({ uid, world: worldName, ...rest })) : [];
+        const newEntries = await loadNativeLoreEntries(worldName);
         entries = entries.concat(newEntries);
 
         if (!newEntries.length) {
@@ -4581,9 +4585,7 @@ async function getGlobalLore() {
     let entries = [];
     for (const worldName of selected_world_info) {
         if (!globallyAvailableWorldNames.has(worldName)) continue;
-        const data = await loadWorldInfo(worldName, { unscopedOnly: true });
-        const newEntries = data ? Object.keys(data.entries).map((x) => data.entries[x]).map(({ uid, ...rest }) => ({ uid, world: worldName, ...rest })) : [];
-        entries = entries.concat(newEntries);
+        entries = entries.concat(await loadNativeLoreEntries(worldName));
     }
 
     console.debug(`[WI] Global world info has ${entries.length} entries`, selected_world_info);
@@ -4603,8 +4605,7 @@ async function getChatLore() {
         return [];
     }
 
-    const data = await loadWorldInfo(chatWorld);
-    const entries = data ? Object.keys(data.entries).map((x) => data.entries[x]).map(({ uid, ...rest }) => ({ uid, world: chatWorld, ...rest })) : [];
+    const entries = await loadNativeLoreEntries(chatWorld);
 
     console.debug(`[WI] Chat lore has ${entries.length} entries`, [chatWorld]);
 
@@ -4629,8 +4630,7 @@ async function getPersonaLore() {
         return [];
     }
 
-    const data = await loadWorldInfo(personaWorld);
-    const entries = data ? Object.keys(data.entries).map((x) => data.entries[x]).map(({ uid, ...rest }) => ({ uid, world: personaWorld, ...rest })) : [];
+    const entries = await loadNativeLoreEntries(personaWorld);
 
     console.debug(`[WI] Persona lore has ${entries.length} entries`, [personaWorld]);
 

@@ -173,7 +173,7 @@ router.post('/edit', (request, response) => {
             scopeId: request.body.scopeId,
             categoryByUid: request.body.categoryByUid,
         });
-        return response.send({ ok: true, revision: result.revision, data: result.data, projection: result.projection });
+        return response.send({ ok: true, bookId: result.bookId, revision: result.revision, data: result.data, projection: result.projection });
     } catch (error) {
         return sendLorebookError(response, error);
     }

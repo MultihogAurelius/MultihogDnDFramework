@@ -42,7 +42,8 @@ import {
     getWorldInfoPrompt,
     getWorldInfoSettings,
     setWorldInfoSettings,
-    world_names,
+    getNativeLoreLinkOptions,
+    updateWorldInfoList,
     importEmbeddedWorldInfo,
     checkEmbeddedWorld,
     setWorldInfoButtonClass,
@@ -9129,6 +9130,7 @@ async function openCharacterWorldPopup() {
         toastr.error('Does not have an Id for this character in world select menu.');
         return;
     }
+    await updateWorldInfoList();
 
     // TODO: Maybe make this utility function not use the window context?
     const fileName = getCharaFilename(chid);
@@ -9139,10 +9141,7 @@ async function openCharacterWorldPopup() {
 
     // --- Event Handlers ---
     async function handlePrimaryWorldSelect() {
-        const selectedValue = $(this).val();
-        const worldIndex = selectedValue !== '' ? Number(selectedValue) : NaN;
-        const name = !isNaN(worldIndex) ? world_names[worldIndex] : '';
-        await charUpdatePrimaryWorld(name);
+        await charUpdatePrimaryWorld(String($(this).val() || ''));
     }
 
     function handleExtrasWorldSelect(evt) {
@@ -9150,25 +9149,19 @@ async function openCharacterWorldPopup() {
         const selectedValues = $(el).val();
         const selected = Array.isArray(selectedValues) ? selectedValues : [];
         const fileName = getCharaFilename(null, {});
-        const nextList = selected.map(i => world_names[i]).filter(Boolean);
-        charSetAuxWorlds(fileName, nextList);
+        charSetAuxWorlds(fileName, selected.filter(Boolean));
     }
 
     // --- Populate Dropdowns ---
     // Append to primary dropdown.
     const primarySelect = template.find('.character_world_info_selector');
-    world_names.forEach((item, i) => {
-        primarySelect.append(new Option(item, String(i), item === worldId, item === worldId));
-    });
+    primarySelect.append(getNativeLoreLinkOptions([worldId]));
 
     // Append to extras dropdown.
     const extrasSelect = template.find('.character_extra_world_info_selector');
     const existingCharLore = world_info.charLore?.find((e) => e.name === fileName);
-    world_names.forEach((item, i) => {
-        const array = (menu_type == 'create' ? create_save.extra_books : existingCharLore?.extraBooks);
-        const isSelected = !!array?.includes(item);
-        extrasSelect.append(new Option(item, String(i), isSelected, isSelected));
-    });
+    const extraBooks = menu_type == 'create' ? create_save.extra_books : existingCharLore?.extraBooks;
+    extrasSelect.append(getNativeLoreLinkOptions(extraBooks));
 
     const popup = new Popup(template, POPUP_TYPE.TEXT, '', {
         onOpen: function (popup) {

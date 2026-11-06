@@ -56,7 +56,7 @@ import { FILTER_TYPES, FilterHelper } from './filters.js';
 import { groups, selected_group } from './group-chats.js';
 import { POPUP_RESULT, POPUP_TYPE, Popup, callGenericPopup } from './popup.js';
 import { t } from './i18n.js';
-import { openWorldInfoEditor, world_names } from './world-info.js';
+import { getNativeLoreLinkOptions, openWorldInfoEditor, updateWorldInfoList } from './world-info.js';
 import { renderTemplateAsync } from './templates.js';
 import { saveMetadataDebounced } from './extensions.js';
 import { commitPersonaChatLock } from './chat-persona-service.js';
@@ -1290,18 +1290,13 @@ async function onPersonaLoreButtonClick({ shiftKey, altKey }) {
         return;
     }
 
+    await updateWorldInfoList();
     const template = $(await renderTemplateAsync('personaLorebook'));
 
     const worldSelect = template.find('select');
     template.find('.persona_name').text(personaName);
 
-    for (const worldName of world_names) {
-        const option = document.createElement('option');
-        option.value = worldName;
-        option.innerText = worldName;
-        option.selected = selectedLorebook === worldName;
-        worldSelect.append(option);
-    }
+    worldSelect.append(getNativeLoreLinkOptions([selectedLorebook]));
 
     worldSelect.on('change', async function () {
         power_user.persona_description_lorebook = String($(this).val());

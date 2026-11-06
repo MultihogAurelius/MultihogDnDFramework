@@ -2078,6 +2078,16 @@ export async function updateWorldInfoList() {
     });
 }
 
+/** Keeps existing native links visible so their owners can remove or replace them. */
+export function getNativeLoreLinkOptions(linked = []) {
+    const currentLinks = new Set(linked ?? []);
+    return world_names.filter(name => globallyAvailableWorldNames.has(name) || currentLinks.has(name)).map(name => {
+        const label = globallyAvailableWorldNames.has(name) ? name : t`${name} (campaign scope)`;
+        const selected = currentLinks.has(name);
+        return new Option(label, name, selected, selected);
+    });
+}
+
 async function hideWorldEditor() {
     await displayWorldEntries(null, null);
 }
@@ -6006,19 +6016,14 @@ export async function assignLorebookToChat({ shiftKey, altKey }) {
         return;
     }
 
+    await updateWorldInfoList();
     const template = $(await renderTemplateAsync('chatLorebook'));
 
     const worldSelect = template.find('select');
     const chatName = template.find('.chat_name');
     chatName.text(getCurrentChatId());
 
-    for (const worldName of world_names) {
-        const option = document.createElement('option');
-        option.value = worldName;
-        option.innerText = worldName;
-        option.selected = selectedName === worldName;
-        worldSelect.append(option);
-    }
+    worldSelect.append(getNativeLoreLinkOptions([selectedName]));
 
     worldSelect.on('change', function () {
         const worldName = $(this).val();

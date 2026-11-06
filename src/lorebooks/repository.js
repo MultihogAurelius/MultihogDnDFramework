@@ -452,7 +452,8 @@ export class LorebookRepository {
 
     listBooks() {
         return this.database.prepare(`SELECT id, name, metadata_json AS metadataJson, revision, projected_revision AS projectedRevision,
-            projection_dirty AS projectionDirty, projection_checksum AS projectionChecksum, updated_at AS updatedAt
+            projection_dirty AS projectionDirty, projection_checksum AS projectionChecksum, updated_at AS updatedAt,
+            EXISTS (SELECT 1 FROM scope_books WHERE lorebook_id = lorebooks.id) AS scoped
             FROM lorebooks ORDER BY name COLLATE NOCASE`).all().map(row => ({
             ...row,
             metadata: JSON.parse(row.metadataJson || '{}'),
@@ -460,12 +461,14 @@ export class LorebookRepository {
             revision: Number(row.revision),
             projectedRevision: Number(row.projectedRevision),
             projectionDirty: Boolean(row.projectionDirty),
+            scoped: Boolean(row.scoped),
             updatedAt: Number(row.updatedAt),
         }));
     }
 
-    getBook(name) {
-        const book = this.database.prepare('SELECT * FROM lorebooks WHERE name = ? COLLATE NOCASE').get(name);
+    getBook(name, { unscopedOnly = false } = {}) {
+        const book = this.database.prepare(`SELECT id FROM lorebooks WHERE name = ? COLLATE NOCASE
+            AND (? = 0 OR NOT EXISTS (SELECT 1 FROM scope_books WHERE lorebook_id = lorebooks.id))`).get(name, Number(unscopedOnly));
         return book ? this.#renderBook(Number(book.id)) : null;
     }
 

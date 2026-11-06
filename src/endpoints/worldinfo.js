@@ -58,7 +58,9 @@ router.post('/list', async (request, response) => {
             name: book.metadata?.name || book.name,
             extensions: _.isObjectLike(book.metadata?.extensions) ? book.metadata.extensions : {},
             revision: book.revision,
+            scoped: book.scoped,
         }));
+        response.setHeader('Cache-Control', 'no-store');
         return response.send(data);
     } catch (err) {
         return sendLorebookError(response, err);
@@ -72,10 +74,15 @@ router.post('/get', (request, response) => {
 
     try {
         const repository = getLorebookRepository(request.user.directories.root, request.user.directories.worlds);
-        const file = repository.getBook(request.body.name) || { entries: {} };
+        const unscopedOnly = request.body.unscopedOnly === true;
+        const file = repository.getBook(request.body.name, { unscopedOnly });
+        if (unscopedOnly) {
+            response.setHeader('Cache-Control', 'no-store');
+            if (!file) return response.status(404).json({ error: 'No globally available lorebook has that name.' });
+        }
         response.setHeader('X-Lorebook-Revision', String(repository.getBookRevision(request.body.name)));
         response.setHeader('X-Lorebook-ID', String(repository.getBookId(request.body.name)));
-        return response.send(file);
+        return response.send(file || { entries: {} });
     } catch (error) {
         return sendLorebookError(response, error);
     }

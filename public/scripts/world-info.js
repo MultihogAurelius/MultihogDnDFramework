@@ -65,7 +65,8 @@ const WI_ENTRY_EDIT_TEMPLATE = $('#entry_edit_template .world_entry_edit');
 export let world_info = {};
 export let selected_world_info = [];
 /** @type {string[]} */
-export let world_names;
+export let world_names = [];
+let globallyAvailableWorldNames = new Set();
 export let world_info_depth = 2;
 export let world_info_min_activations = 0; // if > 0, will continue seeking chat until minimum world infos are activated
 export let world_info_min_activations_depth_max = 0; // used when (world_info_min_activations > 0)
@@ -847,7 +848,7 @@ export function updateWorldInfoSettings(settings, activeWorldInfo) {
 
     if (Array.isArray(activeWorldInfo)) {
         delete settings.world_info;
-        selected_world_info = activeWorldInfo;
+        selected_world_info = activeWorldInfo.filter(name => globallyAvailableWorldNames.has(name));
     }
 
     saveSettingsDebounced();
@@ -919,7 +920,7 @@ export async function getWorldInfoPrompt(chat, maxContext, isDryRun, globalScanD
     };
 }
 
-export function setWorldInfoSettings(settings, data) {
+export async function setWorldInfoSettings(settings) {
     if (settings.world_info_depth !== undefined)
         world_info_depth = Number(settings.world_info_depth);
     if (settings.world_info_min_activations !== undefined)
@@ -997,19 +998,8 @@ export function setWorldInfoSettings(settings, data) {
     $('#world_info_max_recursion_steps').val(world_info_max_recursion_steps);
     $('#world_info_max_recursion_steps_counter').val(world_info_max_recursion_steps);
 
-    world_names = data.world_names?.length ? data.world_names : [];
-
-    // Add to existing selected WI if it exists
-    selected_world_info = selected_world_info.concat(settings.world_info?.globalSelect?.filter((e) => world_names.includes(e)) ?? []);
-
-    if (world_names.length > 0) {
-        $('#world_info').empty();
-    }
-
-    world_names.forEach((item, i) => {
-        $('#world_info').append(`<option value='${i}'${selected_world_info.includes(item) ? ' selected' : ''}>${item}</option>`);
-        $('#world_editor_select').append(`<option value='${i}'>${item}</option>`);
-    });
+    selected_world_info = selected_world_info.concat(settings.world_info?.globalSelect ?? []);
+    await updateWorldInfoList();
 
     $('#world_info_sort_order').val(accountStorage.getItem(SORT_ORDER_KEY) || '0');
     $('#world_info').trigger('change');
@@ -1607,12 +1597,7 @@ function registerWorldInfoSlashCommands() {
     }
 
     async function getGlobalBooksCallback() {
-        if (!selected_world_info?.length) {
-            return JSON.stringify([]);
-        }
-
-        let entries = selected_world_info.slice();
-
+        const entries = selected_world_info.filter(name => globallyAvailableWorldNames.has(name));
         console.debug(`[WI] Selected global world info has ${entries.length} entries`, selected_world_info);
 
         return JSON.stringify(entries);
@@ -2036,26 +2021,28 @@ export async function showWorldEditor(name) {
  * This function will return from `worldInfoCache` if it has already been loaded before.
  *
  * @param {string} name - The name of the world to load
+ * @param {{ unscopedOnly?: boolean }} [options] - Restrict native activation to globally available lorebooks.
  * @return {Promise<Object|null>} A promise that resolves to the loaded world information, or null if the request fails.
  */
-export async function loadWorldInfo(name) {
+export async function loadWorldInfo(name, { unscopedOnly = false } = {}) {
     if (!name) {
         return;
     }
 
-    if (worldInfoCache.has(name)) {
+    if (!unscopedOnly && worldInfoCache.has(name)) {
         return worldInfoCache.get(name);
     }
 
     const response = await fetch('/api/worldinfo/get', {
         method: 'POST',
         headers: getRequestHeaders(),
-        body: JSON.stringify({ name: name }),
+        body: JSON.stringify({ name, unscopedOnly }),
         cache: 'no-cache',
     });
 
     if (response.ok) {
         const data = await response.json();
+        if (unscopedOnly) return data;
         const revision = Number(response.headers.get('X-Lorebook-Revision'));
         if (Number.isInteger(revision) && revision >= 0) worldInfoRevisions.set(name, revision);
         const bookId = Number(response.headers.get('X-Lorebook-ID'));
@@ -2068,28 +2055,27 @@ export async function loadWorldInfo(name) {
 }
 
 export async function updateWorldInfoList() {
-    const result = await fetch('/api/settings/get', {
+    const result = await fetch('/api/worldinfo/list', {
         method: 'POST',
         headers: getRequestHeaders(),
         body: JSON.stringify({}),
     });
 
-    if (result.ok) {
-        const data = await result.json();
-        const editorSelected = String($('#world_editor_select').find(':selected').text());
-        world_names = data.world_names?.length ? data.world_names : [];
-        $('#world_info').find('option[value!=""]').remove();
-        $('#world_editor_select').find('option[value!=""]').remove();
-
-        world_names.forEach((item, i) => {
-            const globalListOption = new Option(item, i.toString());
-            globalListOption.selected = selected_world_info.includes(item);
-            const editorListOption = new Option(item, i.toString());
-            editorListOption.selected = editorSelected === item;
-            $('#world_info').append(globalListOption);
-            $('#world_editor_select').append(editorListOption);
-        });
-    }
+    if (!result.ok) throw new Error('Could not load the lorebook catalog.');
+    const books = await result.json();
+    const editor = $('#world_editor_select');
+    const global = $('#world_info');
+    const editorSelected = String(editor.find(':selected').text());
+    world_names = books.map(book => book.file_id);
+    globallyAvailableWorldNames = new Set(books.filter(book => book.scoped === false).map(book => book.file_id));
+    selected_world_info = selected_world_info.filter(name => globallyAvailableWorldNames.has(name));
+    Object.assign(world_info, { globalSelect: selected_world_info });
+    global.empty();
+    editor.find('option[value!=""]').remove();
+    world_names.forEach((name, i) => {
+        if (globallyAvailableWorldNames.has(name)) global.append(new Option(name, String(i), false, selected_world_info.includes(name)));
+        editor.append(new Option(name, String(i), false, editorSelected === name));
+    });
 }
 
 async function hideWorldEditor() {
@@ -4594,7 +4580,8 @@ async function getGlobalLore() {
 
     let entries = [];
     for (const worldName of selected_world_info) {
-        const data = await loadWorldInfo(worldName);
+        if (!globallyAvailableWorldNames.has(worldName)) continue;
+        const data = await loadWorldInfo(worldName, { unscopedOnly: true });
         const newEntries = data ? Object.keys(data.entries).map((x) => data.entries[x]).map(({ uid, ...rest }) => ({ uid, world: worldName, ...rest })) : [];
         entries = entries.concat(newEntries);
     }
@@ -5885,11 +5872,11 @@ export function onWorldInfoChange(args, text) {
     } else { //if it's a pointer selection
         const tempWorldInfo = [];
         const val = $('#world_info').val();
-        const selectedWorlds = (Array.isArray(val) ? val : [val]).map((e) => Number(e)).filter((e) => !isNaN(e));
+        const selectedWorlds = (Array.isArray(val) ? val : [val]).filter(value => value != null && value !== '').map(Number).filter(Number.isInteger);
         if (selectedWorlds.length > 0) {
             selectedWorlds.forEach((worldIndex) => {
                 const existingWorldName = world_names[worldIndex];
-                if (existingWorldName) {
+                if (globallyAvailableWorldNames.has(existingWorldName)) {
                     tempWorldInfo.push(existingWorldName);
                 } else {
                     const wiElement = getWIElement(existingWorldName);
@@ -6219,7 +6206,7 @@ function updateAuxBooks(fileName, computeNext) {
 export function initWorldInfo() {
     $('#world_info').on('mousedown change', async function (e) {
         // If there's no world names, don't do anything
-        if (world_names.length === 0) {
+        if (globallyAvailableWorldNames.size === 0) {
             e.preventDefault();
             return;
         }

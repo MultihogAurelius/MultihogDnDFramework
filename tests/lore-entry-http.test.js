@@ -36,6 +36,16 @@ test('HTTP manifest revisions bind edits/deletion without accepting replacement 
             return { status: response.status, body: await response.json(), cache: response.headers.get('cache-control') };
         };
         const inspect = () => post('worldinfo/entries/read', { ids: [id], scopeId: chat.chatId, includeEditTargets: true });
+        const ordinary = { entries: { 0: { uid: 0, comment: 'Global record', content: 'Available to all.' } } };
+        lore.replaceBook('Looks_Scoped_NPCs', ordinary);
+        expect(await post('worldinfo/list', {})).toMatchObject({ status: 200, cache: 'no-store', body: [
+            { file_id: 'Looks_Scoped_NPCs', scoped: false }, { file_id: 'Mutable book', scoped: true },
+        ] });
+        expect(await post('worldinfo/get', { name: 'Mutable book' })).toMatchObject({ status: 200, body: book.data });
+        expect(await post('worldinfo/get', { name: 'MUTABLE BOOK', unscopedOnly: true })).toMatchObject({ status: 404, cache: 'no-store' });
+        expect(await post('worldinfo/get', { name: 'Looks_Scoped_NPCs', unscopedOnly: true })).toMatchObject({ status: 200 });
+        lore.replaceBook('Looks_Scoped_NPCs', ordinary, { scopeId: chat.chatId });
+        expect(await post('worldinfo/get', { name: 'Looks_Scoped_NPCs', unscopedOnly: true })).toMatchObject({ status: 404 });
         const first = await inspect(), target = first.body.targets[0];
         expect(first.status).toBe(200); expect(first.cache).toBe('no-store');
         expect(target).toMatchObject({ id, revision: first.body.entries[0].revision, bookRevision: 1 });

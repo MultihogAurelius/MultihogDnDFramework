@@ -7584,7 +7584,7 @@ export async function getSettings(initLoaderHandle = null) {
         active_character = settings.active_character;
         active_group = settings.active_group;
 
-        setWorldInfoSettings(settings.world_info_settings ?? settings, data);
+        await setWorldInfoSettings(settings.world_info_settings ?? settings);
 
         selected_button = settings.selected_button;
 

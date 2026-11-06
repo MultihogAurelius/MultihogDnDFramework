@@ -411,6 +411,53 @@ describe('SQLite lorebook repository', () => {
         expect(JSON.parse(fs.readFileSync(path.join(root, 'worlds', 'Dirty.json'), 'utf8'))).toEqual({ entries: {} });
     });
 
+    test('renames the existing book while preserving entry identity, scope, search, and undo/redo', () => {
+        const initial = repository.replaceBook('Before', { ...bookWithEntry('Sera', 'Original Before text.'), name: 'Before' },
+            { scopeId: 'rename-scope' });
+        const id = stableId(initial.data.entries[0]);
+        repository.replaceBook('Middle', { entries: {} }, { scopeId: 'rename-scope' });
+        repository.attachBookToScope('other-scope', 'Before');
+        repository.commitEntries({ scopeId: 'rename-scope', mutationId: 'edit-before-rename',
+            operations: [{ op: 'replace', id, content: 'Edited Before text.' }],
+            scopeState: { activeRouterKeys: [id], campaignBooks: ['Before'] } });
+        const entryRevision = repository.readEntries([id])[0].revision;
+        const request = { bookId: initial.bookId, expectedRevision: repository.getBookRevision('Before'),
+            mutationId: 'rename-test', name: 'Zeta' };
+        const renamed = repository.renameBook(request);
+        expect(renamed).toMatchObject({ bookId: initial.bookId, oldName: 'Before', name: 'Zeta',
+            revision: request.expectedRevision + 1, projection: 'current', data: { name: 'Zeta' } });
+        expect(repository.renameBook(request)).toMatchObject({ bookId: initial.bookId, revision: renamed.revision });
+        expect(() => repository.renameBook({ ...request, name: 'Other' })).toThrow(LorebookMutationReuseError);
+        expect(() => repository.renameBook({ ...request, mutationId: 'stale-rename' })).toThrow(LorebookRevisionConflictError);
+        expect(repository.readEntries([id])[0]).toMatchObject({ id, book: 'Zeta', revision: entryRevision,
+            entry: { content: 'Edited Before text.' } });
+        expect(repository.searchEntries('Edited', { scopeId: 'other-scope' })).toMatchObject([{ id, book: 'Zeta' }]);
+        expect(repository.getScopeState('rename-scope').value).toMatchObject({ activeRouterKeys: [id], campaignBooks: ['Zeta'] });
+        expect(fs.existsSync(path.join(root, 'worlds', 'Before.json'))).toBe(false);
+        expect(JSON.parse(fs.readFileSync(path.join(root, 'worlds', 'Zeta.json'), 'utf8'))).toEqual(renamed.data);
+        changeLoreHistory(repository, 'undo', 'rename-scope');
+        expect(repository.readEntries([id])[0]).toMatchObject({ book: 'Zeta', entry: { content: 'Original Before text.' } });
+        changeLoreHistory(repository, 'redo', 'rename-scope');
+        expect(repository.readEntries([id])[0]).toMatchObject({ book: 'Zeta', entry: { content: 'Edited Before text.' } });
+        expect(repository.getBookId('Zeta')).toBe(initial.bookId);
+    });
+
+    test('rename rolls back before commit and retries an interrupted projection without a second rename', () => {
+        const original = repository.replaceBook('Original', bookWithEntry('Sera', 'Retained.'));
+        const request = { bookId: original.bookId, name: 'Renamed', expectedRevision: original.revision, mutationId: 'rename-projection' };
+        repository.testHooks.beforeDatabaseCommit = () => { throw new Error('before rename commit'); };
+        expect(() => repository.renameBook(request)).toThrow('before rename commit');
+        expect(repository.getBookId('Original')).toBe(original.bookId);
+        expect(repository.getBook('Renamed')).toBeNull();
+        delete repository.testHooks.beforeDatabaseCommit;
+        repository.testHooks.beforeProjectionDelete = () => { throw new Error('before old projection deletion'); };
+        expect(repository.renameBook(request)).toMatchObject({ projection: 'dirty', revision: 2 });
+        expect(repository.getStatus().tombstones).toBe(1);
+        delete repository.testHooks.beforeProjectionDelete;
+        expect(repository.renameBook(request)).toMatchObject({ projection: 'current', revision: 2 });
+        expect(fs.readdirSync(path.join(root, 'worlds'))).toEqual(['Renamed.json']);
+    });
+
     test('rolls back the database and prepared projection when failure occurs before commit', () => {
         repository.close();
         repository = new LorebookRepository(root, {

@@ -50,6 +50,12 @@ test('HTTP manifest revisions bind edits/deletion without accepting replacement 
         expect(await post('multihog/lore/entries/commit', input)).toMatchObject({ status: 200, body: { entryId: id, bookRevision: 2 } });
         expect(await post('multihog/lore/entries/commit', { ...input, mutationId: 'stale' })).toMatchObject({ status: 409 });
         expect(await post('multihog/lore/entries/commit', { ...input, scopeState: {}, mutationId: 'snapshot' })).toMatchObject({ status: 400 });
+        const rename = { bookId: target.bookId, name: 'Renamed book', expectedRevision: 2, mutationId: 'http-rename' };
+        expect(await post('worldinfo/rename', rename)).toMatchObject({ status: 200,
+            body: { bookId: target.bookId, name: rename.name, revision: 3 } });
+        expect(await post('worldinfo/rename', rename)).toMatchObject({ status: 200, body: { revision: 3 } });
+        expect(await post('worldinfo/rename', { ...rename, mutationId: 'stale-rename' })).toMatchObject({ status: 409 });
+        expect((await inspect()).body.entries[0]).toMatchObject({ id, book: rename.name });
         const current = (await inspect()).body.targets[0];
         const deletion = { ...input, action: 'delete', expectedEntryRevision: current.revision, expectedBookRevision: current.bookRevision, mutationId: 'http-entry-delete' };
         delete deletion.fields;

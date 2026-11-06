@@ -7,7 +7,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { userStateDatabasePath } from '../user-state/paths.js';
 import { userStateQuickCheckFailures } from '../user-state/quick-check.js';
 import { getRegisteredRecoveryLog } from '../user-state/recovery-log-registry.js';
-import { isSelectedVariantForChat, recordLoreEffect } from '../multihog/variant-effects.js';
+import { isSelectedVariantForChat, recordLoreEffect, renameVariantBookReferences } from '../multihog/variant-effects.js';
+import { renameBookList, renameBookMetadata, renameEntryBookReferences } from './book-references.js';
 import { recordLifecycleEvent } from '../multihog/lifecycle-events.js';
 import { assertNoCompanionRun } from '../multihog/companion-run.js';
 import { sanitizeScopeState, writeScopeStateWithinTransaction } from './scope-state.js';
@@ -471,6 +472,127 @@ export class LorebookRepository {
     getBookRevision(name) {
         const row = this.database.prepare('SELECT revision FROM lorebooks WHERE name = ? COLLATE NOCASE').get(name);
         return row ? Number(row.revision) : 0;
+    }
+
+    getBookId(name) {
+        return Number(this.database.prepare('SELECT id FROM lorebooks WHERE name = ? COLLATE NOCASE').get(name)?.id || 0);
+    }
+
+    renameBook({ bookId, name, expectedRevision, mutationId }) {
+        if (!Number.isSafeInteger(bookId) || bookId < 1 || !Number.isSafeInteger(expectedRevision)
+            || expectedRevision < 1 || typeof mutationId !== 'string' || !mutationId || mutationId.length > 200) {
+            throw new LorebookError('Book identity, revision and mutation ID are required.', 'REVISION_CONTRACT_REQUIRED', 428);
+        }
+        if (typeof name !== 'string' || !name.trim() || name !== name.trim()
+            || Buffer.byteLength(name) > 200 || sanitize(name) !== name) {
+            throw new LorebookError('A valid lorebook name is required.', 'INVALID_BOOK_NAME', 400);
+        }
+        const filename = safeBookFilename(name);
+        const scope = `book:${bookId}`;
+        const requestChecksum = checksum(json({ action: 'book.rename', bookId, name, expectedRevision }));
+        const receipt = this.database.prepare('SELECT request_checksum, response_json FROM mutation_receipts WHERE scope_id = ? AND mutation_id = ?')
+            .get(scope, mutationId);
+        if (receipt) {
+            if (receipt.request_checksum !== requestChecksum) throw new LorebookMutationReuseError();
+            this.#ensureRecoveryCommit(mutationId);
+            const status = this.getStatus();
+            const projectionCurrent = (!status.dirtyBooks && !status.tombstones && !status.error) || this.reconcileProjections();
+            const result = JSON.parse(receipt.response_json);
+            const book = this.database.prepare('SELECT * FROM lorebooks WHERE id = ?').get(bookId);
+            const data = book?.name === name && Number(book.revision) === result.revision ? this.#renderBook(bookId, book) : null;
+            return { ...result, data, projection: projectionCurrent ? 'current' : 'dirty' };
+        }
+        this.#assertWritable();
+        const affected = new Set([bookId]);
+        const events = { action: 'book.rename', bookIds: new Set(), scopeIds: new Set(), entryIds: new Set() };
+        const now = Date.now();
+        const result = this.#projectedTransaction(() => {
+            const book = this.database.prepare('SELECT * FROM lorebooks WHERE id = ?').get(bookId);
+            if (!book) throw new LorebookNotFoundError(bookId);
+            if (Number(book.revision) !== expectedRevision) throw new LorebookRevisionConflictError(expectedRevision, Number(book.revision));
+            for (const row of this.database.prepare('SELECT scope_id FROM scope_books WHERE lorebook_id = ?').all(bookId)) {
+                this.#assertScopeIdle(row.scope_id);
+            }
+            const conflict = this.database.prepare('SELECT id FROM lorebooks WHERE name = ? COLLATE NOCASE AND id != ?').get(name, bookId);
+            const fileConflict = this.listBooks().some(row => row.id !== bookId
+                && safeBookFilename(row.name).toLowerCase() === filename.toLowerCase());
+            if (conflict || fileConflict) throw new LorebookError('A lorebook with that name already exists.', 'BOOK_NAME_CONFLICT', 409);
+            this.#captureBookEvent(events, bookId);
+            if (book.name !== name) {
+                const oldFilename = safeBookFilename(book.name);
+                if (oldFilename !== filename && (process.platform !== 'win32' || oldFilename.toLowerCase() !== filename.toLowerCase())) {
+                    this.database.prepare('INSERT INTO projection_tombstones(filename, created_at) VALUES (?, ?) ON CONFLICT(filename) DO UPDATE SET created_at = excluded.created_at')
+                        .run(oldFilename, now);
+                }
+                this.database.prepare(`UPDATE lorebooks SET name = ?, metadata_json = ?, revision = revision + 1,
+                    projection_dirty = 1, updated_at = ? WHERE id = ?`)
+                    .run(name, renameBookMetadata(book.metadata_json, book.name, name), now, bookId);
+                this.#renameBookHistoryReferences(book.name, name);
+                if (this.database.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'multihog_variant_effect_sets'").get()) {
+                    renameVariantBookReferences(this.database, book.name, name, now);
+                }
+                for (const row of this.database.prepare('SELECT scope_id, state_json FROM scope_state').all()) {
+                    const state = JSON.parse(row.state_json);
+                    const books = renameBookList(state.campaignBooks, book.name, name);
+                    if (books === state.campaignBooks) continue;
+                    state.campaignBooks = books;
+                    writeScopeStateWithinTransaction(this.database, row.scope_id, state, now);
+                    events.scopeIds.add(row.scope_id);
+                }
+            }
+            const response = { ok: true, bookId, oldName: book.name, name,
+                revision: expectedRevision + (book.name === name ? 0 : 1), mutationId };
+            this.database.prepare(`INSERT INTO mutation_receipts(scope_id, mutation_id, request_checksum, response_json, committed_at)
+                VALUES (?, ?, ?, ?, ?)`).run(scope, mutationId, requestChecksum, json(response), now);
+            this.#pruneReceiptsWithinTransaction(scope, now);
+            return response;
+        }, affected, mutationId, events);
+        return { ...result, data: this.getBook(name) };
+    }
+
+    #renameBookHistoryReferences(oldName, newName) {
+        for (const row of this.database.prepare('SELECT id, compressed_payload FROM lore_change_sets').all()) {
+            const changeSet = JSON.parse(zlib.gunzipSync(row.compressed_payload, { maxOutputLength: 64 * 1024 * 1024 }).toString('utf8'));
+            const before = json(changeSet);
+            for (const picture of [changeSet.before, changeSet.after]) {
+                if (!picture) continue;
+                renameEntryBookReferences(picture.entries, oldName, newName);
+                if (Object.hasOwn(picture.books || {}, oldName)) {
+                    if (Object.hasOwn(picture.books, newName)) {
+                        throw new LorebookError('A retained lore history pass uses that name.', 'BOOK_NAME_CONFLICT', 409);
+                    }
+                    const book = picture.books[oldName];
+                    if (book) {
+                        book.name = newName;
+                        book.metadataJson = renameBookMetadata(book.metadataJson, oldName, newName);
+                    }
+                    delete picture.books[oldName];
+                    Object.defineProperty(picture.books, newName, { value: book, enumerable: true, writable: true, configurable: true });
+                }
+                const scopeBooks = renameBookList(picture.scopeBooks, oldName, newName);
+                if (scopeBooks !== picture.scopeBooks) {
+                    if (picture.scopeBooks.includes(newName)) {
+                        throw new LorebookError('A retained lore history pass uses that name.', 'BOOK_NAME_CONFLICT', 409);
+                    }
+                    picture.scopeBooks = this.database.prepare('SELECT value FROM json_each(?) ORDER BY value COLLATE NOCASE')
+                        .all(json(scopeBooks)).map(item => item.value);
+                }
+                if (picture.scopeState?.campaignBooks) picture.scopeState.campaignBooks = renameBookList(picture.scopeState.campaignBooks, oldName, newName);
+            }
+            for (const leaf of Object.values(changeSet.scopeChanges?.campaignBooks || {})) {
+                if (leaf.value) leaf.value = renameBookList(leaf.value, oldName, newName);
+            }
+            const serialized = json(changeSet);
+            if (serialized === before) continue;
+            this.database.prepare('UPDATE lore_change_sets SET compressed_payload = ?, raw_bytes = ? WHERE id = ?')
+                .run(zlib.gzipSync(serialized), Buffer.byteLength(serialized), row.id);
+        }
+        let bytes = Number(this.database.prepare('SELECT coalesce(sum(length(compressed_payload)), 0) bytes FROM lore_change_sets').get().bytes);
+        for (const row of this.database.prepare('SELECT id, length(compressed_payload) bytes FROM lore_change_sets ORDER BY id').all()) {
+            if (bytes <= HISTORY_RETENTION_BYTES) break;
+            this.database.prepare('DELETE FROM lore_change_sets WHERE id = ?').run(row.id);
+            bytes -= Number(row.bytes);
+        }
     }
 
     replaceBook(name, data, options = {}) {

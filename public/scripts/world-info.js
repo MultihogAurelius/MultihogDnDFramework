@@ -81,6 +81,7 @@ export let world_info_character_strategy = world_info_insertion_strategy.charact
 export let world_info_budget_cap = 0;
 export let world_info_max_recursion_steps = 0;
 const saveWorldDebounced = debounce(async (name, data) => await _save(name, data), debounce_timeout.relaxed);
+let pendingWorldSaveName = null;
 const saveSettingsDebounced = debounce(() => {
     Object.assign(world_info, { globalSelect: selected_world_info });
     saveSettings();
@@ -882,6 +883,8 @@ export const wi_anchor_position = {
 export const worldInfoCache = new StructuredCloneMap({ cloneOnGet: true, cloneOnSet: false });
 /** Server-side SQLite revision for each cached lorebook. */
 export const worldInfoRevisions = new Map();
+const worldInfoIds = new Map();
+const pendingWorldInfoRenames = new Map();
 
 /**
  * Gets the world info based on chat messages.
@@ -2055,6 +2058,8 @@ export async function loadWorldInfo(name) {
         const data = await response.json();
         const revision = Number(response.headers.get('X-Lorebook-Revision'));
         if (Number.isInteger(revision) && revision >= 0) worldInfoRevisions.set(name, revision);
+        const bookId = Number(response.headers.get('X-Lorebook-ID'));
+        if (Number.isSafeInteger(bookId) && bookId > 0) worldInfoIds.set(name, bookId);
         worldInfoCache.set(name, data);
         return data;
     }
@@ -2477,7 +2482,11 @@ async function displayWorldEntries(name, data, navigation = navigation_option.no
     });
 
     $('#world_popup_name_button').off('click').on('click', async () => {
-        await renameWorldInfo(name, data);
+        try {
+            await renameWorldInfo(name, data);
+        } catch (error) {
+            toastr.error(error.message, t`Rename World Info`);
+        }
     });
 
     $('#world_backfill_memos').off('click').on('click', async () => {
@@ -4155,6 +4164,7 @@ export function createWorldInfoEntry(_name, data) {
 async function _save(name, data) {
     // Prevent double saving if both immediate and debounced save are called
     cancelDebounce(saveWorldDebounced);
+    pendingWorldSaveName = null;
 
     const response = await fetch('/api/worldinfo/edit', {
         method: 'POST',
@@ -4176,6 +4186,7 @@ async function _save(name, data) {
     const result = await response.json();
     const canonical = result?.data || data;
     if (Number.isInteger(result?.revision)) worldInfoRevisions.set(name, result.revision);
+    if (Number.isSafeInteger(result?.bookId)) worldInfoIds.set(name, result.bookId);
     worldInfoCache.set(name, canonical);
     await eventSource.emit(event_types.WORLDINFO_UPDATED, name, canonical);
     return result;
@@ -4207,6 +4218,7 @@ export async function saveWorldInfo(name, data, immediately = false) {
         return await _save(name, data);
     }
 
+    pendingWorldSaveName = name;
     saveWorldDebounced(name, data);
 }
 
@@ -4226,8 +4238,36 @@ async function renameWorldInfo(name, data) {
     const entryPreviouslySelected = selected_world_info.findIndex((e) => e === oldName);
     const retargetPersonaLore = power_user.persona_description_lorebook === oldName;
 
-    await saveWorldInfo(newName, data, true);
-    await deleteWorldInfo(oldName);
+    let request = pendingWorldInfoRenames.get(oldName);
+    if (request && request.name !== newName) throw new Error('Retry the pending rename or reload before choosing another name.');
+    if (!request) {
+        if (pendingWorldSaveName === oldName) await saveWorldInfo(oldName, data, true);
+        request = { bookId: worldInfoIds.get(oldName), name: newName,
+            expectedRevision: worldInfoRevisions.get(oldName), mutationId: crypto.randomUUID() };
+        pendingWorldInfoRenames.set(oldName, request);
+    }
+    const response = await fetch('/api/worldinfo/rename', {
+        method: 'POST', headers: getRequestHeaders(),
+        body: JSON.stringify(request),
+    });
+    const result = await response.json();
+    if (!response.ok) {
+        if (response.status >= 400 && response.status < 500) pendingWorldInfoRenames.delete(oldName);
+        throw new Error(result.error || 'Lorebook rename failed.');
+    }
+    if (result.bookId !== request.bookId || result.name !== request.name || result.mutationId !== request.mutationId || !result.data) {
+        throw new Error('The renamed lorebook changed again. Reload the editor before continuing.');
+    }
+    pendingWorldInfoRenames.delete(oldName);
+    worldInfoCache.delete(oldName);
+    worldInfoRevisions.delete(oldName);
+    worldInfoIds.delete(oldName);
+    worldInfoCache.set(newName, result.data);
+    worldInfoRevisions.set(newName, result.revision);
+    worldInfoIds.set(newName, result.bookId);
+    if (entryPreviouslySelected !== -1) selected_world_info[entryPreviouslySelected] = newName;
+    await updateWorldInfoList();
+    await eventSource.emit(event_types.WORLDINFO_UPDATED, newName, result.data);
 
     await updateWorldInfoLinks(oldName, newName, { retargetPersonaLore });
 
@@ -4383,6 +4423,7 @@ export async function deleteWorldInfo(worldInfoName) {
         worldInfoCache.delete(worldInfoName);
     }
     worldInfoRevisions.delete(worldInfoName);
+    worldInfoIds.delete(worldInfoName);
 
     const existingWorldIndex = selected_world_info.findIndex((e) => e === worldInfoName);
     if (existingWorldIndex !== -1) {

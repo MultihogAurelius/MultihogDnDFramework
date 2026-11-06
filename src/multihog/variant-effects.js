@@ -11,6 +11,7 @@
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import { pruneVariantEffectData } from './effect-retention.js';
+import { renameBookList, renameEntryBookReferences } from '../lorebooks/book-references.js';
 
 import { LORE_SCOPE_STATE_KEYS } from '../../public/scripts/multihog/schema-registry.js';
 import { ChatStateError } from '../chat-state/errors.js';
@@ -117,6 +118,29 @@ function parseEffect(row) {
 }
 
 export function readVariantEffect(database, variantId) { return parseEffect(readEffectRow(database, variantId)); }
+
+/** Book labels are mutable references inside bounded effect caches, not variant identities. */
+export function renameVariantBookReferences(database, oldName, newName, now) {
+    for (const row of database.prepare('SELECT variant_id, chat_id, invalidated_at FROM multihog_variant_effect_sets').all()) {
+        const effect = readVariantEffect(database, row.variant_id);
+        if (!effect?.lore) continue;
+        let changed = false;
+        for (const field of Object.values(effect.lore.entries || {})) {
+            changed = renameEntryBookReferences(field, oldName, newName) || changed;
+        }
+        for (const leaf of Object.values(effect.lore.scopeFields?.campaignBooks || {})) {
+            const next = renameBookList(leaf.value, oldName, newName);
+            if (next === leaf.value) continue;
+            leaf.value = next;
+            changed = true;
+        }
+        if (!changed) continue;
+        writeEffect(database, { variantId: row.variant_id, chatId: row.chat_id, effect, now });
+        database.prepare('UPDATE multihog_variant_effect_sets SET invalidated_at = ? WHERE variant_id = ?')
+            .run(row.invalidated_at, row.variant_id);
+    }
+    pruneVariantEffectData(database);
+}
 
 /** Branch snapshots already passed source checksum validation and identity remapping. */
 export function writeBranchVariantEffect(database, { chatId, variantId, effect, now }) {

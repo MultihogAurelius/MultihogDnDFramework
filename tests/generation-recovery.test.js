@@ -134,7 +134,7 @@ describe('durable generation bookkeeping', () => {
         expect(multihog.database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
     });
 
-    test('atomic lore completion recovers new books, keywords, scope, undo and scheduler after primary corruption', async () => {
+    test.each([false, true])('atomic lore completion recovers book, scope, undo and effects after corruption (renamed: %s)', async renamed => {
         const queued = queue();
         new GenerationCoordinator(multihog).runOnce();
         const narrator = multihog.claimNextJob({ kinds: ['narrator'] });
@@ -150,7 +150,13 @@ describe('durable generation bookkeeping', () => {
                 scopeState: { activeRouterKeys: ['$created:0'], campaignBooks: ['Recovered NPCs'] } },
             componentWrites: [{ component: 'scheduler', expectedRevision: 0,
                 operations: [{ type: 'set', path: 'routerLastRunChatLength', value: 2 }] }] });
-        const expectedBook = lore.getBook('Recovered NPCs');
+        let bookName = 'Recovered NPCs';
+        if (renamed) {
+            const original = lore.listBooks().find(book => book.name === bookName);
+            bookName = 'River Keepers';
+            lore.renameBook({ bookId: original.id, name: bookName, expectedRevision: original.revision, mutationId: 'recover-rename' });
+        }
+        const expectedBook = lore.getBook(bookName);
         const expectedScope = lore.getScopeState(chat.chatId);
         const expectedHistory = lore.listHistory(chat.chatId);
         const expectedScheduler = multihog.getComponent('campaign', chat.chatId, 'scheduler');
@@ -160,7 +166,12 @@ describe('durable generation bookkeeping', () => {
         fs.writeFileSync(path.join(directories.root, 'user-state.sqlite3'), 'corrupt disposable atomic lore DB');
         recoverUserStateDatabase(directories);
         open();
-        expect(lore.getBook('Recovered NPCs')).toEqual(expectedBook);
+        expect(lore.getBook(bookName)).toEqual(expectedBook);
+        if (renamed) {
+            expect(lore.getBook('Recovered NPCs')).toBeNull();
+            expect(fs.existsSync(path.join(directories.worlds, 'Recovered NPCs.json'))).toBe(false);
+            expect(fs.existsSync(path.join(directories.worlds, 'River Keepers.json'))).toBe(true);
+        }
         expect(lore.getScopeState(chat.chatId)).toEqual(expectedScope);
         expect(lore.listHistory(chat.chatId)).toEqual(expectedHistory);
         expect(multihog.getComponent('campaign', chat.chatId, 'scheduler')).toEqual(expectedScheduler);

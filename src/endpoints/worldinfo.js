@@ -74,10 +74,18 @@ router.post('/get', (request, response) => {
         const repository = getLorebookRepository(request.user.directories.root, request.user.directories.worlds);
         const file = repository.getBook(request.body.name) || { entries: {} };
         response.setHeader('X-Lorebook-Revision', String(repository.getBookRevision(request.body.name)));
+        response.setHeader('X-Lorebook-ID', String(repository.getBookId(request.body.name)));
         return response.send(file);
     } catch (error) {
         return sendLorebookError(response, error);
     }
+});
+
+router.post('/rename', (request, response) => {
+    try {
+        return response.json(getLorebookRepository(request.user.directories.root, request.user.directories.worlds)
+            .renameBook(request.body || {}));
+    } catch (error) { return sendLorebookError(response, error); }
 });
 
 router.post('/delete', (request, response) => {

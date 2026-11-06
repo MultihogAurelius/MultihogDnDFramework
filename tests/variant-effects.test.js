@@ -486,7 +486,7 @@ describe('variant-owned derived state', () => {
         expect(chats.database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
     });
 
-    test('swaps tracker, map, scheduler, and lore with the latest swipe, or fails closed', () => {
+    test.each(['Campaign_NPCs', 'Renamed People'])('swaps tracker, map, scheduler, and lore for book %s, or fails closed', bookName => {
         lorebooks.replaceBook('Campaign_NPCs', { entries: {} }, { scopeId: chat.chatId });
         const appended = chats.commitChat({
             chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
@@ -514,7 +514,7 @@ describe('variant-owned derived state', () => {
         lorebooks.saveScopeState({
             scopeId: chat.chatId, chatId: chat.chatId, variantId: variantA, mutationId: 'scope-a',
             expectedRevision: scopeA.revision,
-            state: { ...scopeA.value, keywordActivatedKeys: [entryA] },
+            state: { ...scopeA.value, keywordActivatedKeys: [entryA], campaignBooks: ['Campaign_NPCs'] },
         });
 
         const replaced = chats.commitChat({
@@ -551,6 +551,10 @@ describe('variant-owned derived state', () => {
             expectedRevision: scopeB.revision,
             state: { ...scopeB.value, keywordActivatedKeys: [entryA, entryB] },
         });
+        if (bookName !== 'Campaign_NPCs') {
+            lorebooks.renameBook({ bookId: lorebooks.getBookId('Campaign_NPCs'), name: bookName,
+                expectedRevision: lorebooks.getBookRevision('Campaign_NPCs'), mutationId: 'rename-swipe-book' });
+        }
 
         for (const variantId of [variantA, variantB]) {
             const stored = effectRow(chats.database, variantId);
@@ -572,7 +576,8 @@ describe('variant-owned derived state', () => {
         expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.MAP).value.dungeonReality).toEqual({ site: 'A' });
         expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER).value.routerLastRunChatLength).toBeUndefined();
         expect(lorebooks.getScopeState(chat.chatId).value.keywordActivatedKeys).toEqual([entryA]);
-        expect(lorebooks.readEntries([entryA])[0].entry.content).toBe('Alpha.');
+        expect(lorebooks.getScopeState(chat.chatId).value.campaignBooks).toEqual([bookName]);
+        expect(lorebooks.readEntries([entryA])[0]).toMatchObject({ book: bookName, entry: { content: 'Alpha.' } });
         expect(lorebooks.readEntries([entryB])).toEqual([]);
         const repeated = chats.selectMessageVariant({
             chatId: chat.chatId, messageId, variantId: variantA,

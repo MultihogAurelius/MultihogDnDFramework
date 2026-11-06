@@ -1,4 +1,4 @@
-import { generatePollinationsImage } from './image-service.js';
+import { generatePollinationsImage, requirePollinationsImageKey } from './image-service.js';
 import { resolveGenerationSecrets, resolveProviderEndpoint } from './provider-dispatch.js';
 import { collectUtilityOutput } from './utility-model-output.js';
 import { parseGeneratedPortraitPrompt } from './portrait-generation.js';
@@ -7,6 +7,7 @@ import { parseGeneratedPortraitPrompt } from './portrait-generation.js';
 export async function executeImageJob({ repository, job, directories, readSecret, signal, fetchImpl, provider }) {
     try {
         if (job.request.promptRequest && !job.request.prompt) {
+            requirePollinationsImageKey(directories, readSecret);
             const request = job.request.promptRequest;
             if (!provider) throw Object.assign(new Error('Scene-art prompt provider unavailable.'), { code: 'IMAGE_GENERATION_FAILED' });
             resolveProviderEndpoint(request.profile);

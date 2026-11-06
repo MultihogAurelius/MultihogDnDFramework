@@ -72,6 +72,20 @@ describe('atomic server-owned scene-art handoff', () => {
             .toEqual({ subjectId: job.request.target.subjectId, messageId: run.assistantMessageId });
         expect(jobs()[0].request).not.toHaveProperty('promptRequest');
     });
+    test('missing image credentials skip the scene prompt and fail once while leaving the turn ready', async () => {
+        finishBarrier();
+        const job = repository.images.claim();
+        let promptCalls = 0, imageCalls = 0;
+        const failed = await executeImageJob({ repository, job, directories, readSecret: () => '',
+            provider: { async *dispatch() { promptCalls++; } },
+            fetchImpl: async () => { imageCalls++; }, signal: new AbortController().signal });
+        expect({ promptCalls, imageCalls }).toEqual({ promptCalls: 0, imageCalls: 0 });
+        expect(failed).toMatchObject({ status: 'failed', attempts: 1, retryable: true, error: { code: 'IMAGE_SECRET_REQUIRED' } });
+        expect(repository.getJobsStatus({ chatId: chat.chatId }).generationReady).toBe(true);
+        expect(repository.images.claim({ now: Date.now() + 40_000 })).toBeNull();
+        const retry = repository.images.control({ jobId: failed.id, expectedRevision: failed.revision, action: 'retry', mutationId: 'retry-missing-key' });
+        expect(retry.job.status).toBe('queued');
+    });
     test('failure before commit rolls back job, subject allocation, cadence and finalization together; retry creates one job', () => {
         const fixture = pendingBarrier();
         repository.testHooks.beforeCommit = () => { throw new Error('Injected'); };

@@ -261,6 +261,17 @@ describe('durable non-blocking image jobs', () => {
         expect(job.status).toBe('waiting_retry');
         expect(JSON.stringify(job)).not.toContain('secret-value');
     });
+    test('a portrait with no provider key fails once without writing media or visual state', async () => {
+        queue();
+        coordinator = new GenerationCoordinator(multihog, { chats, directories, readSecret: () => '',
+            imageFetch: async () => { throw new Error('The provider must not be called.'); } });
+        coordinator.runOnce(); await coordinator.waitForIdle();
+        expect(multihog.images.list({ chatId: chat.chatId })[0]).toMatchObject({
+            status: 'failed', attempts: 1, retryable: true, error: { code: 'IMAGE_SECRET_REQUIRED' },
+        });
+        expect(multihog.images.status().mediaBytes).toBe(0);
+        expect(multihog.getComponent('campaign', chat.chatId, 'visual').revision).toBe(0);
+    });
     test('bounded queues, job history, media quota and checksum verification fail closed', () => {
         for (let n = 0; n < 32; n++) queue({ mutationId: `queue-${n}`, target: null });
         expect(() => queue({ mutationId: 'overflow' })).toThrow(expect.objectContaining({ code: 'IMAGE_QUEUE_FULL' }));

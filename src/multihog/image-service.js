@@ -90,6 +90,25 @@ async function requestImage({ prompt, model, apiKey, fetchImpl, signal, timeoutM
     }
 }
 
+export function requirePollinationsImageKey(directories, readSecret) {
+    if (typeof readSecret !== 'function') throw new Error('The server secret authority is unavailable.');
+    let apiKey;
+    try {
+        apiKey = String(readSecret(directories, SECRET_KEYS.POLLINATIONS) || '');
+    } catch {
+        throw Object.assign(new Error('The server secret authority is unavailable.'), {
+            code: 'IMAGE_SECRET_UNAVAILABLE', status: 503,
+        });
+    }
+    if (!apiKey) {
+        const error = new Error('A Pollinations API key is required.');
+        error.code = 'IMAGE_SECRET_REQUIRED';
+        error.status = 428;
+        throw error;
+    }
+    return apiKey;
+}
+
 /** Generate a Pollinations image without exposing its credential or authenticated URL. */
 export async function generatePollinationsImage({
     directories,
@@ -109,21 +128,7 @@ export async function generatePollinationsImage({
         error.status = 400;
         throw error;
     }
-    if (typeof readSecret !== 'function') throw new Error('The server secret authority is unavailable.');
-    let apiKey;
-    try {
-        apiKey = String(readSecret(directories, SECRET_KEYS.POLLINATIONS) || '');
-    } catch {
-        throw Object.assign(new Error('The server secret authority is unavailable.'), {
-            code: 'IMAGE_SECRET_UNAVAILABLE', status: 503,
-        });
-    }
-    if (!apiKey) {
-        const error = new Error('A Pollinations API key is required.');
-        error.code = 'IMAGE_SECRET_REQUIRED';
-        error.status = 428;
-        throw error;
-    }
+    const apiKey = requirePollinationsImageKey(directories, readSecret);
 
     const failures = [];
     for (const candidate of modelOrder(cleanModel(model), allowFallback !== false)) {

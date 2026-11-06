@@ -236,7 +236,10 @@ export class ImageJobRepository {
                 if (row.status !== 'running' || row.lease_token !== leaseToken || row.lease_expires_at <= now) {
                     invalid('The image worker no longer owns this job.', 'IMAGE_LEASE_CONFLICT', 409);
                 }
-                if (error) { this.#failure(row, error, now); return { jobId }; }
+                if (error) {
+                    this.#failure(row, error, now, error.code !== 'IMAGE_SECRET_REQUIRED');
+                    return { jobId };
+                }
                 if (!image?.content?.length || image.content.length > POLLINATIONS_IMAGE_MAX_BYTES
                     || !['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(image.contentType)) invalid('Invalid generated image.');
                 let media;

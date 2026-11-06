@@ -1309,6 +1309,7 @@ function setReasoningEventHandlers() {
         }
 
         const textarea = messageBlock.find('.reasoning_edit_textarea');
+        if (!textarea.length) return;
         let newReasoning = String(textarea.val());
         newReasoning = substituteParams(newReasoning);
         textarea.remove();
@@ -1317,10 +1318,10 @@ function setReasoningEventHandlers() {
             return;
         }
         updateReasoningFromValue(message, newReasoning);
-        await saveChatConditional();
         updateMessageBlock(messageId, message);
         closeReasoningDetailsWithoutContent(messageBlock);
 
+        await saveChatConditional();
         messageBlock.find('.mes_edit_done:visible').trigger('click');
         await eventSource.emit(event_types.MESSAGE_REASONING_EDITED, messageId);
     });

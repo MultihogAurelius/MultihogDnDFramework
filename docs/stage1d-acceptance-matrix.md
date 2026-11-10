@@ -2,7 +2,7 @@
 
 Scope updated 2026-11-10. Audio and video are excluded from project requirements and Stage 1D acceptance. The user owns later image-generation acceptance. Detailed dated observations remain in [the archive](stage1d-changelog-archive.md) and [live checkpoints](stage1d-live-acceptance.md). A named test file identifies the relevant executable evidence for final sign-off. The active plan records current authorization and scope.
 
-| Original acceptance requirement | Evidence available | Still to establish |
+| Original acceptance requirement | Evidence available | Acceptance result and limits |
 | --- | --- | --- |
 | First-party loading and SQLite authority; no extension-settings authority | Core multihog-first-party and multihog-entrypoint-bindings; Browser persistence/committed-lifecycle architecture guards; clean live startup; Nov5 Chromium verified physical deletion of both seeded retired IndexedDB databases and retired local/session keys. The two Multihog browser roots now have a UI storage allowlist | Nov5 production-source scan verified direct mount, absent manifest and retired browser APIs |
 | No retired manifest interceptor, snapshot save, global bridge, world commands, synthetic send clicks or chat observers | Empty runtime-coupling inventory; removed runtime-state module; source guards | Ordinary foreground paths delivered/live-tested through7daf6c06d; native group Send/Speak passed with a strict loopback Custom endpoint. Chromium verified native token-alternative reroll and reload using a Custom fixture. A separate real OpenRouter/Parasail probe returned token probabilities. Native normal-generation tests verify supported intents and reject unsupported options before dispatch. Current source guards and direct core mount audit passed |
@@ -26,3 +26,13 @@ Scope updated 2026-11-10. Audio and video are excluded from project requirements
 - Preserve all15 original acceptance criteria; add newly discovered omissions explicitly rather than hiding them behind green tests.
 - Record automated fault/provider fixtures and actual live/provider observations accurately. Image-generation acceptance is assigned to the user.
 - Keep the goal active until every requirement has adequate current evidence.
+
+## Agent acceptance — 2026-11-10
+
+The requirements above pass within the user's amended scope. Image-generation acceptance remains assigned to the user. The reviewed source contracts include the first-party runtime mount, schema registry, transactional lifecycle events, revisioned component and generation routes, the shared post-turn graph, the provider dispatcher, prompt composer, scoped lore repository, immutable variant effects, historical rebuilds, and bounded recovery/history storage. Existing automated evidence covers the applicable public interfaces and fault boundaries.
+
+The executable baselines are Core 143 suites / 2,124 tests, Browser 324 files / 2,057 tests, and native Chromium 541 passes / 13 existing Macro Output Modifiers skips / zero failures. The last source change after the full Core baseline was the browser reasoning fix, covered by the complete Chromium rerun and Browser suite.
+
+Current production startup and integrity checks passed on November 10, with ten unchanged content fingerprints and a fresh verified backup through sequence 14281. An isolated real-provider GPT-4.1 Mini turn completed Narrator, Tracker, and Lorebook Agent requests, scoped compact-ID reads and activation, all 13 successful jobs, and an open turn barrier. Earlier real World Progression and Map Evolution runs, crash/reload, concurrent writes, scoped UI, and growth/recovery evidence remain linked above. The fresh run acknowledged map/world/evolution no-ops, rather than dispatching those models again.
+
+The fresh empty-catalog model probes also verified explicit failure barriers for malformed Agent output. They do not establish reliable model compliance for every campaign. Their errors and the successful populated-catalog run are recorded in the archive.

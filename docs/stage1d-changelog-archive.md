@@ -2,6 +2,10 @@
 
 Verbatim historical records extracted from `Stage 1D refactor_redesign.md` on 2026-10-24. Historical constraints, completion claims and deployment notes are not current instructions; use the active plan for present authority. Paragraph text is unchanged (line endings normalized). Dated records are grouped newest date first. Undated continuations inherit their associated checkpoint or uniquely matched commit date; within a day, original source order is retained because timestamps were not recorded. Source-paragraph comments make the move auditable. Original specifications and the two active user amendments remain in the active plan.
 
+## 2026-11-10
+
+The user removed audio and video from project scope and Stage 1D acceptance, including provider and token-accounting gates. The user also assigned successful image-generation acceptance to their own later testing. The active plan and acceptance matrix now reflect these decisions. Earlier provider failures and observations remain verbatim in the historical archive.
+
 ## 2026-11-06
 
 The final sign-off audit reconfirmed the Core, Browser, and native Chromium totals and matched all ten production content fingerprints. SQLite integrity checks passed. Fresh synthetic audio and video probes again returned OpenRouter HTTP 402 with reported minimum balances of $0.50 and $1.00 respectively. A presence-only check confirmed that Pollinations, direct OpenAI, and direct Gemini credentials are absent. The remaining successful real media tests depend on provider access.

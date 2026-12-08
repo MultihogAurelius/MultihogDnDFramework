@@ -2,6 +2,8 @@
 
 *A highly customizable and modular RPG platform/simulation engine for SillyTavern.*
 
+Multihog is a standalone AI RPG engine built on a modified fork of [SillyTavern](https://github.com/SillyTavern/SillyTavern). It integrates the Multihog D&D Framework and uses SQLite for chats, lorebooks, and campaign state. This fork includes modifications through December 9, 2026 and is distributed under the [GNU Affero General Public License v3.0](LICENSE).
+
 Started off as a humble "RPG State Tracker" but has since expanded into a more ambitious game engine, simulation system, and modular RPG platform where you can even make your own RPGs with their own systems and game logic — and all of this can be done through AI prompting via numerous integrated AI wizards/tools.
 
 By default, ships with a plug-and-play "hardcore" setup that can best be described as simulation autism. Actions have consequences, and there is no scaling. The dragon will kick you to the curb even if you're level 2. The core aim and philosophy is to deliver an immersive experience through robust simulation logic, using realistic time passage as the backbone that ties into numerous other systems, and this aforementioned "player-agnosticism/neutrality." Fundamentally it acts as a cohesive RPG framework as well as an anti-sycophancy system.
@@ -137,8 +139,8 @@ https://www.youtube.com/watch?v=82Lt9pRYFS0
 
 ## License
 
-Copyright (c) 2026 MultihogAurelius
+Copyright (c) 2026 MultihogAurelius for the Multihog contributions. SillyTavern and third-party components retain their existing copyright and license notices.
 
-This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+The combined application is distributed under the [GNU Affero General Public License v3.0](LICENSE). The incorporated [Multihog D&D Framework](https://github.com/MultihogAurelius/SillyTavern-MultihogDnDFramework) retains its [GNU GPL notice and license](public/scripts/extensions/multihog/README.md#license). Section 13 of the AGPL permits combining code under these licenses.
 
-See [LICENSE](LICENSE) for the full text.
+The app links to this repository from **Source code**. If you run a modified build for remote users, make the complete Corresponding Source for the version they use available to them at no charge and link to it from the app. The source includes the scripts needed to build, install, and run that version.

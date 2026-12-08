@@ -1,4 +1,4 @@
-## NOTE: this should be considered as an "experimental" or "unstable" build at this stage. Some features may not work at all, but over time I will patch whatever holes there are and improve the feature set. This fork is built on a much more solid foundation than the extension version due to a large refactor, which makes it feasible to expand on it unlike the extension.
+## NOTE: this should be considered as an "experimental" or "unstable" build at this stage. Some features may not work at all, but over time I will patch whatever holes there are and improve the feature set. This fork is built on a much more solid foundation than the extension version due to a large refactor, which makes it feasible to expand on it unlike the extension. If you decide to use this and encounter an issue, pull requests are much appreciated.
 
 # Multihog D&D Framework
 

@@ -53,7 +53,7 @@ SillyTavern 的硬體需求相當低。任何能夠運行 NodeJS 20 或更高版
 
 ### 我喜歡這個專案，我該如何貢獻呢？
 
-1. **提交拉取要求（Pull Request）**：想了解如何貢獻，請參閱 [CONTRIBUTING.md](../CONTRIBUTING.md)。 
+1. **提交拉取要求（Pull Request）**：想了解如何貢獻，請參閱 [CONTRIBUTING.md](https://github.com/SillyTavern/SillyTavern/blob/release/CONTRIBUTING.md)。
 2. **提供功能建議與問題報告**：使用本專案所提供的模板提交建議或問題報告。
 3. **仔細閱讀此 README 文件及相關文檔**：請避免提出重複問題或建議。
 

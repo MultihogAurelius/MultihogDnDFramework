@@ -53,7 +53,7 @@ SillyTavern(짧게는 ST)은 텍스트 생성 LLM, 이미지 생성 엔진, TTS 
 
 ### 이 프로젝트가 마음에 들어요! 어떻게 기여할 수 있을까요?
 
-1. PULL REQUEST를 생성하세요. 기여 방법에 대해서는 [CONTRIBUTING.md](../CONTRIBUTING.md)를 참고하세요.
+1. PULL REQUEST를 생성하세요. 기여 방법에 대해서는 [CONTRIBUTING.md](https://github.com/SillyTavern/SillyTavern/blob/release/CONTRIBUTING.md)를 참고하세요.
 2. 제공된 탬플릿에 따라 기능 제안이나 이슈 리포트를 생성하세요.
 3. 중복된 이슈를 생성하지 않도록 이 README 파일 전체를 읽고 문서 웹사이트를 먼저 확인하세요.
 

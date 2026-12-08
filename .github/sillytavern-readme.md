@@ -50,7 +50,7 @@ Or get in touch with the developers directly:
 
 ### I like your project! How do I contribute?
 
-1. Send pull requests. Learn how to contribute: [CONTRIBUTING.md](../CONTRIBUTING.md)
+1. Send pull requests. Learn how to contribute: [CONTRIBUTING.md](https://github.com/SillyTavern/SillyTavern/blob/release/CONTRIBUTING.md)
 2. Send feature suggestions and issue reports using the provided templates.
 3. Read this entire readme file and check the documentation website first, to avoid sending duplicate issues.
 

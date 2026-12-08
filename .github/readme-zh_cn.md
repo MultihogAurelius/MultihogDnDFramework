@@ -53,7 +53,7 @@ SillyTavern 于 2023 年 2 月作为 TavernAI 1.2.8 的一个分支开始，如�
 
 ### 我喜欢你的项目！我该如何贡献自己的力量？
 
-1.  发送 Pull Request。学习如何贡献：[CONTRIBUTING.md](../CONTRIBUTING.md)
+1.  发送 Pull Request。学习如何贡献：[CONTRIBUTING.md](https://github.com/SillyTavern/SillyTavern/blob/release/CONTRIBUTING.md)
 2.  使用提供的模板发送功能建议和问题报告。
 3.  请先阅读整个 readme 文件并查看文档网站，以避免提交重复的问题。
 

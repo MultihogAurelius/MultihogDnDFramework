@@ -53,7 +53,7 @@ SillyTavern（略してST）は、テキスト生成LLM、画像生成エンジ�
 
 ### このプロジェクトが気に入りました！どうすれば貢献できますか？
 
-1. プルリクエストを送ってください。貢献する方法については、[CONTRIBUTING.md](../CONTRIBUTING.md)をご覧ください。
+1. プルリクエストを送ってください。貢献する方法については、[CONTRIBUTING.md](https://github.com/SillyTavern/SillyTavern/blob/release/CONTRIBUTING.md)をご覧ください。
 2. 提供されたテンプレートを使用して、機能の提案や問題の報告を送ってください。
 3. 重複した問題を避けるために、まずこのreadmeファイル全体とドキュメントウェブサイトを確認してください。
 

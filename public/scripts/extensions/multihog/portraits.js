@@ -182,7 +182,8 @@ export async function generatePortraitDirect(prompt, entityName, opts = {}) {
     const allowFallback = opts.allowFallback !== false;
 
     if (source === 'pollinations' && !await ensurePollinationsKey()) throw new Error('Pollinations API key is required');
-    const job = await runImageGeneration({ ...context, source, ...(opts.preview ? { target: null, expectedVisualRevision: null } : {}), prompt, allowFallback, signal: externalSignal,
+    const job = await runImageGeneration({ ...context, source, imageType: context.imageType || 'portrait',
+        ...(opts.preview ? { target: null, expectedVisualRevision: null } : {}), prompt, allowFallback, signal: externalSignal,
         headers: getRequestHeaders() });
     if (context.target && !opts.preview) await refreshDatabaseCampaign(context.chatId);
     return job.output.reference;

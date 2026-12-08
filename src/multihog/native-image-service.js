@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import { getMultihogImageResolution } from '../../public/scripts/multihog/native-image-resolutions.js';
 import { SECRET_KEYS } from '../secret-keys.js';
 import { MultihogStateError } from './errors.js';
 import { generatePollinationsImage, POLLINATIONS_IMAGE_MAX_BYTES } from './image-service.js';
@@ -512,6 +513,7 @@ export async function generateNativeExtensionImage({
     repository,
     directories,
     prompt,
+    imageType,
     readSecret,
     fetchImpl = fetch,
     signal,
@@ -527,6 +529,8 @@ export async function generateNativeExtensionImage({
     }
 
     const { sd, oaiSettings } = requireNativeImageConfig(repository, directories, readSecret);
+    const resolution = getMultihogImageResolution(sd, imageType);
+    if (resolution) [sd.width, sd.height] = resolution.split('x').map(Number);
     const prefixedPrompt = combinePrefixes(sd.prompt_prefix, text, '{prompt}');
     const negativePrompt = String(sd.negative_prompt || '').trim();
     const seed = sd.seed >= 0 ? sd.seed : undefined;

@@ -20,10 +20,12 @@ describe('automatic image subject capture', () => {
     });
     afterEach(() => vi.unstubAllGlobals());
     it.each(['character', 'npc', 'location'])('resolves %s once and queues only its immutable identity', async kind => {
+        result.subject.field = kind === 'location' ? 'customLocationImages' : 'customPortraits';
         const context = await resolveImageSubjectContext({ kind, label: 'Sera' });
         expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({ chatId: 'original', expectedRevision: 3, loadToken: 'loaded-token', selector: { kind, label: 'Sera' } });
         expect(context).toEqual({ chatId: 'original', expectedChatRevision: 3, expectedVisualRevision: 5,
-            target: { subjectId, subjectChecksum: 'a'.repeat(64) }, model: 'flux', source: 'pollinations' });
+            target: { subjectId, subjectChecksum: 'a'.repeat(64) }, imageType: kind === 'location' ? 'location' : 'portrait',
+            model: 'flux', source: 'pollinations' });
         expect(context.target).not.toHaveProperty('key');
         expect(Object.isFrozen(context)).toBe(true);
         expect(Object.isFrozen(context.target)).toBe(true);

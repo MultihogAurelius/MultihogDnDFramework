@@ -74,14 +74,14 @@ describe('automatic art scheduling from scoped catalog identities', () => {
         await checkAndTriggerAutoGenerations(vi.fn());
         expect(services.resolve).toHaveBeenCalledWith({ kind: 'npc', entryId: 'NPC:99' });
     });
-    it('generates previews without assigning the inspected subject or refreshing its component', async () => {
+    it('keeps the location image type when previewing without assigning the inspected subject', async () => {
         services.image.mockResolvedValue({ output: { reference: 'managed-preview' } });
         const context = { chatId: services.chatId, expectedChatRevision: 1, expectedVisualRevision: 5,
-            target: { subjectId: 'original-subject', subjectChecksum: 'a'.repeat(64) }, source: 'pollinations', model: 'flux' };
-        await expect(generatePortraitDirect('portrait', 'Sera', { context, preview: true })).resolves.toBe('managed-preview');
-        expect(services.image).toHaveBeenCalledWith(expect.objectContaining({ target: null, expectedVisualRevision: null, chatId: services.chatId }));
+            target: { subjectId: 'original-subject', subjectChecksum: 'a'.repeat(64) }, source: 'native', imageType: 'location' };
+        await expect(generatePortraitDirect('Castle at dusk', 'Castle', { context, preview: true })).resolves.toBe('managed-preview');
+        expect(services.image).toHaveBeenCalledWith(expect.objectContaining({ target: null, expectedVisualRevision: null, chatId: services.chatId, imageType: 'location' }));
         expect(services.refresh).not.toHaveBeenCalled();
-        await generatePortraitDirect('portrait', 'Sera', { context });
+        await generatePortraitDirect('Castle at dusk', 'Castle', { context });
         expect(services.image).toHaveBeenLastCalledWith(expect.objectContaining({ target: context.target, expectedVisualRevision: 5 }));
         expect(services.refresh).toHaveBeenCalledWith(services.chatId);
     });

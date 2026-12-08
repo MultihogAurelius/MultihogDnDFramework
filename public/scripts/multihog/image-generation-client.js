@@ -49,7 +49,7 @@ export async function triggerCurrentSceneArt({ chatId, expectedChatRevision, sou
 
 /** Inputs are captured by the caller; this service never resolves a live/visible chat. */
 export async function runImageGeneration({ prompt, source = 'pollinations', model = 'flux', allowFallback = true,
-    chatId = null, expectedChatRevision = null, expectedVisualRevision = null, target = null,
+    chatId = null, expectedChatRevision = null, expectedVisualRevision = null, target = null, imageType,
     mutationId = crypto.randomUUID(), signal, pollIntervalMs = 500, headers = {}, fetchImpl = globalThis.fetch,
     flushNative = flushNativeSettingsSource, onQueued = () => {} } = {}) {
     signal?.throwIfAborted();
@@ -64,7 +64,8 @@ export async function runImageGeneration({ prompt, source = 'pollinations', mode
     }
     // Do not abort this short POST on navigation: losing its response must not strand an unknown job.
     const started = await request('/api/multihog/images/start', { method: 'POST', headers, fetchImpl,
-        body: { prompt, source, model, allowFallback, chatId, expectedChatRevision, expectedVisualRevision, target, mutationId } });
+        body: { prompt, source, model, allowFallback, chatId, expectedChatRevision, expectedVisualRevision, target, mutationId,
+            ...(source === 'native' && !target ? { imageType } : {}) } });
     onQueued(started);
     let job;
     let abortConflicts = 0;

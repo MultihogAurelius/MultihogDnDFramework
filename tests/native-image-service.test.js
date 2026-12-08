@@ -226,6 +226,42 @@ describe('native Image Generation extension server support', () => {
         expect(nai.contentType).toBe('image/png');
     });
 
+    test('native jobs apply the selected preset per subject or preview without changing general dimensions', async () => {
+        saveNativeSettings({ extension_settings: { sd: {
+            source: 'auto', width: 640, height: 960,
+            multihog_portrait_resolution: '768x768', multihog_location_resolution: '1728x960',
+        } } });
+        repository.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: 0,
+            mutationId: 'player', operations: [{ type: 'set', path: 'playerCharacter', value: { name: 'Sera', bio: 'Captain' } }] });
+        const { subject } = chats.resolveVisualSubject({ chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            selector: { kind: 'player' }, mutationId: 'inspect-portrait' });
+        const cases = [
+            { input: { imageType: 'location' }, width: 1728, height: 960, applied: false },
+            { input: { imageType: 'location', chatId: chat.chatId, expectedChatRevision: chat.revision, expectedVisualRevision: 0,
+                target: { subjectId: subject.id, subjectChecksum: subject.checksum } }, width: 768, height: 768, applied: true },
+            { input: {}, width: 640, height: 960, applied: false },
+        ];
+        for (const [index, { input, width, height, applied }] of cases.entries()) {
+            repository.images.queue({ source: 'native', prompt: 'A painted scene', mutationId: `preset-${index}`, ...input });
+            const result = await executeImageJob({ repository, job: repository.images.claim(), directories, signal: new AbortController().signal,
+                invokeNativeEndpoint: async ({ body }) => {
+                    expect(body).toMatchObject({ width, height });
+                    return { ok: true, status: 200, body: { images: [SAMPLE_PNG_B64] } };
+                } });
+            expect(result).toMatchObject({ status: 'succeeded', output: { applied } });
+        }
+        expect(requireNativeImageConfig(repository).sd).toMatchObject({ width: 640, height: 960 });
+    });
+
+    test.each([['portrait', '1:1'], ['location', '16:9']])('legacy settings use the %s preset by default on OpenRouter', async (imageType, aspectRatio) => {
+        saveNativeSettings({ extension_settings: { sd: { source: 'openrouter', model: 'google/gemini-3.1-flash-lite-image', width: 512, height: 768 } } });
+        await generateNativeExtensionImage({ repository, directories, imageType, prompt: 'A painted scene', readSecret: () => 'or-key',
+            invokeEndpoint: async ({ body }) => {
+                expect(body.aspect_ratio).toBe(aspectRatio);
+                return { ok: true, status: 200, body: { image: SAMPLE_JPEG_B64 } };
+            } });
+    });
+
     test('real Express stableDiffusionRouter works end-to-end against local A1111 and ComfyUI mock servers', async () => {
         const configPath = path.join(directories.root, 'config.yaml');
         fs.writeFileSync(configPath, 'allowKeysExposure: false\n', 'utf8');
@@ -372,7 +408,7 @@ describe('native Image Generation extension server support', () => {
         saveNativeSettings({
             main_api: 'openai',
             oai_settings: { chat_completion_source: 'openrouter', openrouter_model: 'native/art' },
-            extension_settings: { sd: { source: 'auto', auto_url: 'http://127.0.0.1:7860', model: 'sdxl-base' } },
+            extension_settings: { sd: { source: 'auto', auto_url: 'http://127.0.0.1:7860', model: 'sdxl-base', multihog_location_resolution: '1280x720' } },
         });
         repository.images.control({ jobId: failed.id, expectedRevision: failed.revision, action: 'retry', mutationId: 'retry-native' });
 
@@ -381,7 +417,10 @@ describe('native Image Generation extension server support', () => {
             directories,
             readSecret: () => 'openrouter-key',
             provider: { async *dispatch() { promptCalls++; yield { type: 'delta', text: 'A misty harbor with wooden piers at dawn.' }; yield { type: 'done' }; } },
-            invokeNativeEndpoint: async () => ({ ok: true, status: 200, body: { images: [SAMPLE_PNG_B64] } }),
+            invokeNativeEndpoint: async ({ body }) => {
+                expect(body).toMatchObject({ width: 1280, height: 720 });
+                return { ok: true, status: 200, body: { images: [SAMPLE_PNG_B64] } };
+            },
         });
         coordinator.runOnce();
         await coordinator.waitForIdle();
@@ -569,8 +608,9 @@ describe('native Image Generation extension server support', () => {
                     yield { type: 'done' };
                 },
             },
-            invokeNativeEndpoint: async ({ routerKey, path: routePath }) => {
+            invokeNativeEndpoint: async ({ routerKey, path: routePath, body }) => {
                 expect({ routerKey, routePath }).toEqual({ routerKey: 'openrouter', routePath: '/image/generate' });
+                expect(body.aspect_ratio).toBe('16:9');
                 return { ok: true, status: 200, body: { image: SAMPLE_JPEG_B64 } };
             },
         });

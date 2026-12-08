@@ -77,12 +77,13 @@ export class ImageJobRepository {
     }
 
     queue({ chatId = null, expectedChatRevision = null, expectedVisualRevision = null,
-        source = 'pollinations', prompt, model = 'flux', allowFallback = true, target = null, mutationId }) {
+        source = 'pollinations', prompt, model = 'flux', allowFallback = true, target = null, imageType, mutationId }) {
         if (!['pollinations', 'native'].includes(source)) invalid('Invalid image generator source.');
         if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 20_000) invalid('An image prompt of at most 20,000 characters is required.');
         if (source === 'pollinations' && (typeof model !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,63}$/i.test(model))) invalid('Invalid image model.');
         if (source === 'native' && model !== undefined && model !== null && (typeof model !== 'string' || model.length > 160)) invalid('Invalid image model.');
         if (typeof allowFallback !== 'boolean') invalid('allowFallback must be boolean.');
+        if (imageType !== undefined && !['portrait', 'location'].includes(imageType)) invalid('Invalid image type.');
         if (chatId !== null && (typeof chatId !== 'string' || !Number.isSafeInteger(expectedChatRevision) || expectedChatRevision < 1)) {
             invalid('Campaign image jobs require chatId and expectedChatRevision.', 'REVISION_CONTRACT_REQUIRED', 428);
         }
@@ -94,7 +95,8 @@ export class ImageJobRepository {
         if (target && (!chatId
             || !Number.isSafeInteger(expectedVisualRevision) || expectedVisualRevision < 0)) invalid('Invalid campaign image target.');
         const request = { chatId, expectedChatRevision, expectedVisualRevision, source, prompt, model: source === 'native' ? String(model || '') : model, allowFallback,
-            target: target ? { subjectId: target.subjectId, subjectChecksum: target.subjectChecksum } : null };
+            target: target ? { subjectId: target.subjectId, subjectChecksum: target.subjectChecksum } : null,
+            ...(source === 'native' && !target && imageType !== undefined ? { imageType } : {}) };
         return this.#mutate(mutationId, { action: 'image.queue', ...request }, () => {
             if (chatId) {
                 const chat = this.database.prepare('SELECT revision, deleted_at FROM chats WHERE id = ?').get(chatId);
@@ -105,6 +107,7 @@ export class ImageJobRepository {
                 if (boundSubject) {
                     const subject = readVisualSubject(this.database, chatId, target.subjectId);
                     if (subject.checksum !== target.subjectChecksum) invalid('The visual subject changed after inspection.', 'IMAGE_SUBJECT_CONFLICT', 409);
+                    if (source === 'native') request.imageType = subject.field === 'customLocationImages' ? 'location' : 'portrait';
                 }
                 const visual = this.repository.getStoredComponent('campaign', chatId, 'visual');
                 if (visual.revision !== expectedVisualRevision) throw new MultihogRevisionConflictError(expectedVisualRevision, visual.revision);

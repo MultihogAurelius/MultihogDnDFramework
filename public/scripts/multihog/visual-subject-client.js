@@ -35,5 +35,6 @@ export async function resolveImageSubjectContext(selector) {
     if (!uuid.test(result.subject?.id || '') || !/^[0-9a-f]{64}$/.test(result.subject?.checksum || '')) throw new Error('The server returned no valid image subject identity.');
     return Object.freeze({ chatId: identity.chatId, expectedChatRevision: identity.revision, expectedVisualRevision: visual.revision,
         target: Object.freeze({ subjectId: result.subject.id, subjectChecksum: result.subject.checksum }),
+        imageType: result.subject.field === 'customLocationImages' ? 'location' : 'portrait',
         model: global.value.pollinationsModel || 'flux', source: global.value.portraitGeneratorSource || 'pollinations' });
 }

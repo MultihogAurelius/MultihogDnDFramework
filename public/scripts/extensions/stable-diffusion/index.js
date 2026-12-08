@@ -45,6 +45,7 @@ import { getMessageTimeStamp, humanizedDateTime } from '../../RossAscends-mods.j
 import { SECRET_KEYS, secret_state } from '../../secrets.js';
 import { getNovelAnlas, getNovelUnlimitedImageGeneration, loadNovelSubscriptionData } from '../../nai-settings.js';
 import { getMultimodalCaption } from '../shared.js';
+import { getMultihogImageResolution, MULTIHOG_IMAGE_RESOLUTIONS } from '../../multihog/native-image-resolutions.js';
 import { SlashCommandParser } from '../../slash-commands/SlashCommandParser.js';
 import { SlashCommand } from '../../slash-commands/SlashCommand.js';
 import {
@@ -508,6 +509,9 @@ async function loadSettings() {
     $('#sd_negative_prompt').val(extension_settings.sd.negative_prompt).trigger('input');
     $('#sd_width').val(extension_settings.sd.width).trigger('input');
     $('#sd_height').val(extension_settings.sd.height).trigger('input');
+    for (const [imageType, { setting }] of Object.entries(MULTIHOG_IMAGE_RESOLUTIONS)) {
+        $(`#sd_${setting}`).val(getMultihogImageResolution(extension_settings.sd, imageType));
+    }
     $('#sd_hr_scale').val(extension_settings.sd.hr_scale).trigger('input');
     $('#sd_denoising_strength').val(extension_settings.sd.denoising_strength).trigger('input');
     $('#sd_hr_second_pass_steps').val(extension_settings.sd.hr_second_pass_steps).trigger('input');
@@ -5919,6 +5923,17 @@ export async function init() {
         option.value = key;
         option.text = value.name;
         $('#sd_resolution').append(option);
+    }
+
+    for (const { setting, sizes } of Object.values(MULTIHOG_IMAGE_RESOLUTIONS)) {
+        const select = $(`#sd_${setting}`);
+        for (const size of sizes) {
+            select.append(new Option(size.replace('x', ' × '), size));
+        }
+        select.on('change', () => {
+            extension_settings.sd[setting] = select.val();
+            saveSettingsDebounced();
+        });
     }
 
     eventSource.on(event_types.EXTRAS_CONNECTED, async () => {

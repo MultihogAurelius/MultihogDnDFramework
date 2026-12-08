@@ -22,7 +22,8 @@ export async function executeImageJob({ repository, job, directories, readSecret
         }
         const image = source === 'native'
             ? await generateNativeExtensionImage({ repository, directories, readSecret, signal, fetchImpl,
-                prompt: job.request.prompt, ...(invokeNativeEndpoint ? { invokeEndpoint: invokeNativeEndpoint } : {}) })
+                prompt: job.request.prompt, imageType: job.request.automatic ? 'location' : job.request.imageType,
+                ...(invokeNativeEndpoint ? { invokeEndpoint: invokeNativeEndpoint } : {}) })
             : await generatePollinationsImage({ directories, readSecret, signal, fetchImpl,
                 prompt: job.request.prompt, model: job.request.model, allowFallback: job.request.allowFallback });
         signal.throwIfAborted();

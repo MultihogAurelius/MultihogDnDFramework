@@ -10,16 +10,24 @@ export async function readSceneLocation(rawText, { readSelection = readCampaignL
     const result = await readSelection((catalog, state) => {
         const locations = catalog.filter(row => row.category === 'LOC' && !row.isSkeleton);
         const active = new Set([...(state.activeRouterKeys || []), ...(state.activeWorldKeys || []), ...(state.pinnedRouterKeys || [])]);
-        resolvedPath = resolveCurrentLocationPath(rawText, locations.map(row => row.label), {
-            activeLocPaths: locations.filter(row => active.has(row.id)).map(row => row.label),
+        resolvedPath = resolveCurrentLocationPath(rawText, locations.map(row => row.path || row.label), {
+            activeLocPaths: locations.filter(row => active.has(row.id)).map(row => row.path || row.label),
         });
-        const matches = locations.filter(row => normalizeLocationPath(row.label) === resolvedPath);
+        const matches = locations.filter(row => normalizeLocationPath(row.path || row.label) === resolvedPath);
         if (matches.length > 1) throw Object.assign(new Error('More than one scoped location has this breadcrumb.'), { code: 'AMBIGUOUS_LOCATION' });
         locationId = matches[0]?.id || '';
-        const selected = locations.filter(row => locationContainsSiteRoot(resolvedPath || rawText, row.label));
+        const byId = new Map(locations.map(row => [row.id, row]));
+        const ancestorIds = new Set();
+        let cursor = byId.get(locationId);
+        while (cursor) {
+            ancestorIds.add(cursor.id);
+            cursor = cursor.parentId ? byId.get(cursor.parentId) : null;
+        }
+        const selected = locations.filter(row => ancestorIds.has(row.id)
+            || locationContainsSiteRoot(resolvedPath || rawText, row.path || row.label));
         const paths = new Set();
         for (const row of selected) {
-            const path = normalizeLocationPath(row.label);
+            const path = normalizeLocationPath(row.path || row.label);
             if (paths.has(path)) throw Object.assign(new Error('More than one scoped map ancestor has this breadcrumb.'), { code: 'AMBIGUOUS_LOCATION' });
             paths.add(path);
         }
@@ -36,7 +44,7 @@ export async function readSceneLocationByPath(path, { readSelection = readCampai
     if (!normalized) return null;
     const result = await readSelection(catalog => {
         const matches = catalog.filter(row => row.category === 'LOC' && !row.isSkeleton
-            && normalizeLocationPath(row.label) === normalized);
+            && normalizeLocationPath(row.path || row.label) === normalized);
         if (matches.length > 1) throw Object.assign(new Error('More than one scoped location has this breadcrumb.'), { code: 'AMBIGUOUS_LOCATION' });
         return matches.map(row => row.id);
     });

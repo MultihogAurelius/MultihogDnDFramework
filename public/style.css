@@ -905,6 +905,7 @@ body .panelControlBar {
 #generation-session-status[data-status="blocked"],
 #generation-session-status[data-status="connection-error"] { border-color: #d49b36; }
 .generation-session-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.generation-session-actions .menu_button { width: auto; max-width: 100%; }
 
 #send_form {
     display: flex;

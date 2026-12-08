@@ -57,7 +57,9 @@ test('manual map HTTP inspection freezes ownership/revisions; replacement acknow
         expect(result.body.document).toBeUndefined();
         expect(await post('evolution/sandbox/commit', input)).toEqual(result);
         const after = lore.readEntries([siteId]);
-        expect(after[0].entry.content).toContain('New square.'); expect(after[0].entry.content).toContain('Preserve me.');
+        expect(after[0].renderedCore).toContain('Preserve me.');
+        expect(after[0].fields).toEqual([{ key: 'Overview', value: 'Preserve me.' }]);
+        expect(lore.getMap(siteId).document.areas[0].geometry).toContain('New square.');
         expect(await post('evolution/sandbox/commit', { ...input, mutationId: 'stale-map' })).toMatchObject({ status: 409 });
         expect(await post('maps/inspect', { chatId: chat.chatId, siteId: 'LOC:999' })).toMatchObject({ status: 409 });
         expect(await post('evolution/sandbox/commit', { chatId: chat.chatId, siteId, command: input.command })).toMatchObject({ status: 428 });

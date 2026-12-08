@@ -109,9 +109,9 @@ export async function showPortraitPromptPopup(prompt, entityName, localApply, re
     const s = readVisualState();
     const preferences = createVisualPreferencesEditor(['portraitSkipPromptDialog']);
 
-    const isNative = s.portraitGeneratorSource === 'native';
+    const isNative = (context?.source || s.portraitGeneratorSource) === 'native';
     const subText = isNative
-        ? 'Native browser image generation is unsupported. Select Pollinations in Portrait settings, or copy the prompt for another image tool.'
+        ? 'Edit the prompt below, then copy it or generate with SillyTavern\'s native Image Generation extension'
         : 'Edit the prompt below, then copy it or generate with the server image service';
 
     const textareaId = `rt-ai-prompt-${Date.now()}`;
@@ -127,7 +127,7 @@ export async function showPortraitPromptPopup(prompt, entityName, localApply, re
     </div>`;
 
     const popupOpts = {
-        okButton: '🎨 Generate with Pollinations',
+        okButton: isNative ? '🎨 Generate with Native Extension' : '🎨 Generate with Pollinations',
         cancelButton: 'Cancel',
         wide: false,
         customButtons: [
@@ -177,13 +177,12 @@ export async function showPortraitPromptPopup(prompt, entityName, localApply, re
  */
 export async function generatePortraitDirect(prompt, entityName, opts = {}) {
     const context = opts.context || captureImageContext();
-    const isNative = context.source !== 'pollinations';
+    const source = context.source === 'native' ? 'native' : 'pollinations';
     const externalSignal = opts.signal;
     const allowFallback = opts.allowFallback !== false;
 
-    if (isNative) throw new Error('Native browser image generation is not supported. Select the server Pollinations image service.');
-    if (!await ensurePollinationsKey()) throw new Error('Pollinations API key is required');
-    const job = await runImageGeneration({ ...context, ...(opts.preview ? { target: null, expectedVisualRevision: null } : {}), prompt, allowFallback, signal: externalSignal,
+    if (source === 'pollinations' && !await ensurePollinationsKey()) throw new Error('Pollinations API key is required');
+    const job = await runImageGeneration({ ...context, source, ...(opts.preview ? { target: null, expectedVisualRevision: null } : {}), prompt, allowFallback, signal: externalSignal,
         headers: getRequestHeaders() });
     if (context.target && !opts.preview) await refreshDatabaseCampaign(context.chatId);
     return job.output.reference;
@@ -264,12 +263,13 @@ export function hasPollinationsKey() {
  * @param {function} refresh
  */
 export async function generateWithPollinations(prompt, entityName, localApply, refresh, context = captureImageContext()) {
-    const preferences = createVisualPreferencesEditor(['pollinationsModel']);
-    let currentModel = preferences.value.pollinationsModel || 'flux';
+    const isNative = context.source === 'native';
+    const preferences = isNative ? null : createVisualPreferencesEditor(['pollinationsModel']);
+    let currentModel = isNative ? '' : (preferences.value.pollinationsModel || 'flux');
     let modelSave = Promise.resolve();
 
     const showPreview = async (preGeneratedUrl = null) => {
-        const modelOptions = POLLINATIONS_IMAGE_MODELS.map(m => {
+        const modelOptions = isNative ? '' : POLLINATIONS_IMAGE_MODELS.map(m => {
             const sel = m.id === currentModel ? 'selected' : '';
             return `<option value="${m.id}" ${sel}>${m.label} (${m.tier})</option>`;
         }).join('');
@@ -281,7 +281,7 @@ export async function generateWithPollinations(prompt, entityName, localApply, r
 
         // Fire generation immediately or use pre-generated/cropped URL
         const genPromise = preGeneratedUrl ? Promise.resolve(preGeneratedUrl)
-            : generatePortraitDirect(prompt, entityName, { context: { ...context, model: currentModel }, preview: true });
+            : generatePortraitDirect(prompt, entityName, { context: isNative ? { ...context, source: 'native' } : { ...context, model: currentModel }, preview: true });
         genPromise.then(dataUrl => {
             const img = document.getElementById(imgId);
             const spinner = document.getElementById(spinnerId);
@@ -294,19 +294,22 @@ export async function generateWithPollinations(prompt, entityName, localApply, r
             if (errEl) { errEl.textContent = `⚠ ${err.message}`; errEl.style.display = 'block'; }
         });
 
+        const modelPickerHtml = isNative ? '' : `<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
+                <label style="font-size:0.82em;opacity:0.8;white-space:nowrap;">Model:</label>
+                <select id="${selectId}" class="text_pole" style="flex:1;font-size:0.85em;">${modelOptions}</select>
+            </div>`;
+        const spinnerLabel = isNative ? 'Generating image with native extension…' : 'Generating image…';
+
         const popupContent = `<div style="padding:10px;min-width:320px;max-width:460px;">
             <b style="display:block;margin-bottom:8px;">🖼️ Generated Portrait — ${escapeHtml(entityName)}</b>
             <div style="position:relative;text-align:center;margin-bottom:10px;min-height:200px;">
                 <div id="${spinnerId}" style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-size:0.9em;opacity:0.6;">
-                    <i class="fa-solid fa-spinner fa-spin" style="margin-right:6px;"></i>Generating image…
+                    <i class="fa-solid fa-spinner fa-spin" style="margin-right:6px;"></i>${spinnerLabel}
                 </div>
                 <img id="${imgId}" style="max-width:100%;max-height:400px;border-radius:8px;display:none;margin:0 auto;" />
                 <div id="${errorId}" style="display:none;color:#ff6b6b;font-size:0.9em;margin-top:10px;"></div>
             </div>
-            <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
-                <label style="font-size:0.82em;opacity:0.8;white-space:nowrap;">Model:</label>
-                <select id="${selectId}" class="text_pole" style="flex:1;font-size:0.85em;">${modelOptions}</select>
-            </div>
+            ${modelPickerHtml}
             <div style="font-size:0.72em;opacity:0.45;margin-top:2px;">Prompt: ${escapeHtml(prompt.substring(0, 100))}${prompt.length > 100 ? '…' : ''}</div>
         </div>`;
 
@@ -318,20 +321,22 @@ export async function generateWithPollinations(prompt, entityName, localApply, r
             ],
         };
 
-        setTimeout(() => {
-            const sel = /** @type {HTMLSelectElement|null} */ (document.getElementById(selectId));
-            if (sel) sel.addEventListener('change', () => {
-                const selected = sel.value;
-                sel.disabled = true;
-                modelSave = preferences.commit({ pollinationsModel: selected }).then(() => {
-                    currentModel = selected;
+        if (!isNative) {
+            setTimeout(() => {
+                const sel = /** @type {HTMLSelectElement|null} */ (document.getElementById(selectId));
+                if (sel) sel.addEventListener('change', () => {
+                    const selected = sel.value;
+                    sel.disabled = true;
+                    modelSave = preferences.commit({ pollinationsModel: selected }).then(() => {
+                        currentModel = selected;
+                    });
+                    modelSave.catch(err => {
+                        sel.value = currentModel;
+                        toastr['error'](`Cannot save image model: ${err.message}`, 'RPG Tracker');
+                    }).finally(() => { sel.disabled = false; });
                 });
-                modelSave.catch(err => {
-                    sel.value = currentModel;
-                    toastr['error'](`Cannot save image model: ${err.message}`, 'RPG Tracker');
-                }).finally(() => { sel.disabled = false; });
-            });
-        }, 0);
+            }, 0);
+        }
 
         const result = await callGenericPopup(popupContent, POPUP_TYPE.CONFIRM, '', popupOpts);
         // Closing a preview never makes an unacknowledged selection a generation policy.

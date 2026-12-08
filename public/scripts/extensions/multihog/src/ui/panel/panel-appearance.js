@@ -2,7 +2,7 @@ import { getActiveDatabaseCampaignId, readStateComponent } from '../../state/sql
 import { extractCurrentTimeStr } from '../../../memo-processor.js';
 import { getTimeOfDayInfo, renderDayNightBadge } from '../../features/day-night.js';
 
-const APPEARANCE_FIELDS = ['enabled', 'trackerTheme', 'dayNightCycleEnabled',
+const APPEARANCE_FIELDS = ['enabled', 'trackerTheme', 'lightThemeBrightness', 'dayNightCycleEnabled',
     'panelBgImage', 'panelBgImageNight', 'panelBgOverlayStrength',
     'agentPanelBgImage', 'agentPanelBgImageNight', 'agentPanelBgOverlayStrength'];
 
@@ -141,6 +141,8 @@ export function applyPanelBackgroundToDom(settings = readPanelAppearance().value
 export function applyTrackerThemeToDom(newTheme) {
     const settings = readPanelAppearance().value;
     const theme = newTheme || settings.trackerTheme || 'rt-theme-native';
+    document.body.classList.toggle('rt-theme-light-active', theme === 'rt-theme-light');
+    applyLightThemeBrightnessToDom(settings.lightThemeBrightness);
 
     const swapThemeOn = (/** @type {HTMLElement} */ el) => {
         Array.from(el.classList).filter(c => c.startsWith('rt-theme-')).forEach(c => el.classList.remove(c));
@@ -153,13 +155,24 @@ export function applyTrackerThemeToDom(newTheme) {
         mainPanel.classList.toggle('is-disabled', !settings.enabled);
     }
 
-    document.querySelectorAll('.rpg-tracker-detached-panel, .rpg-tracker-agent-panel').forEach(dp => {
+    document.querySelectorAll('.rpg-tracker-detached-panel, .rpg-tracker-agent-panel, .rt-adventure-companion-detached').forEach(dp => {
         swapThemeOn(dp);
-        if (!dp.classList.contains('rpg-tracker-agent-panel')) {
+        if (dp.classList.contains('rpg-tracker-detached-panel')) {
             dp.classList.toggle('is-disabled', !settings.enabled);
         }
     });
 
     applyPanelBackgroundToDom(settings);
     refreshDayNightCycleFromCurrentMemo();
+}
+
+export function applyLightThemeBrightnessToDom(value = 100) {
+    const brightness = typeof value === 'number' && Number.isFinite(value)
+        ? Math.max(75, Math.min(100, Math.round(value))) : 100;
+    const percent = `${brightness}%`;
+    document.body.style.setProperty('--rt-light-brightness', percent);
+    const slider = /** @type {HTMLInputElement|null} */ (document.getElementById('rpg_tracker_light_brightness'));
+    if (slider) slider.value = String(brightness);
+    const output = document.getElementById('rpg_tracker_light_brightness_value');
+    if (output) output.textContent = percent;
 }

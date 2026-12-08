@@ -23,7 +23,7 @@ import { createNpcLibraryEditor } from '../../../../../multihog/npc-library-edit
 import { captureLorebookTask } from '../../../../../multihog/lorebook-actions.js';
 import { captureArchitectTask } from '../../../../../multihog/architect-actions.js';
 import { captureUpdaterTask } from '../../../../../multihog/updater-actions.js';
-import { getChatIdentity } from '../../../../../chat-state-client.js';
+import { getChatIdentity, getChatViewSignal } from '../../../../../chat-state-client.js';
 import { getTrackerHistoryIndex, resetTrackerHistorySelection } from '../../../../../multihog/tracker-history-selection.js';
 
 import { readSceneViewState } from '../../../../../multihog/scene-state.js';
@@ -1311,7 +1311,7 @@ export function createPanel(dependencies) {
                         directBtn.textContent = '+ Add as is';
                         directBtn.title = readStateComponent('global-config', { fields: ['npcAddAsIsMode'] }).value.npcAddAsIsMode === 'ai_review'
                             ? 'AI Review mode: sends card to AI for a minimal logical review before adding (era/world conflicts only).'
-                            : 'Literal mode: wraps the card content in [CORE][/CORE] exactly as written. No AI involved.';
+                            : 'Literal mode: stores the card identity fields verbatim as written. No AI involved.';
                         directBtn.addEventListener('click', async () => {
                             const mode = readStateComponent('global-config', { fields: ['npcAddAsIsMode'] }).value.npcAddAsIsMode ?? 'ai_review';
                             directBtn.disabled = true;
@@ -2172,13 +2172,26 @@ export function createPanel(dependencies) {
             });
         }
 
-        const agentStopBtn = queryAgentUi('#rt-agent-stop-btn');
+        const agentStopBtn = /** @type {HTMLButtonElement|null} */ (queryAgentUi('#rt-agent-stop-btn'));
         if (agentStopBtn) {
-            agentStopBtn.addEventListener('click', (e) => {
+            agentStopBtn.addEventListener('click', async (e) => {
                 e.stopPropagation();
-                stopRouterPass();
-                stopMapUpdaterPass();
-                stopMapEvolutionPass();
+                const signal = getChatViewSignal();
+                agentStopBtn.disabled = true;
+                try {
+                    const stopped = await (isRouterRunning() ? stopRouterPass()
+                        : isMapUpdaterRunning() ? stopMapUpdaterPass()
+                            : isMapEvolutionRunning() ? stopMapEvolutionPass()
+                                : Promise.resolve(stopGeneration()));
+                    if (signal.aborted) return;
+                    if (stopped) toastr.info('Agent task stopped.', 'Agents');
+                    else toastr.info('No agent task was stopped. Check the turn status above the message box.', 'Agents');
+                } catch (error) {
+                    if (!signal.aborted) toastr.error(error.message || 'The agent task could not be stopped.', 'Agents');
+                } finally {
+                    agentStopBtn.disabled = false;
+                    updateAgentStatusIndicator();
+                }
             });
         }
 
@@ -2540,6 +2553,7 @@ export function createPanel(dependencies) {
 
     document.addEventListener('rt_lore_agent_step', (e) => {
         const step = (/** @type {CustomEvent} */ (e)).detail;
+        if (!step) return;
         const source = resolveTerminalSource(step?.metadata);
         const hasAnyPane = AGENT_TERMINAL_TAB_IDS.some(id => terminalPanes[id]);
         if (!hasAnyPane) return;
@@ -2554,7 +2568,11 @@ export function createPanel(dependencies) {
             }
         }
         _terminalSteps[source].push(step);
+        if (_terminalSteps[source].length > 120) _terminalSteps[source].shift();
         renderTerminalPaneForSource(source);
+
+        // Server-owned status never refreshes state or takes ownership of Stop.
+        if (step.metadata?.serverOwned) return;
 
         // Refresh Campaign Records after the pass fully completes — at this point
         // all applyAction writes and saveWorldInfo cache-busts are guaranteed done.
@@ -2568,6 +2586,13 @@ export function createPanel(dependencies) {
             if (step.type === 'finish' && source === 'lorebook_agent') {
                 checkAndTriggerAutoGenerations(refreshAll);
             }
+        }
+    });
+
+    document.addEventListener('rt_agent_terminal_reset', () => {
+        for (const source of AGENT_TERMINAL_TAB_IDS) {
+            _terminalSteps[source] = _terminalSteps[source].filter(step => !step.metadata?.serverOwned);
+            renderTerminalPaneForSource(source);
         }
     });
 
@@ -2897,7 +2922,8 @@ export function createPanel(dependencies) {
 
         toastr['info'](isFullAudit ? "Triggering Full Context Audit..." : "Triggering manual State Update...", "RPG Tracker");
         const result = await runManualTracker({ mode: isFullAudit ? 'audit' : 'update', lookback: customLookbackN });
-        if (!result.success && result.status !== 'detached') toastr.error(result.message, 'State Tracker');
+        if (result.success) toastr[result.changed ? 'success' : 'info'](result.message, 'State Tracker');
+        else if (result.status !== 'detached') toastr.error(result.message, 'State Tracker');
     };
 
     const updateBtn = panel.querySelector('#rpg-tracker-update-btn');
@@ -3031,6 +3057,10 @@ export function createPanel(dependencies) {
             if (history.memos[getTrackerHistoryIndex()] === undefined) return;
             if (!await restoreTrackerHistory(getTrackerHistoryIndex())) return;
         } catch (error) {
+            if (['HISTORY_CONFLICT', 'HISTORY_NOT_FOUND'].includes(error.code)) {
+                resetTrackerHistorySelection();
+                syncMemoView();
+            }
             toastr.error(error.message || 'History was not restored.', 'Multihog');
             return;
         }

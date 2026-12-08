@@ -11,6 +11,7 @@ import { AppStateRepository } from '../src/app-state/repository.js';
 import { ChatStateRepository } from '../src/chat-state/repository.js';
 import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js';
+import { publicGenerationRun } from '../src/multihog/generation-event-stream.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
 import { write as writeCharacterCard } from '../src/character-card-parser.js';
 
@@ -174,10 +175,8 @@ describe('server-owned CreateAreaMap tool', () => {
     }
 
     function mapDocument() {
-        const book = lore.getBook(`${PREFIX}_Locations`);
-        if (!book?.entries) return null;
-        const entry = Object.values(book.entries).find(item => extractDungeonMapSection(item.content));
-        return entry ? parseDungeonMapDocument(extractDungeonMapSection(entry.content), SITE).document : null;
+        const maps = lore.listMaps({ scopeId: chat.chatId });
+        return maps[0]?.document || null;
     }
 
     beforeEach(() => {
@@ -375,7 +374,7 @@ describe('server-owned CreateAreaMap tool', () => {
             expect(blob(request)).not.toContain('Do not use this browser label');
         }
         expect(lore.catalog({ scopeId: chat.chatId })[0].id).toBe(siteId);
-        expect(lore.readEntries([siteId])[0].entry.content).toContain('[MAP]');
+        expect(lore.getMap(siteId).document.site).toBe(SITE);
     });
 
     test('a foreign reference book fails before any job is queued', () => {
@@ -645,6 +644,9 @@ describe('server-owned CreateAreaMap tool', () => {
         const tool = capture.requests.find(request => request.messages?.some(message => message.role === 'tool'));
         expect(String(tool.messages.at(-1).content)).toContain('MAP_ARCHITECT_RESULT');
         expect(capture.requests[0].tools.some(item => item.function?.name === 'CreateAreaMap')).toBe(true);
+        const activity = publicGenerationRun(run).activity.filter(item => item.source === 'map-architect');
+        expect(activity.map(item => item.stage)).toEqual(['tool-start', 'topology', 'placement', 'save', 'tool-finished']);
+        expect(JSON.stringify(activity)).not.toContain(TOOL_ARGS.prompt);
     });
 
     test('reuses an existing mapped site without overwriting it', async () => {
@@ -740,7 +742,10 @@ describe('server-owned CreateAreaMap tool', () => {
         expect(toolResponse.messages.at(-1).content).toContain('MAP_ARCHITECT_RESULT');
         expect(requests.find(request => request.purpose === 'map-architect:placement').messages.at(-1).content)
             .toContain('INCLUDED EXISTING PEERS (LOCKED)');
-        expect(lore.readEntries([peerId])[0].entry.comment).toBe(`Riverton :: Outer Hall :: ${SITE}`);
+        expect(lore.readEntries([peerId])[0]).toMatchObject({
+            path: `Riverton :: Outer Hall :: ${SITE}`,
+            entry: { comment: SITE },
+        });
         expect(lore.catalog({ scopeId: chat.chatId })).toHaveLength(2);
         expect(multihog.getStatus().pendingNarratorEffectBytes).toBe(0);
     });

@@ -37,4 +37,13 @@ describe('actionable generation status region', () => {
         renderGenerationStatus(container, { kind: 'idle', actions: [] }, action);
         expect(container.hidden).toBe(true); expect(container.children).toEqual([]);
     });
+    test('uses custom stop labels for rebuild and post-turn controls', () => {
+        const container = region(), action = jest.fn();
+        renderGenerationStatus(container, { kind: 'working', text: 'Rebuilding campaign state: 36 required jobs remain.',
+            actions: ['stop'], stopLabel: 'Stop rebuild' }, action);
+        const button = container.children[1].children[0];
+        expect(button.textContent).toBe('Stop rebuild');
+        button.click();
+        expect(action).toHaveBeenCalledWith('stop');
+    });
 });

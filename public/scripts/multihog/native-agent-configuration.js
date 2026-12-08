@@ -283,6 +283,8 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
         if (story) { story.style.opacity = values.portraitUseStoryLookback ? '1' : '0.35'; story.style.pointerEvents = values.portraitUseStoryLookback ? 'auto' : 'none'; }
         const pollinations = root?.querySelector?.('#rpg_tracker_pollinations_group');
         if (pollinations) pollinations.style.display = values.portraitGeneratorSource === 'pollinations' ? '' : 'none';
+        const nativeGroup = root?.querySelector?.('#rpg_tracker_native_group');
+        if (nativeGroup) nativeGroup.style.display = values.portraitGeneratorSource === 'native' ? '' : 'none';
         const banner = root?.querySelector?.('#rt-agent-pause-banner'); if (banner) banner.textContent = values.routerPaused ? 'AGENT PAUSED' : '';
         const reviewNote = root?.querySelector?.('#rpg_tracker_full_review_note');
         if (reviewNote) reviewNote.style.display = values.fullReviewStateMode ? 'block' : 'none';

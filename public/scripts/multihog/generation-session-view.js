@@ -1,5 +1,5 @@
 const labels = Object.freeze({ retry: 'Retry failed jobs', 'continue-stale': 'Continue with stale state',
-    reconnect: 'Reload chat and turn', stop: 'Stop this turn' });
+    reconnect: 'Reconnect', stop: 'Stop this turn' });
 const rendered = new WeakMap();
 
 /** Only text nodes enter this region; provider errors are not trusted markup. */
@@ -13,6 +13,12 @@ export function renderGenerationStatus(container, status, onAction) {
     container.replaceChildren();
     if (container.hidden) return;
     const document = container.ownerDocument;
+    if (status.icon) {
+        const icon = document.createElement('i');
+        icon.className = `fa-solid ${status.icon} fa-fw`;
+        icon.setAttribute('aria-hidden', 'true');
+        container.append(icon, document.createTextNode(' '));
+    }
     const text = document.createElement('span');
     text.textContent = status.text;
     container.append(text);
@@ -30,7 +36,7 @@ export function renderGenerationStatus(container, status, onAction) {
     for (const action of status.actions || []) {
         const button = document.createElement('button');
         button.type = 'button'; button.className = 'menu_button';
-        button.textContent = labels[action]; button.disabled = Boolean(status.disabled);
+        button.textContent = (action === 'stop' && status.stopLabel) || labels[action]; button.disabled = Boolean(status.disabled);
         button.addEventListener('click', () => { void onAction(action); });
         actions.append(button);
     }

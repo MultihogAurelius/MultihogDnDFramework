@@ -22,6 +22,7 @@ describe('generation HTTP restart and reconnect acceptance', () => {
     const partial = 'A durable streamed batch. '.repeat(100);
     const controllers = [];
     let started, announce, release;
+    let holdTracker = null;
 
     function open() {
         initializeAppStateRoot(directories.root);
@@ -42,6 +43,9 @@ describe('generation HTTP restart and reconnect acceptance', () => {
                     return;
                 }
                 if (request.purpose !== 'narrator') {
+                    if (request.purpose === 'state-tracker' && holdTracker) {
+                        await holdTracker(request);
+                    }
                     if (request.purpose === 'world-progression') {
                         yield { type: 'delta', text: '## Wider Currents\nRegional trade slows.' };
                         yield { type: 'done', finishReason: 'stop' };
@@ -79,6 +83,7 @@ describe('generation HTTP restart and reconnect acceptance', () => {
 
     beforeEach(async () => {
         captures.length = 0;
+        holdTracker = null;
         started = new Promise(resolve => { announce = resolve; });
         const root = fs.mkdtempSync(path.join(os.tmpdir(), 'generation-http-'));
         directories = { root, chats: path.join(root, 'chats'), groupChats: path.join(root, 'group chats'),
@@ -149,18 +154,19 @@ describe('generation HTTP restart and reconnect acceptance', () => {
 
     test('NPC editor HTTP writes preserve entry metadata and publish projections without provider dispatch', async () => {
         const seeded = lore.commitEntries({ scopeId: chat.chatId, mutationId: 'http-npc-seed', operations: [
-            { op: 'create', book: 'HTTP NPCs', category: 'NPC', entry: { uid: 0, comment: 'Sera', key: ['Sera'],
-                content: '[CORE]Original.[/CORE]', extensions: { rpgCategory: 'NPC', unknown: 'keep' } } },
+            { op: 'create', book: 'HTTP NPCs', category: 'NPC', fields: { Overview: 'Original.' }, entry: { uid: 0, comment: 'Sera', key: ['Sera'],
+                content: '', extensions: { rpgCategory: 'NPC', unknown: 'keep' } } },
         ] });
         const contract = { chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken, entryId: seeded.created[0].id };
         const read = await post('/npc/entry/read', contract);
         expect(read.status).toBe(200);
-        expect(read.body.entry.content).toBe('[CORE]Original.[/CORE]');
+        expect(read.body.entry.renderedCore).toBe('Original.');
         const input = { ...contract, expectedEntryRevision: read.body.entry.revision, expectedBookRevision: read.body.entry.bookRevision,
-            expectedScopeRevision: read.body.scopeRevision, content: '[CORE]Patient.[/CORE]', mutationId: 'http-npc-edit' };
+            expectedScopeRevision: read.body.scopeRevision, content: 'Patient chronicle.', fields: { Overview: 'Patient.' }, mutationId: 'http-npc-edit' };
         const saved = await post('/npc/entry/commit', input);
         expect(saved.status).toBe(200);
-        expect(saved.body.entry.content).toBe(input.content);
+        expect(saved.body.entry.content).toBe('Patient chronicle.');
+        expect(saved.body.entry.renderedCore).toBe('Patient.');
         expect(saved.body.projection.dirtyBooks).toBe(0);
         expect(lore.readEntries([contract.entryId])[0].entry.extensions.unknown).toBe('keep');
         expect((await post('/npc/entry/commit', input)).body.entry).toEqual(saved.body.entry);
@@ -191,7 +197,7 @@ describe('generation HTTP restart and reconnect acceptance', () => {
 
     test('visual subject HTTP resolution returns a stable scoped UUID without bodies or provider calls', async () => {
         const seeded = lore.commitEntries({ scopeId: chat.chatId, mutationId: 'http-subject-seed', operations: [{ op: 'create', book: 'Visual NPCs',
-            category: 'NPC', label: 'Sera', content: '[CORE]PRIVATE_VISUAL_SOURCE[/CORE]', keys: ['Sera'] }] });
+            category: 'NPC', label: 'Sera', fields: { Overview: 'PRIVATE_VISUAL_SOURCE' }, content: '', keys: ['Sera'] }] });
         const input = { chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
             selector: { kind: 'npc', entryId: seeded.created[0].id }, mutationId: 'http-visual-subject' };
         expect((await post('/visual/subject', { ...input, loadToken: null })).status).toBe(428);
@@ -683,5 +689,36 @@ describe('generation HTTP restart and reconnect acceptance', () => {
         expect(snapshot.status).toBe('aborted');
         expect(snapshot.draft).toBeNull();
         expect(chats.getChat(chat.chatId).messages).toHaveLength(1);
+    });
+
+    test('the public abort route cancels a running post-turn agent when cancelPostTurn is explicitly requested', async () => {
+        let announceTracker, releaseTracker;
+        const trackerStarted = new Promise(resolve => { announceTracker = resolve; });
+        holdTracker = request => {
+            announceTracker(request);
+            return new Promise(resolve => {
+                releaseTracker = resolve;
+                request.signal.addEventListener('abort', resolve, { once: true });
+            });
+        };
+        const queued = await queue();
+        await started;
+        release();
+        const trackerRequest = await trackerStarted;
+        try {
+            const rev = chats.getChat(chat.chatId).revision;
+            expect(await post(`/${queued.body.runId}/abort`, { expectedRevision: rev, mutationId: 'accidental-stop' }))
+                .toMatchObject({ status: 409, body: { code: 'TURN_BARRIER_ABORT_REJECTED' } });
+            expect(trackerRequest.signal.aborted).toBe(false);
+            const explicit = await post(`/${queued.body.runId}/abort`, {
+                expectedRevision: rev, mutationId: 'explicit-post-turn-stop', cancelPostTurn: true,
+            });
+            expect(explicit.status).toBe(200);
+            expect(explicit.body.aborted).toBe(true);
+            expect(explicit.body.run.status).toBe('aborted');
+            expect(trackerRequest.signal.aborted).toBe(true);
+            expect(multihog.getJobsStatus({ chatId: chat.chatId }).generationReady).toBe(true);
+            expect(chats.getChat(chat.chatId).messages).toHaveLength(2);
+        } finally { releaseTracker?.(); }
     });
 });

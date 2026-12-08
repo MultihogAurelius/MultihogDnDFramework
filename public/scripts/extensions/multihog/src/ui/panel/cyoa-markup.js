@@ -16,3 +16,16 @@ export function restoreEscapedCyoaChoiceMarkup(html) {
     // extension-owned wrapper tags are all we need to turn into DOM buttons.
     return html.replace(/&lt;\s*(\/?)\s*(choices|button)\s*&gt;/gi, '<$1$2>');
 }
+
+/** Flatten choice hosts even when the message is still detached during its first render. */
+export function replaceCyoaChoiceHosts(hosts, buttons) {
+    const first = hosts[0];
+    if (!first?.parentNode) return;
+    const wrap = first.ownerDocument.createElement('div');
+    wrap.className = 'rt-cyoa-choices';
+    first.before(wrap);
+    wrap.append(...buttons);
+    for (const host of hosts) {
+        if (host.parentNode !== wrap) host.remove();
+    }
+}

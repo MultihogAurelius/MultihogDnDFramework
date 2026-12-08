@@ -1,6 +1,6 @@
 import { ChatStateError } from '../chat-state/errors.js';
-import { extractDungeonMapSection, findLatestDungeonLocation, locationContainsSiteRoot,
-    normalizeDungeonLabel, parseDungeonMapDocument } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
+import { readStoredMap } from '../lorebooks/map-store.js';
+import { findLatestDungeonLocation, locationContainsSiteRoot, normalizeDungeonLabel } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
 
 export function validateManualUpdaterOptions(value = {}) {
     if (!value || typeof value !== 'object' || Array.isArray(value)
@@ -23,13 +23,12 @@ export function composeManualUpdaterPlan(database, chatId, intent) {
     const scopeId = String((config ? JSON.parse(config.payload).lorebookScopeId : '') || chatId);
     const location = intent.siteId ? '' : findLatestDungeonLocation(database.prepare(`SELECT payload_json FROM chat_messages
         WHERE chat_id = ? ORDER BY ordinal`).all(chatId).map(row => JSON.parse(row.payload_json)));
-    const candidates = database.prepare(`SELECT e.public_id, e.label, e.content FROM entries e
-        JOIN scope_books s ON s.lorebook_id = e.lorebook_id WHERE s.scope_id = ?
-        AND (? IS NULL OR e.public_id = ?)`).all(scopeId, intent.siteId, intent.siteId).flatMap(row => {
-        const body = extractDungeonMapSection(row.content);
-        const document = body && parseDungeonMapDocument(body, row.label).document;
-        if (!document) return [];
-        const root = document.site || row.label;
+    const candidates = database.prepare(`SELECT e.id AS row_id, e.public_id, e.label FROM map_sites m
+        JOIN entries e ON e.id = m.entry_id JOIN scope_books s ON s.lorebook_id = e.lorebook_id
+        WHERE s.scope_id = ? AND (? IS NULL OR e.public_id = ?)`).all(scopeId, intent.siteId, intent.siteId).flatMap(row => {
+        const stored = readStoredMap(database, row.row_id);
+        if (!stored?.document) return [];
+        const root = stored.document.site || row.label;
         return intent.siteId || (location && locationContainsSiteRoot(location, root)) ? [{ id: row.public_id, root }] : [];
     });
     candidates.sort((a, b) => normalizeDungeonLabel(b.root).length - normalizeDungeonLabel(a.root).length);

@@ -801,4 +801,77 @@ describe('variant-owned derived state', () => {
             variantId: selectedVariant, mutationId: 'selected-component', revision: 0,
         }).value.currentMemo).toBe('Selected');
     });
+
+    test('deleting a trailing user message via snapshot after client UI normalization does not rewind or rebuild earlier turns', () => {
+        const history = historicalTimeline();
+        const messages = chats.getChat(chat.chatId).messages;
+        const queued = chats.queueGeneration({
+            chatId: chat.chatId, expectedRevision: history.last.revision, loadToken: history.last.loadToken,
+            mutationId: 'aborted-tail-turn', userMessage: { name: 'Player', is_user: true, mes: 'Canceled prompt' },
+        });
+        expect(queued.userMessage).toMatchObject({ message_id: queued.userMessageId, name: 'Player', is_user: true, mes: 'Canceled prompt' });
+        multihog.abortGeneration(queued.runId, { expectedRevision: queued.revision, mutationId: 'abort-tail-turn' });
+
+        // Simulate client-side UI normalization on earlier unchanged turns (different send_date,
+        // is_system: false, extra.streaming: false, single-swipe arrays, token_count, key order).
+        const browserMessages = messages.map(message => ({
+            extra: { ...(message.extra || {}), streaming: false, token_count: 42 },
+            is_system: false,
+            send_date: Number(message.send_date || 0) + 25,
+            mes: message.mes,
+            name: message.name,
+            is_user: Boolean(message.is_user),
+            message_id: message.message_id,
+            ...(message.is_user ? {} : {
+                swipe_id: Number(message.swipe_id ?? 0),
+                swipes: Array.isArray(message.swipes) ? message.swipes : [message.mes],
+                swipe_info: Array.isArray(message.swipe_info) ? message.swipe_info : [{ extra: {} }],
+            }),
+        }));
+        const committed = chats.commitChat({
+            chatId: chat.chatId, expectedRevision: queued.revision, loadToken: queued.loadToken,
+            mutationId: 'delete-aborted-tail-snapshot',
+            operations: [{ type: 'snapshot.replace', messages: browserMessages }],
+        });
+        expect(committed.rebuild).toBeNull();
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER).value.currentMemo).toContain('02:00 PM');
+        expect(multihog.getJobsStatus({ chatId: chat.chatId }).generationReady).toBe(true);
+    });
+
+    test('an in-flight or failed campaign rebuild can be aborted to cancel remaining jobs and unblock the chat', async () => {
+        const history = historicalTimeline();
+        const selected = chats.selectMessageVariant({
+            chatId: chat.chatId, messageId: history.messageId, variantId: history.incoming,
+            expectedRevision: history.last.revision, loadToken: history.last.loadToken, mutationId: 'abortable-rebuild',
+        });
+        expect(selected.rebuild.required).toBe(true);
+        let dispatched;
+        let release;
+        const started = new Promise(resolve => { dispatched = resolve; });
+        const blocked = new Promise(resolve => { release = resolve; });
+        const coordinator = new GenerationCoordinator(multihog, {
+            chats, lore: lorebooks, directories, readSecret: () => '',
+            provider: {
+                async *dispatch(request) {
+                    dispatched(request);
+                    await blocked;
+                    yield { type: 'delta', text: 'NO_CHANGES_DETECTED' };
+                    yield { type: 'done' };
+                },
+            },
+        });
+        coordinator.runOnce();
+        const request = await started;
+        try {
+            const aborted = coordinator.abortGeneration(selected.rebuild.runId, {
+                expectedRevision: selected.revision, mutationId: 'stop-rebuild-run',
+            });
+            expect(aborted.aborted).toBe(true);
+            expect(aborted.run.status).toBe('aborted');
+            expect(request.signal.aborted).toBe(true);
+            expect(multihog.getJobsStatus({ chatId: chat.chatId }).generationReady).toBe(true);
+            expect(multihog.getActiveGenerationRun(chat.chatId)).toBeNull();
+        } finally { release(); }
+        await coordinator.waitForIdle();
+    });
 });

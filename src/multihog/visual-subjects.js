@@ -1,6 +1,10 @@
 import crypto from 'node:crypto';
 import { MultihogStateError } from './errors.js';
 import { memoActors, actorName, validateMemoActorBindings } from './memo-actors.js';
+import { buildLocationPath } from '../lorebooks/location-tree.js';
+import { formatEntityBody, readEntryFields } from '../lorebooks/entity-fields.js';
+import { normalizeLocationPath } from '../../public/scripts/multihog/location-path.js';
+import { extractFooterLocation } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
 export { visualMemoBlocks } from './memo-actors.js';
 
 const invalid = (message, code = 'INVALID_VISUAL_SUBJECT', status = 400) => { throw new MultihogStateError(message, code, status); };
@@ -31,9 +35,35 @@ export function visualCampaign(database, chatId) {
 
 
 function scopedEntry(database, scopeId, entryId) {
-    return database.prepare(`SELECT e.public_id, e.label, e.category, e.content, e.revision, b.revision AS book_revision
+    return database.prepare(`SELECT e.id, e.public_id, e.label, e.parent_id, e.category, e.content, e.revision, b.revision AS book_revision
         FROM entries e JOIN scope_books s ON s.lorebook_id = e.lorebook_id JOIN lorebooks b ON b.id = e.lorebook_id
         WHERE s.scope_id = ? AND e.public_id = ?`).get(scopeId, entryId);
+}
+
+function findExistingSceneSubjectKey(database, chatId, targetLabel) {
+    const want = normalized(normalizeLocationPath(targetLabel));
+    if (!want) return null;
+    for (const row of database.prepare("SELECT source_key FROM multihog_visual_subjects WHERE chat_id = ? AND source_kind = 'scene'").all(chatId)) {
+        if (normalized(normalizeLocationPath(row.source_key)) === want) return row.source_key;
+    }
+    return null;
+}
+
+function hasCommittedSceneLocation(database, chatId, trackerValue, targetLabel) {
+    const want = normalized(normalizeLocationPath(targetLabel));
+    if (!want) return false;
+    const memoLoc = String(trackerValue?.currentMemo || '').match(/Location:\s*([^)\n]+)/i)?.[1]?.trim() || '';
+    if (memoLoc && normalized(normalizeLocationPath(memoLoc)) === want) return true;
+    const rows = database.prepare(`SELECT payload_json FROM chat_messages WHERE chat_id = ?
+        AND COALESCE(json_extract(payload_json, '$.is_system'), 0) != 1
+        ORDER BY ordinal DESC LIMIT 100`).all(chatId);
+    for (const row of rows) {
+        let message;
+        try { message = JSON.parse(row.payload_json); } catch { continue; }
+        const found = extractFooterLocation(message.mes || message.content || '');
+        if (found && normalized(normalizeLocationPath(found)) === want) return true;
+    }
+    return false;
 }
 
 function inspectSource(database, chatId, sourceKind, sourceKey) {
@@ -41,10 +71,17 @@ function inspectSource(database, chatId, sourceKind, sourceKey) {
     if (sourceKind === 'lore') {
         const entry = scopedEntry(database, campaign.scopeId, sourceKey);
         if (!entry || !['NPC', 'LOC'].includes(entry.category)) invalid('The visual lore subject is no longer in this campaign.', 'VISUAL_SUBJECT_UNAVAILABLE', 404);
-        return { ...campaign, label: entry.label, content: entry.content, category: entry.category,
+        const path = entry.category === 'LOC' ? buildLocationPath(database, entry) : entry.label;
+        const fields = readEntryFields(database, entry.id);
+        return { ...campaign, label: path, content: formatEntityBody(fields, entry.content), category: entry.category,
             entryId: entry.public_id, entryRevision: Number(entry.revision), bookRevision: Number(entry.book_revision),
             field: entry.category === 'LOC' ? 'customLocationImages' : 'customPortraits',
-            key: entry.category === 'LOC' ? entry.label.split('::').map(part => part.trim()).join(' :: ') : portraitKey(entry.label) };
+            key: entry.category === 'LOC' ? path.split('::').map(part => part.trim()).join(' :: ') : portraitKey(entry.label) };
+    }
+    if (sourceKind === 'scene') {
+        const label = normalizeLocationPath(sourceKey);
+        if (!label) invalid('The visual scene location is unavailable.', 'VISUAL_SUBJECT_UNAVAILABLE', 404);
+        return { ...campaign, label, content: '', category: 'LOC', field: 'customLocationImages', key: label };
     }
     const actors = memoActors(campaign.tracker.value);
     if (sourceKind === 'player') {
@@ -78,8 +115,9 @@ export function inspectVisualSelector(database, chatId, selector) {
         source: inspectSource(database, chatId, 'memo', selector.actorId) };
     let sourceKind, sourceKey;
     const entries = selector.entryId ? [scopedEntry(database, campaign.scopeId, selector.entryId)].filter(Boolean)
-        : database.prepare(`SELECT e.public_id, e.label, e.category FROM entries e JOIN scope_books s ON s.lorebook_id = e.lorebook_id
+        : database.prepare(`SELECT e.id, e.public_id, e.label, e.parent_id, e.category FROM entries e JOIN scope_books s ON s.lorebook_id = e.lorebook_id
             WHERE s.scope_id = ? AND e.category IN ('NPC', 'LOC')`).all(campaign.scopeId).filter(entry => normalized(entry.label) === normalized(selector.label)
+                || (entry.category === 'LOC' && normalized(buildLocationPath(database, entry)) === normalized(selector.label))
                 || (selector.kind === 'character' && entry.category === 'NPC' && actorLabel(entry.label) === actorLabel(selector.label)));
     const wantedCategory = selector.kind === 'location' ? 'LOC' : 'NPC';
     let candidates = entries.filter(entry => entry.category === wantedCategory);
@@ -101,7 +139,16 @@ export function inspectVisualSelector(database, chatId, selector) {
     if (candidates.length > 1) invalid('Several scoped lore entries share this label. Select a compact ID.', 'VISUAL_SUBJECT_AMBIGUOUS', 409);
     if (isPlayer) { sourceKind = 'player'; sourceKey = 'player'; }
     else if (candidates.length) { sourceKind = 'lore'; sourceKey = candidates[0].public_id; }
-    else if (selector.kind === 'character' && actors.some(actor => actorLabel(actor.label) === actorLabel(selector.label))) {
+    else if (selector.kind === 'location' && !selector.entryId && selector.label) {
+        const existingSceneKey = findExistingSceneSubjectKey(database, chatId, selector.label);
+        const scenePath = existingSceneKey || normalizeLocationPath(selector.label);
+        if (existingSceneKey || (scenePath && hasCommittedSceneLocation(database, chatId, campaign.tracker.value, scenePath))) {
+            sourceKind = 'scene';
+            sourceKey = scenePath;
+        } else {
+            invalid('No committed visual subject matches this selector.', 'VISUAL_SUBJECT_UNAVAILABLE', 404);
+        }
+    } else if (selector.kind === 'character' && actors.some(actor => actorLabel(actor.label) === actorLabel(selector.label))) {
         const matches = actors.filter(actor => actorLabel(actor.label) === actorLabel(selector.label));
         if (new Set(matches.map(actor => normalized(actor.label))).size > 1) invalid('Several roster actors share this display label. Select an explicit identity.', 'VISUAL_SUBJECT_AMBIGUOUS', 409);
         const bindings = Object.entries(validateMemoActorBindings(campaign.tracker.value.memoActorBindings || {}))

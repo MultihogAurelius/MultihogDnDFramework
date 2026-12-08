@@ -360,36 +360,26 @@ export function formatTimeDiff(diffMinutes, isFuture = false) {
 
 // ── Memo deduplication ────────────────────────────────────────────────────────
 
-/**
- * Sanitizes a memo string to ensure no duplicate [TAG] sections exist.
- * If duplicates are found, the last one in the string is preserved.
- */
+const MEMO_BLOCK_PATTERN = /\s*\[([^\]\/][^\]]*)\]([\s\S]*?)\[\/\1\]/gi;
+
+/** Keep the last legacy block and the first copy of tags legacy merges updated in place. */
 export function deduplicateMemo(memo, { debugMode = false } = {}) {
     if (!memo) return "";
 
-    const tagRegex = /\[([A-Z_]+)\]/gi;
-    const tags = new Set();
-    let match;
-    while ((match = tagRegex.exec(memo)) !== null) {
-        tags.add(match[1].toUpperCase());
-    }
-
-    let cleanedMemo = memo;
-    for (const tag of tags) {
-        const escapedTag = escapeRegex(tag);
-        const pattern = new RegExp(`\\[${escapedTag}\\][\\s\\S]*?\\[\\/${escapedTag}\\]`, 'gi');
-        const blocks = [...memo.matchAll(pattern)];
-
-        if (blocks.length > 1) {
-            if (debugMode) console.warn(`[RPG Tracker] Deduplication: Found ${blocks.length} instances of [${tag}]. Keeping the last one.`);
-            cleanedMemo = cleanedMemo.replace(pattern, "---DEDUP_MARKER---");
-            const lastBlock = blocks[blocks.length - 1][0];
-            const split = cleanedMemo.split("---DEDUP_MARKER---");
-            cleanedMemo = split.join("").trim() + "\n\n" + lastBlock;
+    const keptOffsets = new Map();
+    for (const match of memo.matchAll(MEMO_BLOCK_PATTERN)) {
+        const tag = match[1].trim().toUpperCase();
+        if (!keptOffsets.has(tag) || /^[A-Z_]+$/i.test(match[1])) {
+            keptOffsets.set(tag, match.index);
         }
     }
 
-    return cleanedMemo.replace(/\n{3,}/g, '\n\n').trim();
+    return memo.replace(MEMO_BLOCK_PATTERN, (block, rawTag, _content, offset) => {
+        const tag = rawTag.trim().toUpperCase();
+        if (keptOffsets.get(tag) === offset) return block;
+        if (debugMode) console.warn(`[RPG Tracker] Deduplication: Removing an extra [${tag}] block.`);
+        return '';
+    }).replace(/\n{3,}/g, '\n\n').trim();
 }
 
 // ── Memo merge ────────────────────────────────────────────────────────────────
@@ -407,8 +397,7 @@ export function mergeTrackerMemo(currentMemo, aiOutput, { modules = {}, combatDe
         ? extractBenchCommands(aiOutput)
         : { benches: [], unbenches: [] };
 
-    const tagPattern = /\[([^\]\/][^\]]*)\]([\s\S]*?)\[\/\1\]/gi;
-    const matches = [...aiOutput.matchAll(tagPattern)];
+    const matches = [...aiOutput.matchAll(MEMO_BLOCK_PATTERN)];
 
     const hasBenchWork = benchCommands.benches.length > 0 || benchCommands.unbenches.length > 0;
 
@@ -433,9 +422,10 @@ export function mergeTrackerMemo(currentMemo, aiOutput, { modules = {}, combatDe
 
     for (const match of matches) {
         const tag = match[1].trim();
+        const tagKey = tag.toUpperCase();
         const newContent = match[2].trim();
 
-        if (tag.toUpperCase() === 'BENCHED PARTY' && isBenchCommandOnlyContent(newContent)) {
+        if (tagKey === 'BENCHED PARTY' && isBenchCommandOnlyContent(newContent)) {
             if (settings.debugMode) {
                 console.log(`[RPG Tracker] mergeMemo: [${tag}] command-only — deferring to applyBenchCommands`);
             }
@@ -449,9 +439,8 @@ export function mergeTrackerMemo(currentMemo, aiOutput, { modules = {}, combatDe
         // instead of omitting the section entirely.
         const isRemoval = newContent === '' || /^(?:REMOVED|EXPIRED|CLEARED|NONE|END_COMBAT)$/i.test(newContent);
 
-        const escapedTag = escapeRegex(tag);
         let mergedContent = newContent;
-        if (tag.toUpperCase() === 'COMBAT') {
+        if (tagKey === 'COMBAT') {
             if (isRemoval) {
                 settings.combatDefeatedUi = [];
             } else {
@@ -462,34 +451,26 @@ export function mergeTrackerMemo(currentMemo, aiOutput, { modules = {}, combatDe
                 settings.combatDefeatedUi = partitioned.defeatedCombatants;
             }
         }
-        const existingPattern = new RegExp(
-            `\\s*\\[${escapedTag}\\][\\s\\S]*?\\[\\/${escapedTag}\\]`,
-            'i'
-        );
-
-        if (settings.debugMode) {
-            console.log(`[RPG Tracker] mergeMemo: processing [${tag}], pattern: ${existingPattern}`);
-        }
+        const fullBlock = `[${tag}]\n${mergedContent}\n[/${tag}]`;
+        let found = false;
+        memo = memo.replace(MEMO_BLOCK_PATTERN, (block, existingTag) => {
+            if (existingTag.trim().toUpperCase() !== tagKey) return block;
+            const replacement = found || isRemoval ? '' : '\n\n' + fullBlock;
+            found = true;
+            return replacement;
+        });
 
         if (isRemoval) {
-            memo = memo.replace(existingPattern, "").trim();
             if (settings.debugMode) console.log(`[RPG Tracker] mergeMemo: [${tag}] REMOVED`);
+        } else if (found) {
+            if (settings.debugMode) console.log(`[RPG Tracker] mergeMemo: [${tag}] REPLACED`);
         } else {
-            const fullBlock = `[${tag}]\n${mergedContent}\n[/${tag}]`;
-            const before = memo;
-            memo = memo.replace(existingPattern, () => '\n\n' + fullBlock);
-            if (memo !== before) {
-                if (settings.debugMode) console.log(`[RPG Tracker] mergeMemo: [${tag}] REPLACED`);
-            } else {
-                memo = memo.trimEnd() + '\n\n' + fullBlock;
-                if (settings.debugMode) console.log(`[RPG Tracker] mergeMemo: [${tag}] APPENDED (new section)`);
-            }
+            memo = memo.trimEnd() + '\n\n' + fullBlock;
+            if (settings.debugMode) console.log(`[RPG Tracker] mergeMemo: [${tag}] APPENDED (new section)`);
         }
     }
 
-    const cleaned = memo.replace(/\n{3,}/g, '\n\n').trim();
-    const deduped = deduplicateMemo(cleaned, { debugMode });
-    let merged = deduped;
+    let merged = deduplicateMemo(memo, { debugMode });
     if (benchCommands.benches.length || benchCommands.unbenches.length) {
         merged = applyBenchCommands(currentMemo, merged, benchCommands);
     }

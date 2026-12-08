@@ -37,7 +37,7 @@ export function buildKeyringText(source, activeKeys = []) {
     };
     if (Array.isArray(source)) {
         for (const row of source) {
-            if (!isSkeletonEntry(row)) add(row.category, row.id, row.label, row.keys);
+            if (!isSkeletonEntry(row)) add(row.category, row.id, row.path || row.label, row.keys);
         }
     } else {
         for (const [bookName, bookData] of Object.entries(source || {})) {

@@ -1,5 +1,5 @@
 import { generateTrackerTheme } from '../../multihog/theme-generation-client.js';
-import { applyTrackerThemeToDom } from './src/ui/panel/panel-appearance.js';
+import { applyLightThemeBrightnessToDom, applyTrackerThemeToDom } from './src/ui/panel/panel-appearance.js';
 import { commitGlobalValues, readStateComponent } from './src/state/sqlite-state-store.js';
 import { createBarColorController } from './src/features/bar-color-controller.js';
 import { resolveBarBackground } from './src/features/bar-colors.js';
@@ -16,6 +16,28 @@ export async function selectTrackerTheme(theme, view = readThemeSettings()) {
     const result = await commitGlobalValues({ trackerTheme: theme }, { expectedRevision: view.revision });
     applyTrackerThemeToDom(result.value.trackerTheme);
     return result;
+}
+
+export function bindLightThemeBrightness() {
+    const slider = /** @type {HTMLInputElement|null} */ (document.getElementById('rpg_tracker_light_brightness'));
+    if (!slider) return;
+    const read = () => readStateComponent('global-config', { fields: ['lightThemeBrightness'] });
+    applyLightThemeBrightnessToDom(read().value.lightThemeBrightness);
+    slider.disabled = false;
+    slider.addEventListener('input', () => applyLightThemeBrightnessToDom(slider.valueAsNumber));
+    slider.addEventListener('change', async () => {
+        const view = read();
+        slider.disabled = true;
+        try {
+            const result = await commitGlobalValues({ lightThemeBrightness: slider.valueAsNumber }, { expectedRevision: view.revision });
+            applyLightThemeBrightnessToDom(result.value.lightThemeBrightness);
+        } catch (error) {
+            applyLightThemeBrightnessToDom(read().value.lightThemeBrightness);
+            toastr.error(error.message, 'Light theme brightness save failed');
+        } finally {
+            slider.disabled = false;
+        }
+    });
 }
 
 export async function saveThemeToLibrary(name, view, overwrite = false) {
@@ -221,10 +243,11 @@ export function handleRecolor(barId, currentBg, targetEl, { onRefresh } = {}) {
 
     const popup = document.createElement('div');
     popup.id = 'rt-recolor-popup';
+    popup.classList.add('rt-light-popup');
     popup.style.cssText = `
-            position: fixed; z-index: 999999; background: #252535; border: 1px solid rgba(255,255,255,0.3);
+            position: fixed; z-index: 999999; background: var(--rt-popup-bg, #252535); border: 1px solid rgba(255,255,255,0.3);
             border-radius: 12px; padding: 14px; box-shadow: 0 12px 40px rgba(0,0,0,0.75);
-            backdrop-filter: blur(16px); color: #ffffff !important; font-family: sans-serif; width: 240px;
+            backdrop-filter: blur(16px); color: var(--rt-popup-text, #ffffff); font-family: sans-serif; width: 240px;
         `;
 
     const close = () => {

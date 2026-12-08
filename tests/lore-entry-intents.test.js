@@ -90,9 +90,11 @@ describe('captured lore entry intents', () => {
         lore.replaceBook('Maps', { entries: { 0: { uid: 0, comment: 'Ward', content, extensions: { rpgCategory: 'LOC' } } } }, { scopeId: chat.chatId });
         id = lore.catalog({ scopeId: chat.chatId }).find(row => row.category === 'LOC').id;
         expect(() => state.commitLoreEntryIntent(request('delete'), lore)).toThrow(expect.objectContaining({ code: 'MAP_DETACH_REQUIRED' }));
-        expect(() => state.commitLoreEntryIntent(request('edit', { content: 'Map removed' }), lore)).toThrow(expect.objectContaining({ code: 'MAP_EDITOR_REQUIRED' }));
+        expect(() => state.commitLoreEntryIntent(request('edit', { content: content + '\n[MAP]extra[/MAP]' }), lore)).toThrow(expect.objectContaining({ code: 'MAP_EDITOR_REQUIRED' }));
         expect(() => state.commitLoreEntryIntent(request('edit', { label: 'New ward' }), lore)).toThrow(expect.objectContaining({ code: 'MAP_DETACH_REQUIRED' }));
-        expect(state.commitLoreEntryIntent(request('edit', { content: content + '\nNew chronicle.' }), lore).ok).toBe(true);
+        expect(state.commitLoreEntryIntent(request('edit', { content: 'New chronicle.', entityFields: { Overview: 'Keep' } }), lore).ok).toBe(true);
+        expect(lore.readEntries([id])[0].renderedCore).toBe('Keep');
+        expect(lore.getMap(id)?.document?.site).toBe('Ward');
     });
 
     test('pre-commit failure rolls back scope, entry, undo and receipts; acknowledgement survives primary corruption', async () => {
@@ -110,9 +112,9 @@ describe('captured lore entry intents', () => {
         expect(state.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
     });
 
-    test('projection publication failure leaves one committed intent and retry repairs without duplicating its history', () => {
+    test('scoped entry intents stay current without worlds/*.json projections and retry idempotently without duplicating history', () => {
         const input = request(); lore.testHooks.beforeProjectionPublish = () => { throw new Error('injected publish failure'); };
-        expect(state.commitLoreEntryIntent(input, lore)).toMatchObject({ projection: { healthy: false, dirtyBooks: 1 } });
+        expect(state.commitLoreEntryIntent(input, lore)).toMatchObject({ projection: { healthy: true, dirtyBooks: 0 } });
         expect(lore.readEntries([id])[0].entry.content).toBe('Updated captain.');
         expect(lore.listHistory(chat.chatId)).toHaveLength(1);
         delete lore.testHooks.beforeProjectionPublish;

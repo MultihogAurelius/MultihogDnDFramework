@@ -50,11 +50,12 @@ export async function handleCategorySettings(tag, targetEl) {
 
     const popup = document.createElement('div');
     popup.id = 'rt-cat-settings-popup';
+    popup.classList.add('rt-light-popup');
     popup.setAttribute('data-tag', tag);
     popup.style.cssText = `
-            position: fixed; z-index: 999999; background: #252535; border: 1px solid rgba(255,255,255,0.3);
+            position: fixed; z-index: 999999; background: var(--rt-popup-bg, #252535); border: 1px solid rgba(255,255,255,0.3);
             border-radius: 12px; padding: 14px; box-shadow: 0 12px 40px rgba(0,0,0,0.75);
-            backdrop-filter: blur(16px); color: #ffffff !important; font-family: sans-serif; width: 280px;
+            backdrop-filter: blur(16px); color: var(--rt-popup-text, #ffffff); font-family: sans-serif; width: 280px;
         `;
 
     const renderContent = () => {
@@ -1400,7 +1401,7 @@ async function openSectionEditor(targetType) {
     const defaultSections = isNPC ? DEFAULT_NPC_SECTIONS : DEFAULT_PC_SECTIONS;
     const titleText = isNPC ? '🧩 Edit NPC Sections' : '👤 Edit PC Sections';
     const descriptionText = isNPC 
-        ? 'Customize the <b>[CORE]</b> identity sections for all NPCs. You can edit names, colors, emojis, and the prompt instructions that tell the AI what to track. Drag handles to reorder.'
+        ? 'Customize the structured identity sections for all NPCs. You can edit names, colors, emojis, and the prompt instructions that tell the AI what to track. Drag handles to reorder.'
         : 'Customize the persona sections for Player Characters. These fields will be used when generating new characters or importing existing cards. Drag handles to reorder.';
 
     if (!s[settingsKey] || !Array.isArray(s[settingsKey]) || s[settingsKey].length === 0) s[settingsKey] = JSON.parse(JSON.stringify(defaultSections));

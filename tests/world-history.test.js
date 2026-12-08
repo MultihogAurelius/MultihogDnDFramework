@@ -150,10 +150,10 @@ describe('atomic scoped World History purge', () => {
         expect(purge(input)).toMatchObject({ ok: true });
     });
 
-    test('projection failure cannot restore deleted authoritative rows and repairs on retry', () => {
+    test('scoped purge bypasses worlds/*.json projections and remains idempotent across retries', () => {
         const input = request();
         lore.testHooks.beforeProjectionPublish = () => { throw new Error('injected projection fault'); };
-        expect(purge(input)).toMatchObject({ ok: true, projection: { healthy: false } });
+        expect(purge(input)).toMatchObject({ ok: true, projection: { healthy: true, dirtyBooks: 0 } });
         expect(lore.readEntries(ids.slice(0, 2))).toEqual([]);
         delete lore.testHooks.beforeProjectionPublish;
         expect(purge(input)).toMatchObject({ ok: true, projection: { healthy: true, dirtyBooks: 0 } });

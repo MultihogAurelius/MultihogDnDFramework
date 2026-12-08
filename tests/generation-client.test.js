@@ -471,6 +471,8 @@ describe('browser generation subscriber', () => {
     test('HTTP polling delivers post-turn job progress even when the reply text is unchanged', async () => {
         const snapshots = [
             { id: 'run-4', status: 'streaming', selectedVariantId: 'v1', jobs: [{ id: 'j2', status: 'running' }] },
+            { id: 'run-4', status: 'streaming', selectedVariantId: 'v1', jobs: [{ id: 'j2', status: 'running' }],
+                activity: [{ sequence: 7, stage: 'updater-save' }] },
             { id: 'run-4', status: 'streaming', selectedVariantId: 'v1', jobs: [{ id: 'j2', status: 'succeeded' }] },
         ];
         let polls = 0;
@@ -478,10 +480,12 @@ describe('browser generation subscriber', () => {
         const stream = followGenerationEvents('run-4', { eventSourceFactory: fakeEventSource, fetchImpl, pollIntervalMs: 5 });
         const iterator = stream.events();
         const first = await iterator.next();
-        const second = await iterator.next();
+        const phase = await iterator.next();
+        const finished = await iterator.next();
         await iterator.return();
         expect(first.value.data.jobs[0].status).toBe('running');
-        expect(second.value.data.jobs[0].status).toBe('succeeded');
+        expect(phase.value.data.activity[0].stage).toBe('updater-save');
+        expect(finished.value.data.jobs[0].status).toBe('succeeded');
     });
 
     test('treats a selected variant as a committed reply unless the run failed or aborted', () => {
@@ -534,6 +538,14 @@ describe('browser generation subscriber', () => {
             chatCompletionSettings: { chat_completion_source: 'custom', custom_url: customUrl, custom_model: 'fixture' },
         })).toMatchObject({ provider: 'custom', config: { endpoint: expected, model: 'fixture', tokenProbabilities: true },
             secretRefs: { apiKey: 'api_key_custom' } });
+    });
+
+    test('preserves the native SiliconFlow China endpoint in the captured profile', () => {
+        const siliconFlow = { chat_completion_source: 'siliconflow', siliconflow_model: 'fixture' };
+        expect(buildGenerationProfileDraft({ oai_settings: { ...siliconFlow, siliconflow_endpoint: 'cn' } }))
+            .toMatchObject({ provider: 'siliconflow', config: { endpoint: 'https://api.siliconflow.cn/v1/chat/completions' } });
+        expect(buildGenerationProfileDraft({ oai_settings: { ...siliconFlow, siliconflow_endpoint: 'global' } }).config)
+            .not.toHaveProperty('endpoint');
     });
 
     test('creates a connection snapshot when no generation profile exists', async () => {

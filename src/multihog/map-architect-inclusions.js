@@ -10,6 +10,9 @@ export function resolveArchitectInclusions(names, sites, { kind, existing, hostC
         fail('include[] is valid only when creating a new standalone SETTLEMENT.');
     }
     const documents = Object.values(sites).map(record => {
+        if (record.document && typeof record.document === 'object') {
+            return { record, document: record.document };
+        }
         const parsed = parseEditableDungeonMapJson(record.mapChunks?.[0], record.siteRoot);
         if (!parsed.ok) fail(`Mapped site "${record.siteRoot}" has invalid stored JSON: ${parsed.errors.join('; ')}`);
         return { record, document: parsed.document };
@@ -28,7 +31,10 @@ export function resolveArchitectInclusions(names, sites, { kind, existing, hostC
             while (cursor.hostSite) {
                 if (visited.has(cursor.site)) fail('Included map hierarchy contains a cycle.');
                 visited.add(cursor.site);
-                const parent = documents.find(item => item.document.site === cursor.hostSite);
+                const currentItem = documents.find(item => item.document === cursor);
+                const parent = (currentItem?.record?.hostEntryId
+                    ? documents.find(item => item.record?.entryId === currentItem.record.hostEntryId)
+                    : null) || documents.find(item => item.document.site === cursor.hostSite);
                 if (!parent) fail(`Mapped host "${cursor.hostSite}" is missing from the scope.`);
                 cursor = parent.document;
                 depth++;

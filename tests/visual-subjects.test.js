@@ -33,7 +33,7 @@ describe('immutable campaign visual subjects', () => {
     }
     function seedNpc(label = 'Sera', book = 'NPCs') {
         return lore.commitEntries({ scopeId: chat.chatId, mutationId: `seed-${book}-${label}`, operations: [{ op: 'create', book, category: 'NPC',
-            label, content: '[CORE]Captain[/CORE]', keys: [label, 'Captain Venn'] }] }).created[0].id;
+            label, fields: { Overview: 'Captain' }, content: '', keys: [label, 'Captain Venn'] }] }).created[0].id;
     }
     function queue(subject) {
         return multihog.images.queue({ chatId: chat.chatId, expectedChatRevision: chat.revision, expectedVisualRevision: 0,
@@ -290,7 +290,7 @@ describe('immutable campaign visual subjects', () => {
     test('changed or deleted subjects retain late media for review and never attach it elsewhere', () => {
         const id = seedNpc(); const subject = resolve({ kind: 'npc', entryId: id }).subject;
         queue(subject); const job = multihog.images.claim();
-        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'change-body', operations: [{ op: 'replace', id, content: '[CORE]Different appearance[/CORE]' }] });
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'change-body', operations: [{ op: 'setFields', id, fields: { Overview: 'Different appearance' } }] });
         expect(finish(job)).toMatchObject({ status: 'failed', error: { code: 'IMAGE_SUBJECT_CONFLICT' }, output: { applied: false } });
         expect(multihog.getComponent('campaign', chat.chatId, 'visual').revision).toBe(0);
         expect(() => multihog.images.queue({ chatId: chat.chatId, expectedChatRevision: chat.revision, expectedVisualRevision: 0,

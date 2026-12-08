@@ -25,7 +25,7 @@ export function formatSkeletonSource(rows, { lorebookOnly = false } = {}) {
     const groups = new Map();
     for (const row of rows) {
         if (isSkeletonEntry(row.entry)) continue;
-        const content = lorebookVisibleContent(row.entry.content);
+        const content = lorebookVisibleContent(row.entry.content, row.fields);
         if (!content) continue;
         const items = groups.get(row.book) || [];
         items.push(`#### ${row.entry.comment || row.id}\n${content}`); groups.set(row.book, items);
@@ -65,7 +65,7 @@ export async function executeWorldSkeleton({ repository, lore, job, run, provide
             throw new MultihogStateError('Skeleton cannot modify shared or foreign books.', 'WORLD_REPORT_SCOPE_CONFLICT', 409);
         }
     }
-    if (!plan.append && seeds.some(row => /\[\/?(?:CORE|MAP)\]/i.test(row.entry.content))) throw new MultihogStateError(
+    if (!plan.append && seeds.some(row => row.hasMap || (row.fields && row.fields.length > 0) || /\[\/?(?:CORE|MAP)\]/i.test(row.entry.content))) throw new MultihogStateError(
         'Replacing seeds cannot delete protected identity or map data.', 'WORLD_SKELETON_PROTECTED_CONTENT', 409);
     const selectedIds = settings.worldProgressionSkeletonLorebookFilter ?? [];
     const sourceBooks = scopedSkeletonSourceBooks(repository.database, scopeId);
@@ -82,7 +82,7 @@ export async function executeWorldSkeleton({ repository, lore, job, run, provide
         throw new MultihogStateError('Lorebook-only mode requires usable scoped canon.', 'WORLD_SKELETON_SOURCE_REQUIRED', 409);
     }
     const existing = plan.append && settings.worldProgressionSkeletonUseExisting
-        ? seeds.map(row => `### ${row.entry.comment}\n${lorebookVisibleContent(row.entry.content).replace(/^\[Day 0 Baseline\]\n?/i, '')}`).join('\n\n') : '';
+        ? seeds.map(row => `### ${row.entry.comment}\n${lorebookVisibleContent(row.entry.content, row.fields).replace(/^\[Day 0 Baseline\]\n?/i, '')}`).join('\n\n') : '';
     const atmosphere = String(settings.worldProgressionSkeletonAtmosphereSummary || '').trim();
     if (!atmosphere && !source && !existing) throw new MultihogStateError('Skeleton requires a committed source or existing premises.', 'WORLD_SKELETON_SOURCE_REQUIRED', 409);
     let system = String(settings.worldProgressionSkeletonSystemPrompt || '');

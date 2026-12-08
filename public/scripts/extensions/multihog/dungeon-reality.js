@@ -2791,12 +2791,20 @@ export function listMappedSiteDocuments(entries, bookName = '') {
     return records;
 }
 
+function siteDocument(site) {
+    if (site?.document && typeof site.document === 'object') return site.document;
+    if (Array.isArray(site?.mapChunks) && site.mapChunks.length) {
+        return parseDungeonMapDocument(site.mapChunks[0], site.siteRoot).document;
+    }
+    return null;
+}
+
 /** Compact name+kind rows for the narrator's always-on mapped-site index. */
 export function listMappedSiteSummaries(sites) {
     const rows = [];
     for (const site of Object.values(sites || {})) {
-        if (!site?.siteRoot || !Array.isArray(site.mapChunks) || !site.mapChunks.length) continue;
-        const parsed = parseDungeonMapDocument(site.mapChunks[0], site.siteRoot).document;
+        const parsed = siteDocument(site);
+        if (!site?.siteRoot || !parsed) continue;
         const row = {
             siteRoot: String(site.siteRoot).trim(),
             kind: normalizeMapSiteKind(parsed?.kind),
@@ -2991,7 +2999,7 @@ export function resolveMentionedDungeonSites(state, text) {
     const matches = [];
     for (const site of Object.values(state.sites)) {
         const siteRoot = String(site?.siteRoot || '').trim().normalize('NFC');
-        if (!siteRoot || !Array.isArray(site?.mapChunks) || !site.mapChunks.length) continue;
+        if (!siteRoot || !siteDocument(site)) continue;
         const escaped = escapeRegExp(siteRoot);
         const leftBoundary = /^[\p{L}\p{N}]/u.test(siteRoot) ? '(?:^|[^\\p{L}\\p{N}])' : '';
         const rightBoundary = /[\p{L}\p{N}]$/u.test(siteRoot) ? '(?=$|[^\\p{L}\\p{N}])' : '';
@@ -3172,9 +3180,11 @@ function extractPlayerObservableChronicle(content) {
 
 /** Build the correctness-critical system block for an active or exactly named site. */
 export function buildDungeonRealityInjection(site, currentLocation, { activityText = '', referencedByName = false } = {}) {
-    if (!site?.siteRoot || !Array.isArray(site.mapChunks) || !site.mapChunks.length) return '';
-    const chunks = site.mapChunks
-        .map((chunk, index) => `### Current objective map${site.mapChunks.length > 1 ? ` ${index + 1}` : ''}\n${formatDungeonMapForNarrator(chunk, site.siteRoot)}`)
+    const parsedMap = siteDocument(site);
+    if (!site?.siteRoot || !parsedMap) return '';
+    const mapSources = Array.isArray(site.mapChunks) && site.mapChunks.length ? site.mapChunks : [parsedMap];
+    const chunks = mapSources
+        .map((chunk, index) => `### Current objective map${mapSources.length > 1 ? ` ${index + 1}` : ''}\n${formatDungeonMapForNarrator(chunk, site.siteRoot)}`)
         .join('\n\n');
     const locationState = (site.locationEntries || [])
         .map(entry => ({ ...entry, chronicle: extractPlayerObservableChronicle(entry?.content) }))
@@ -3184,7 +3194,6 @@ export function buildDungeonRealityInjection(site, currentLocation, { activityTe
     const legacyDeltas = (site.statusLog || []).map(renderStatusEntry).filter(Boolean);
     const persistedState = locationState
         || (legacyDeltas.length ? legacyDeltas.join('\n') : '- No persisted Location updates yet.');
-    const parsedMap = parseDungeonMapDocument(site.mapChunks[0], site.siteRoot).document;
     const mapKind = normalizeMapSiteKind(parsedMap?.kind);
     const mapThreat = normalizeMapSiteThreat(parsedMap?.threat, '');
     const kindCanon = mapKind === 'SETTLEMENT'

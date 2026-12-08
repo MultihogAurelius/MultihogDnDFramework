@@ -11,7 +11,7 @@ export function inspectCustomModuleClear({ read = readStateComponent, capture = 
     if (!context.chat || !context.trackerView) throw new Error('Open a campaign before clearing custom modules and its tracker data.');
     const ids = (context.globalView.value.trackerModuleDatabase || []).map(row => row.id);
     if (ids.length > 1000 || new Set(ids).size !== ids.length
-        || ids.some(id => typeof id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id))) {
+        || ids.some(id => typeof id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[48][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id))) {
         throw new Error('Every reviewed module must have a unique immutable UUID.');
     }
     let inFlight = false, completed = false, mutationId;

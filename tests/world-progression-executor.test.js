@@ -158,17 +158,21 @@ describe('World Progression inspected completion', () => {
         expect(active).not.toContain(oldReportId);
     });
 
-    test('groups location breadcrumbs, includes constraints and wider currents, and removes private trailing map blocks', async () => {
-        const book = lore.getBook(bookName);
-        book.entries[0].content += '\n[MAP]private report coordinates';
-        book.entries[3].content += '\n[MAP]private trailing location data';
-        book.entries[4] = { comment: 'Old Ward :: Docks', content: 'The docks border the ward.', extensions: { rpgCategory: 'LOC' } };
-        book.entries[5] = { comment: 'Captain Venn', content: 'Captain Venn lives in Old Ward.\n[MAP]private NPC data', extensions: { rpgCategory: 'NPC' } };
-        book.entries[6] = { comment: 'Trade League', content: 'The league sets regional tariffs.', extensions: { rpgCategory: 'FAC' } };
-        book.entries[7] = { comment: 'Flood season', content: 'The region enters flood season.', extensions: { rpgCategory: 'EVENT' } };
-        book.entries[8] = { comment: 'Captain Seed', content: 'An obsolete individual seed lives in Old Ward.',
-            extensions: { rpgCategory: 'NPC', rpgSkeleton: true } };
-        lore.replaceBook(bookName, book, { expectedRevision: lore.getBookRevision(bookName) });
+    test('groups location breadcrumbs, includes constraints and wider currents, and excludes relational map data', async () => {
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'wp-tree', operations: [
+            { op: 'create', book: bookName, category: 'LOC', label: 'Docks', parentId: lore.catalog({ scopeId: chat.chatId }).find(row => row.label === 'Old Ward').id,
+                content: 'The docks border the ward.' },
+            { op: 'create', book: bookName, category: 'NPC', label: 'Captain Venn', content: 'Captain Venn lives in Old Ward.' },
+            { op: 'create', book: bookName, category: 'FAC', label: 'Trade League', content: 'The league sets regional tariffs.' },
+            { op: 'create', book: bookName, category: 'EVENT', label: 'Flood season', content: 'The region enters flood season.' },
+            { op: 'create', book: bookName, category: 'NPC', label: 'Captain Seed', content: 'An obsolete individual seed lives in Old Ward.',
+                extensions: { rpgCategory: 'NPC', rpgSkeleton: true } },
+        ] });
+        const wardId = lore.catalog({ scopeId: chat.chatId }).find(row => row.label === 'Old Ward').id;
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'wp-map', operations: [{
+            op: 'setMap', id: wardId, document: { version: 3, site: 'Old Ward', kind: 'SETTLEMENT',
+                areas: [{ id: 'vault', name: 'private vault', knowledge: 'UNREVEALED', geometry: ['private coordinates'], connections: [] }], assets: [] },
+        }] });
         await execute(provider(request => {
             const system = request.messages[0].content;
             const prompt = request.messages[1].content;
@@ -183,7 +187,7 @@ describe('World Progression inspected completion', () => {
             expect(prompt).not.toContain('obsolete individual seed');
         }));
         expect(state.getGenerationRun(queued.runId).jobs.find(row => row.id === job.id).output.selectedLocations).toEqual(['Old Ward']);
-        expect(lore.getBook(bookName).entries[5].content).toContain('[MAP]private NPC data');
+        expect(JSON.stringify(lore.getMap(wardId).document)).toContain('private coordinates');
     });
 
     test('exclusion rules apply to scoped location roots instead of book display names', async () => {

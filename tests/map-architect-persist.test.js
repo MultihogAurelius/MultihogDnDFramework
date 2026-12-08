@@ -55,16 +55,21 @@ describe('scoped Map Architect row persistence', () => {
                 expectedAssetKind: 'SUBINTERIOR', peerSite: 'Old Hall :: Landing :: Cellar', peerDepth: 2, explicit: true,
                 briefDescription: 'A cellar below the hall.' } });
         expect(saved.entryId).toBe(childId);
-        const child = lore.readEntries([childId])[0].entry;
-        expect(child.comment).toBe('Old Hall :: Landing :: Cellar');
+        const childRead = lore.readEntries([childId])[0];
+        const child = childRead.entry;
+        expect(childRead).toMatchObject({ parentId: hostId, path: 'Old Hall :: Landing :: Cellar' });
+        expect(child.comment).toBe('Cellar');
         expect(child.customField).toEqual({ retained: true });
         expect(child.extensions.custom).toBe('keep');
         expect(child.disable).toBe(false);
-        const host = lore.readEntries([hostId])[0].entry;
-        const map = parseDungeonMapDocument(extractDungeonMapSection(host.content), 'Old Hall').document;
-        expect(map.assets.some(asset => asset.name === 'Cellar' && asset.kind === 'SUBINTERIOR')).toBe(true);
-        expect(lore.readEntries([descendantId])[0].entry).toMatchObject({
-            comment: 'Old Hall :: Landing :: Cellar :: Alcove', customField: 'retain' });
+        const host = lore.getMap(hostId);
+        expect(host.document.assets.some(asset => asset.name === 'Cellar' && asset.kind === 'SUBINTERIOR')).toBe(true);
+        const descendantRead = lore.readEntries([descendantId])[0];
+        expect(descendantRead).toMatchObject({
+            parentId: childId,
+            path: 'Old Hall :: Landing :: Cellar :: Alcove',
+            entry: { comment: 'Alcove', customField: 'retain' },
+        });
         expect(lore.listHistory('campaign')).toHaveLength(1);
         expect(lore.getBook('People')).toEqual(people);
         expect(lore.verifySearchIndex()).toBe(true);
@@ -88,9 +93,11 @@ describe('scoped Map Architect row persistence', () => {
 
     test('duplicate roots in one book or multiple books fail closed', () => {
         seed('Atlas', 'Old Hall');
-        const duplicate = lore.getBook('Atlas');
-        duplicate.entries[1] = { ...duplicate.entries[0], uid: 1 };
-        lore.replaceBook('Atlas', duplicate);
+        lore.commitEntries({ scopeId: 'campaign', mutationId: 'dup-root', operations: [
+            { op: 'create', book: 'Atlas', category: 'LOC', label: 'Old Hall Duplicate',
+                fields: { Overview: 'Second Hall.' }, content: '',
+                keys: ['Old Hall'], map: { document: document('Old Hall') } },
+        ] });
         expect(() => loadArchitectSites(lore, 'campaign')).toThrow(expect.objectContaining({ code: 'MAP_SITE_AMBIGUOUS' }));
         seed('Other atlas', 'Old Hall');
         expect(() => loadArchitectSites(lore, 'campaign')).toThrow(expect.objectContaining({ code: 'MAP_SITE_AMBIGUOUS' }));
@@ -127,11 +134,15 @@ describe('scoped Map Architect row persistence', () => {
         const saved = persistArchitectMap({ lore, scopeId: 'campaign', siteRoot: 'Riverton',
             mapDocument: settlement(), inspected, includeManifest });
         expect(saved.entryId).not.toBe(hall);
-        expect(lore.readEntries([hall])[0].entry).toMatchObject({ comment: 'Riverton :: Landing :: Old Hall', disable: false });
-        const child = lore.readEntries([cellar])[0].entry;
-        expect(child).toMatchObject({ comment: 'Riverton :: Landing :: Cellar', customField: { retained: true }, disable: false });
-        expect(parseDungeonMapDocument(extractDungeonMapSection(child.content), child.comment).document.hostSite).toBe('Riverton');
-        expect(lore.getBook('Details').entries[0].comment).toBe('Riverton :: Landing :: Cellar :: Cache');
+        const hallRow = lore.readEntries([hall])[0];
+        expect(hallRow).toMatchObject({ parentId: saved.entryId, path: 'Riverton :: Landing :: Old Hall', entry: { comment: 'Old Hall', disable: false } });
+        const childRow = lore.readEntries([cellar])[0];
+        const child = childRow.entry;
+        expect(childRow).toMatchObject({ parentId: saved.entryId, path: 'Riverton :: Landing :: Cellar' });
+        expect(child).toMatchObject({ comment: 'Cellar', customField: { retained: true }, disable: false });
+        expect(lore.getMap(cellar).document.hostSite).toBe('Riverton');
+        const cacheId = lore.catalog({ scopeId: 'campaign' }).find(row => row.book === 'Details' && row.category === 'LOC').id;
+        expect(lore.readEntries([cacheId])[0]).toMatchObject({ parentId: cellar, path: 'Riverton :: Landing :: Cellar :: Cache', entry: { comment: 'Cache' } });
         expect(lore.getBook('Details').entries[1].comment).toBe('Cellar :: Rival');
         expect(lore.listHistory('campaign')).toHaveLength(1);
         expect(lore.verifySearchIndex()).toBe(true);

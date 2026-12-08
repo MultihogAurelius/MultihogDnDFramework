@@ -2,6 +2,14 @@
 
 All notable changes to the **Multihog D&D Framework** will be documented in this file.
 
+## [2026.11.3] - 2026-12-03
+
+- Added the Tracker Light theme with adjustable brightness, stronger contrast, and a pause banner that fits narrow panels.
+- Restored the saved theme during startup and applied prompt-release revisions before enabling theme saves or the API checklist.
+- Fixed duplicate custom memo blocks and added `/get-state-memo` and `/set-state-memo` for the live campaign memo.
+- Reserved 16,384 tokens for prompts and history when applying the API checklist settings and preserved the native SiliconFlow China endpoint in captured profiles.
+- Improved NPC creation guidance for sparse narration and added optional location artwork as the chat background. Once-per-place scene art now reuses existing images on return visits.
+
 ## [2026.8.80] - 2026-08-31
 
 ### Changed

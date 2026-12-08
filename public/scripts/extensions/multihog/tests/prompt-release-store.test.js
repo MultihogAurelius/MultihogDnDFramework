@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 vi.mock('../../../chat-state-client.js', () => ({ getChatIdentity: () => ({ state: 'loaded', chatId: 'chat-a' }), getChatViewSignal: () => new AbortController().signal }));
 import { appStateClient } from '../../../app-state-client.js';
-import { initializeSqliteStateStore, readStateComponent, flushStateSaves, getStateStoreStatus } from '../src/state/sqlite-state-store.js';
+import { commitPromptRelease, initializeSqliteStateStore, readStateComponent, flushStateSaves, getStateStoreStatus } from '../src/state/sqlite-state-store.js';
 import { createPromptReleaseController } from '../../../multihog/prompt-release-controller.js';
 afterEach(() => vi.unstubAllGlobals());
 it('retries atomic prompt acknowledgement through real global/campaign queues and adopts both authorities', async () => {
@@ -21,6 +21,11 @@ it('retries atomic prompt acknowledgement through real global/campaign queues an
             acknowledgedFingerprint: 'old', changedCategories: ['tracker', 'world'] }));
         if (url !== '/api/multihog/prompts/release/commit') throw new Error(`Unexpected request ${url}`);
         requests.push(body);
+        if (body.chatId === '') {
+            globalRevision++;
+            globalValue = { lastSeenPromptDefaultsFingerprint: body.fingerprint };
+            return Response.json({ ...body, ok: true, release: { version: 'next', fingerprint: body.fingerprint }, revisions: { 'global-config': globalRevision } });
+        }
         if (!receipt) {
             globalRevision++; campaignRevision++; globalValue = { lastSeenPromptDefaultsFingerprint: 'new' }; campaignValue = {};
             receipt = { ...body, ok: true, release: { version: 'new', fingerprint: 'new' }, revisions: { 'global-config': 2, 'campaign-config': 3, scheduler: 0, tracker: 0 } };
@@ -40,6 +45,13 @@ it('retries atomic prompt acknowledgement through real global/campaign queues an
     expect(readStateComponent('global-config', { fields: ['lastSeenPromptDefaultsFingerprint'] }).value.lastSeenPromptDefaultsFingerprint).toBe('new');
     expect(readStateComponent('campaign-config', { fields: ['systemPromptTemplate'] }).value.systemPromptTemplate).not.toBe('CUSTOM TRACKER');
     expect(appStateClient.writable).toBe(true); expect(getStateStoreStatus()).toMatchObject({ dirty: false, pending: false, unsafe: false });
+    const activeCampaign = readStateComponent('campaign-config', { fields: ['systemPromptTemplate'] });
+    expect(await commitPromptRelease({ chatId: '', expectedChatRevision: null, expectedRevisions: { 'global-config': 2 },
+        fingerprint: 'next', mutationId: 'account-release', categories: [] })).toMatchObject({ ok: true, chatId: '' });
+    expect(readStateComponent('global-config', { fields: ['lastSeenPromptDefaultsFingerprint'] })).toMatchObject({
+        revision: 3, value: { lastSeenPromptDefaultsFingerprint: 'next' },
+    });
+    expect(readStateComponent('campaign-config', { fields: ['systemPromptTemplate'] })).toEqual(activeCampaign);
     await expect(controller.review()).rejects.toThrow('acknowledgement is invalid');
     expect(appStateClient.writable).toBe(false); expect(saved).toHaveBeenCalledOnce();
 });

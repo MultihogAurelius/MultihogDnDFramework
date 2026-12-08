@@ -37,20 +37,20 @@ describe('atomic server-owned scene-art handoff', () => {
         repository.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config', expectedRevision: current.revision,
             mutationId: `config-${current.revision}`, operations: Object.entries(values).map(([path, value]) => ({ type: 'set', path, value })) });
     }
-    function pendingBarrier() {
+    function pendingBarrier(sceneLocation = 'City :: Ward') {
         const n = ++turn; chat = chats.getChat(chat.chatId);
         const queued = chats.queueGeneration({ chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
             mutationId: `queue-${n}`, profileId: profile.id, userMessage: { is_user: true, name: 'Player', mes: 'Continue.' } });
         new GenerationCoordinator(repository).runOnce();
         const narrator = repository.claimNextJob({ kinds: ['narrator'] });
         chats.finalizeGeneration({ runId: queued.runId, jobId: narrator.id, leaseToken: narrator.leaseToken,
-            mutationId: `reply-${n}`, payload: { is_user: false, name: 'Narrator', mes: 'The ward is quiet. (Location: City :: Ward)' } });
+            mutationId: `reply-${n}`, payload: { is_user: false, name: 'Narrator', mes: `The neighborhood is quiet. (Location: ${sceneLocation})` } });
         // Exercise the actual final owning transaction; other agent behavior has its own integration suites.
         repository.database.prepare("UPDATE multihog_generation_jobs SET status = 'succeeded' WHERE run_id = ? AND kind <> 'world-progression-recheck'").run(queued.runId);
         const job = repository.claimNextJob({ kinds: ['world-progression-recheck'] });
         return { queued, request: { jobId: job.id, leaseToken: job.leaseToken, output: { skipped: true } } };
     }
-    function finishBarrier() { const fixture = pendingBarrier(); return repository.completeJob(fixture.request); }
+    function finishBarrier(sceneLocation) { const fixture = pendingBarrier(sceneLocation); return repository.completeJob(fixture.request); }
     function jobs() { return repository.images.list({ chatId: chat.chatId }); }
     function finishImage() {
         let job = repository.images.claim();
@@ -115,6 +115,19 @@ describe('atomic server-owned scene-art handoff', () => {
         repository.close(); repository = new MultihogRepository(directories.root);
         finishBarrier(); expect(jobs()).toHaveLength(1);
         finishBarrier(); expect(jobs()).toHaveLength(2);
+    });
+    test('once-per-place scene art preserves a previous location image when the player returns', () => {
+        configure({ portraitRealtimeTriggerMode: 'location_enter' });
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'harbor', operations: [
+            { op: 'create', book: 'Renamed mixed records', category: 'LOC', label: 'City :: Harbor', content: 'The busy harbor.', keys: ['Harbor'] },
+        ] });
+        finishBarrier(); finishImage();
+        finishBarrier('City :: Harbor'); finishImage();
+        finishBarrier();
+        expect(jobs()).toHaveLength(2);
+        configure({ portraitRealtimeTriggerMode: 'location_change' });
+        finishBarrier();
+        expect(jobs()).toHaveLength(3);
     });
     test('the prompt is acknowledged durably before image fetch and reused after restart/lease reclaim', async () => {
         finishBarrier(); let job = repository.images.claim();

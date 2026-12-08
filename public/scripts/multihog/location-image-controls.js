@@ -1,7 +1,7 @@
 /** Read-only view synchronization. Preference normalization belongs to explicit writes. */
 export const LOCATION_IMAGE_CONTROL_FIELDS = Object.freeze([
     'portraitAutoGenerateSceneView', 'portraitAutoGenerateLocations', 'locationImages',
-    'portraitLocationIncludePresentNpcs', 'portraitRealtimeTriggerMode', 'portraitRealtimeEveryNOutputs',
+    'portraitLocationIncludePresentNpcs', 'portraitRealtimeTriggerMode', 'portraitRealtimeEveryNOutputs', 'portraitAutoApplyLocationBackground',
 ]);
 
 export function syncLocationImageControls(settings, { root = globalThis.document, syncSceneUi = () => {}, isPending = () => false, isBusy = () => false } = {}) {
@@ -26,6 +26,7 @@ export function syncLocationImageControls(settings, { root = globalThis.document
     // Keep this available as an emergency kill switch. Turning location images
     // off also stops and disables any active Real-Time generation.
     syncCheckbox('rpg_tracker_location_images', imagesEnabled, false);
+    syncCheckbox('rpg_tracker_portrait_auto_apply_location_background', settings.portraitAutoApplyLocationBackground, !imagesEnabled);
     syncCheckbox('rpg_portrait_location_include_present_npcs', imagesEnabled && (realTimeOn || !!settings.portraitLocationIncludePresentNpcs), !imagesEnabled || realTimeOn);
 
     const triggerMode = settings.portraitRealtimeTriggerMode || 'location_change';

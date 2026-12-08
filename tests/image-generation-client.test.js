@@ -1,5 +1,5 @@
 import { describe, expect, jest, test } from '@jest/globals';
-import { controlImageJob, listImageJobs, runImageGeneration } from '../public/scripts/multihog/image-generation-client.js';
+import { controlImageJob, listImageJobs, runImageGeneration, triggerCurrentSceneArt } from '../public/scripts/multihog/image-generation-client.js';
 
 const reply = value => new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } });
 const target = { subjectId: '8a74441a-900f-4a74-8cce-035f8e07e2f4', subjectChecksum: 'a'.repeat(64) };
@@ -71,5 +71,33 @@ describe('first-party image job client', () => {
         await controlImageJob({ id: 'job', revision: 9 }, 'retry', { mutationId: 'retry', fetchImpl });
         expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toEqual({ chatId: 'original' });
         expect(JSON.parse(fetchImpl.mock.calls[1][1].body)).toEqual({ expectedRevision: 9, mutationId: 'retry' });
+    });
+    test('native source flushes committed native settings before queueing and forwards source=native', async () => {
+        const events = [];
+        const flushNative = jest.fn(async () => { events.push('flush'); return 4; });
+        const fetchImpl = jest.fn()
+            .mockImplementationOnce(async () => { events.push('start'); return reply({ jobId: 'native-job', revision: 1 }); })
+            .mockResolvedValueOnce(reply({ id: 'native-job', revision: 2, status: 'succeeded', output: { reference: '/api/multihog/images/media/native' } }));
+        const result = await runImageGeneration({
+            prompt: 'Castle at dusk', source: 'native', model: '',
+            chatId: 'original', expectedChatRevision: 8, expectedVisualRevision: 2, target,
+            mutationId: 'queue-native', fetchImpl, flushNative,
+        });
+        expect(events).toEqual(['flush', 'start']);
+        expect(flushNative).toHaveBeenCalledTimes(1);
+        expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toMatchObject({ source: 'native', prompt: 'Castle at dusk' });
+        expect(result.output.reference).toBe('/api/multihog/images/media/native');
+    });
+    test('triggerCurrentSceneArt flushes native settings before requesting scene generation', async () => {
+        const events = [];
+        const flushNative = jest.fn(async () => { events.push('flush'); return 5; });
+        const fetchImpl = jest.fn(async () => { events.push('trigger'); return reply({ queued: true, jobId: 'scene-1' }); });
+        const res = await triggerCurrentSceneArt({
+            chatId: 'original', expectedChatRevision: 8, source: 'native', mutationId: 'scene-trig', fetchImpl, flushNative,
+        });
+        expect(events).toEqual(['flush', 'trigger']);
+        expect(fetchImpl.mock.calls[0][0]).toBe('/api/multihog/images/scene/trigger');
+        expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toEqual({ chatId: 'original', expectedChatRevision: 8, mutationId: 'scene-trig' });
+        expect(res).toEqual({ queued: true, jobId: 'scene-1' });
     });
 });

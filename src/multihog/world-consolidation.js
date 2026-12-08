@@ -33,7 +33,7 @@ export async function prepareWorldConsolidation({ rows, ids, count, repository, 
     if (selected.length < 2 || selected.some(row => !row)) throw new MultihogStateError(
         'At least two unchanged raw reports in this campaign are required.', 'WORLD_CONSOLIDATION_TARGETS_CHANGED', 409);
     for (const row of selected) {
-        if (/\[\/?(?:MAP|CORE)\]/i.test(row.entry.content || '')) throw new MultihogStateError(
+        if (row.hasMap || (row.fields && row.fields.length > 0) || /\[\/?(?:MAP|CORE)\]/i.test(row.entry.content || '')) throw new MultihogStateError(
             'Consolidation cannot remove protected identity or objective map data.', 'WORLD_CONSOLIDATION_PROTECTED_CONTENT', 409);
         const owned = repository.database.prepare(`SELECT count(*) AS scopes,
             sum(CASE WHEN scope_id = ? THEN 1 ELSE 0 END) AS owned FROM scope_books

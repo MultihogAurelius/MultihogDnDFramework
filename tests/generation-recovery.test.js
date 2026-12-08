@@ -170,7 +170,7 @@ describe('durable generation bookkeeping', () => {
         if (renamed) {
             expect(lore.getBook('Recovered NPCs')).toBeNull();
             expect(fs.existsSync(path.join(directories.worlds, 'Recovered NPCs.json'))).toBe(false);
-            expect(fs.existsSync(path.join(directories.worlds, 'River Keepers.json'))).toBe(true);
+            expect(fs.existsSync(path.join(directories.worlds, 'River Keepers.json'))).toBe(false);
         }
         expect(lore.getScopeState(chat.chatId)).toEqual(expectedScope);
         expect(lore.listHistory(chat.chatId)).toEqual(expectedHistory);
@@ -498,14 +498,20 @@ describe('durable generation bookkeeping', () => {
     });
 
     test('acknowledged Tracker undo restores both lore maps and history after primary corruption', async () => {
-        lore.replaceBook('Arbitrary map title', { entries: { 0: { comment: '[LOC] Mine',
-            content: '[CORE]Keep this.[/CORE]\n[MAP]\nold occupancy\n[/MAP]' } } }, { scopeId: chat.chatId });
+        const oldMap = { version: 3, site: 'Mine', kind: 'DUNGEON',
+            areas: [{ id: 'shaft', name: 'Shaft', knowledge: 'KNOWN', geometry: ['old occupancy'], connections: [] }], assets: [] };
+        const newMap = { ...oldMap, areas: [{ id: 'shaft', name: 'Shaft', knowledge: 'KNOWN', geometry: ['new occupancy'], connections: [] }] };
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'seed-mine', operations: [{
+            op: 'create', book: 'Arbitrary map title', category: 'LOC', label: 'Mine',
+            fields: { Overview: 'Keep this.' }, content: '', map: { document: oldMap },
+        }] });
+        const id = lore.catalog({ scopeId: chat.chatId })[0].id;
         for (let revision = 0; revision < 2; revision++) multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId,
             component: 'tracker', expectedRevision: revision, mutationId: `history-source-${revision}`,
             operations: [{ type: 'set', path: 'currentMemo', value: revision ? 'After' : 'Before' }] });
-        const book = lore.getBook('Arbitrary map title');
-        book.entries[0].content = '[CORE]Keep this.[/CORE]\n[MAP]\nnew occupancy\n[/MAP]';
-        lore.replaceBook('Arbitrary map title', book, { scopeId: chat.chatId, expectedRevision: lore.getBookRevision('Arbitrary map title') });
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'update-mine', operations: [
+            { op: 'setMap', id, document: newMap },
+        ] });
         await maintainRecoveryBases(chats);
         const view = multihog.listTrackerHistory(chat.chatId);
         const request = { chatId: chat.chatId, expectedRevision: view.revision, token: view.token,
@@ -519,7 +525,7 @@ describe('durable generation bookkeeping', () => {
         expect(multihog.listTrackerHistory(chat.chatId)).toEqual(before);
         expect(multihog.changeTrackerHistory(request)).toEqual(result);
         expect(multihog.bootstrap(chat.chatId).campaign.tracker.value.currentMemo).toBe('Before');
-        expect(lore.getBook('Arbitrary map title').entries[0].content).toContain('old occupancy');
+        expect(JSON.stringify(lore.getMap(id).document)).toContain('old occupancy');
         expect(lore.verifySearchIndex()).toBe(true);
         expect(multihog.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
     });

@@ -1,9 +1,8 @@
 import { extractCurrentTimeStr, parseInWorldTime, replaceMemoCurrentTime }
     from '../../public/scripts/extensions/multihog/memo-processor.js';
 import { formatCampaignTime } from './campaign-time.js';
-import { extractDungeonMapSection, stripDungeonMapSection, parseDungeonMapDocument,
-    parseEditableDungeonMapJson, replaceDungeonMapSection, serializeDungeonMapDocument,
-    DUNGEON_MAP_EXTENSION_KEY, DUNGEON_MAP_OPERATION_IDS_KEY }
+import { readStoredMap } from '../lorebooks/map-store.js';
+import { normalizeDungeonMapDocument, parseEditableDungeonMapJson }
     from '../../public/scripts/extensions/multihog/dungeon-reality.js';
 import { appendEvolutionBacklogEntry, appendEvolutionThreads, clearEvolutionHistoryForSite,
     summarizeEvolutionDigest, threadsFromMapTransaction }
@@ -28,14 +27,14 @@ export function inspectEditableMap(repository, { chatId, siteId } = {}) {
         }
         if (!/^[A-Z][A-Z0-9_]{0,31}:[1-9]\d*$/.test(String(siteId || ''))) invalid('A compact mapped entry ID is required.');
         const scopeId = repository.getComponent('campaign', chatId, 'campaign-config').value.lorebookScopeId || chatId;
-        const row = database.prepare(`SELECT e.content, b.revision FROM entries e
+        const row = database.prepare(`SELECT e.id AS row_id, e.label, b.revision FROM map_sites m JOIN entries e ON e.id = m.entry_id
             JOIN lorebooks b ON b.id = e.lorebook_id JOIN scope_books s ON s.lorebook_id = b.id
             WHERE e.public_id = ? AND e.category = 'LOC' AND s.scope_id = ?`).get(siteId, scopeId);
         if (!row) invalid('The mapped location is outside this campaign.', 'MAP_SCOPE_CONFLICT', 409);
-        const body = extractDungeonMapSection(row.content);
-        const parsed = body && parseDungeonMapDocument(body);
-        if (!parsed?.document) invalid('The selected entry has no valid map.', 'MAP_CONTEXT_CHANGED', 409);
-        const result = { chatId, scopeId, siteId, bookRevision: Number(row.revision), document: parsed.document,
+        const stored = readStoredMap(database, row.row_id);
+        const document = stored?.document ? normalizeDungeonMapDocument(stored.document, row.label) : null;
+        if (!document) invalid('The selected entry has no valid map.', 'MAP_CONTEXT_CHANGED', 409);
+        const result = { chatId, scopeId, siteId, bookRevision: Number(row.revision), document,
             expectedRevisions: Object.fromEntries(EVOLUTION_SANDBOX_COMPONENTS.map(component =>
                 [component, repository.getComponent('campaign', chatId, component).revision])) };
         if (ownTransaction) database.exec('COMMIT');
@@ -89,14 +88,15 @@ export function prepareEvolutionSandbox(repository, lore, { chatId, command, sit
         invalid('A compact map ID and inspected book revision are required.', 'REVISION_CONTRACT_REQUIRED', 428);
     }
     const scopeId = String(documents['campaign-config'].value.lorebookScopeId || chatId);
-    const row = repository.database.prepare(`SELECT e.uid, e.category, e.content, b.name, b.revision FROM entries e
+    const row = repository.database.prepare(`SELECT e.id AS row_id, e.uid, e.category, e.label, b.name, b.revision FROM entries e
         JOIN lorebooks b ON b.id = e.lorebook_id JOIN scope_books s ON s.lorebook_id = b.id
         WHERE e.public_id = ? AND s.scope_id = ?`).get(siteId, scopeId);
     if (!row) invalid('The mapped entry is outside this campaign.', 'MAP_SCOPE_CONFLICT', 409);
     if (Number(row.revision) !== expectedBookRevision) invalid('The mapped book changed. Reload before editing.', 'REVISION_CONFLICT', 409);
     const state = documents.map.value;
+    const storedMap = readStoredMap(repository.database, row.row_id);
     if (command.type === 'detach-map') {
-        if (!extractDungeonMapSection(row.content)) invalid('The selected entry has no map.', 'MAP_CONTEXT_CHANGED', 409);
+        if (!storedMap) invalid('The selected entry has no map.', 'MAP_CONTEXT_CHANGED', 409);
         for (const [component, fields] of Object.entries({ map: ['mapEvolutionBacklogBySite', 'mapEvolutionThreadsBySite',
             'mapEvolutionWorldReportApplications'], scheduler: ['mapEvolutionLastFiredBySite', 'mapEvolutionIntervalHoursBySite', 'mapEvolutionNextDueBySite'] })) {
             for (const path of fields) {
@@ -109,16 +109,14 @@ export function prepareEvolutionSandbox(repository, lore, { chatId, command, sit
         if (documents.scheduler.value.mapEvolutionLastSiteId === siteId) set('scheduler', 'mapEvolutionLastSiteId', '');
         return { componentWrites: writes, loreWrite: { scopeId, expectedBookRevisions: { [row.name]: expectedBookRevision },
             expectedScopeRevision: lore.getScopeState(scopeId).revision, operations: [
-                { op: 'replace', id: siteId, content: stripDungeonMapSection(row.content) },
-                { op: 'patch', id: siteId, disabled: false,
-                    removeExtensions: [DUNGEON_MAP_EXTENSION_KEY, DUNGEON_MAP_OPERATION_IDS_KEY] },
+                { op: 'removeMap', id: siteId },
+                { op: 'patch', id: siteId, disabled: false, removeExtensions: ['multihogDungeonMap', 'multihogDungeonMapOperationIds'] },
             ] }, result: { entryId: siteId, bookName: row.name, mapRemoved: true } };
     }
-    const mapBody = extractDungeonMapSection(row.content);
-    if (command.type === 'replace-map' && !mapBody) invalid('The selected entry no longer has a map.', 'MAP_CONTEXT_CHANGED', 409);
-    const parsed = parseDungeonMapDocument(mapBody);
-    if (!parsed.document) invalid('The selected entry has no valid map.', 'MAP_CONTEXT_CHANGED', 409);
-    const siteRoot = parsed.document.site;
+    if (command.type === 'replace-map' && !storedMap?.document) invalid('The selected entry no longer has a map.', 'MAP_CONTEXT_CHANGED', 409);
+    const existingDoc = storedMap?.document ? normalizeDungeonMapDocument(storedMap.document, row.label) : null;
+    if (!existingDoc) invalid('The selected entry has no valid map.', 'MAP_CONTEXT_CHANGED', 409);
+    const siteRoot = existingDoc.site;
     if (command.type === 'replace-map') {
         if (row.category !== 'LOC' || !command.document || typeof command.document !== 'object' || Array.isArray(command.document)) {
             invalid('A mapped location and one map document are required.');
@@ -128,13 +126,13 @@ export function prepareEvolutionSandbox(repository, lore, { chatId, command, sit
         const edited = parseEditableDungeonMapJson(serialized, siteRoot);
         if (!edited.ok) invalid(edited.errors.join(' '), 'MAP_DOCUMENT_INVALID');
         for (const field of ['hostSite', 'hostBrief']) {
-            if (String(command.document[field] || '').trim() !== String(parsed.document[field] || '').trim()) {
+            if (String(command.document[field] || '').trim() !== String(existingDoc[field] || '').trim()) {
                 invalid('hostSite/hostBrief are runtime-owned and cannot be changed in the manual editor.', 'MAP_HOST_READ_ONLY');
             }
         }
         return { componentWrites: [], loreWrite: { scopeId, expectedBookRevisions: { [row.name]: expectedBookRevision },
             expectedScopeRevision: lore.getScopeState(scopeId).revision, operations: [
-                { op: 'replace', id: siteId, content: replaceDungeonMapSection(row.content, serializeDungeonMapDocument(edited.document)) },
+                { op: 'setMap', id: siteId, document: edited.document },
                 { op: 'patch', id: siteId, disabled: true },
             ] }, result: { entryId: siteId, siteRoot, mapReplaced: true } };
     }
@@ -156,9 +154,6 @@ export function prepareEvolutionSandbox(repository, lore, { chatId, command, sit
         if (summary) set('map', 'mapEvolutionBacklogBySite', appendEvolutionBacklogEntry(state.mapEvolutionBacklogBySite,
             siteId, { kind: 'commit', at: timeLabel, elapsedMinutes: -1, operationId: prepared.operationId, summary }));
     }
-    // Only the map payload and transaction ledger are owned; never restore a whole book or extension object.
-    const patched = prepared.operations?.find(operation => operation.op === 'patch');
-    if (patched) patched.extensions = { [DUNGEON_MAP_OPERATION_IDS_KEY]: patched.extensions[DUNGEON_MAP_OPERATION_IDS_KEY] };
     return { componentWrites: writes, loreWrite: prepared.operations?.length ? {
         scopeId, operations: prepared.operations, expectedBookRevisions: prepared.expectedBookRevisions,
         expectedScopeRevision: lore.getScopeState(scopeId).revision,

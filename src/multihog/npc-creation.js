@@ -1,4 +1,5 @@
 import { MultihogStateError } from './errors.js';
+import { normalizeFieldsInput } from '../lorebooks/entity-fields.js';
 
 export function inspectNpcDestination(database, chatId, { bookId, newBookName } = {}) {
     const config = database.prepare(`SELECT revision, payload FROM multihog_components WHERE scope_type = 'campaign'
@@ -28,13 +29,19 @@ export function inspectNpcDestination(database, chatId, { bookId, newBookName } 
 }
 
 export function validateNpcDraft(draft) {
+    let fields = [];
+    if (draft?.fields !== undefined) {
+        try { fields = normalizeFieldsInput(draft.fields); }
+        catch { throw new MultihogStateError('NPC fields must be valid non-empty key/value pairs.', 'INVALID_NPC_DRAFT', 400); }
+    }
+    const content = typeof draft?.content === 'string' ? draft.content.trim() : '';
     if (!draft || typeof draft !== 'object' || Array.isArray(draft)
-        || Object.keys(draft).some(key => !['name', 'content', 'keywords'].includes(key))
+        || Object.keys(draft).some(key => !['name', 'content', 'fields', 'keywords'].includes(key))
         || typeof draft.name !== 'string' || !draft.name.trim() || draft.name.length > 200 || /[\x00-\x1f]/.test(draft.name)
-        || typeof draft.content !== 'string' || !draft.content.trim() || draft.content.length > 64_000
+        || typeof draft.content !== 'string' || (!content && !fields.length) || draft.content.length > 64_000
         || !Array.isArray(draft.keywords) || draft.keywords.length > 32
         || draft.keywords.some(key => typeof key !== 'string' || !key.trim() || key.length > 200 || /[\x00-\x1f]/.test(key))) {
         throw new MultihogStateError('A bounded NPC name, body and keyword list are required.', 'INVALID_NPC_DRAFT', 400);
     }
-    return { name: draft.name.trim(), content: draft.content.trim(), keywords: [...new Set(draft.keywords.map(key => key.trim()))] };
+    return { name: draft.name.trim(), ...(fields.length ? { fields } : {}), content, keywords: [...new Set(draft.keywords.map(key => key.trim()))] };
 }

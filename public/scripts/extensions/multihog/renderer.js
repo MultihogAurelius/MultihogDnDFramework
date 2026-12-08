@@ -958,7 +958,8 @@ export { getTimeOfDayInfo, renderDayNightBadge } from './src/features/day-night.
         // 1. Process [Rarity] tags. They hide the tag and color everything that follows them.
         const rarityRx = /\[(poor|common|uncommon|rare|epic|legendary|artifact|heirloom)\]\s*([\s\S]*)/gi;
         let processed = str.replace(rarityRx, (match, rarity, rest) => {
-            const color = RARITY_COLORS[rarity.toLowerCase()];
+            const tier = rarity.toLowerCase();
+            const color = `var(--rt-rarity-${tier}, ${RARITY_COLORS[tier]})`;
             // Recursively process 'rest' for any font tags, but skip rarity tags (already handled)
             const safeInner = escapeHtmlWithColor(rest);
             spans.push(`<span style="color:${color}">${safeInner}</span>`);
@@ -1525,7 +1526,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                     const nameMatch = html.match(/class="rt-entity-name"[^>]*>([^<]+)</);
                     if (!nameMatch) return html;
                     const entityName = decodeHtml(nameMatch[1].trim());
-                    const wrapped = wrapEntityHtml(entityName, html);
+                    const wrapped = wrapEntityHtml(entityName, html, (renderType === 'CHARACTER' || tag === 'CHARACTER') ? 'player' : 'actor');
                     if (tag === 'COMBAT' && defeatedCombatants.has(entityName.toLocaleLowerCase())) {
                         return `<div class="rt-combatant-defeated" data-defeated-combatant="${escapeHtml(entityName)}">${wrapped}</div>`;
                     }
@@ -2415,9 +2416,9 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                             <span>⛺ Benched Party (Tracks temporarily separated companions)</span>
                         </label>
                         <div>
-                        <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;" title="Alpha: builds a hidden location map before exploring a dungeon, ruin, town, or city. New maps use the server-owned CreateAreaMap tool and require function calling.">
+                        <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;" title="Builds a hidden location map before exploring a dungeon, ruin, town, or city. New maps use the server-owned CreateAreaMap tool and require function calling.">
                             <input type="checkbox" id="rt_onboarding_mod_dungeon_reality_and_hidden_mapping" />
-                            <span>🗺️ Persistent Maps (Alpha)</span>
+                            <span>🗺️ Persistent Maps</span>
                         </label>
                         </div>
                         <div style="display:flex;align-items:center;gap:6px;">
@@ -2466,7 +2467,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
         const detached = loadDetached();
 
         // Detached/single-module contexts deliberately bypass Display Groups.
-        // The BETA layer only changes the main rendered composition.
+        // Display Groups only change the main rendered composition.
         if (filterTag) {
             return renderSectionCard(filterTag, blocks, collapsed, detached, sectionPages, filterTag, uiOptions);
         }
@@ -3188,6 +3189,7 @@ export function renderQuestLog(quests, currentTime, collapsed, detached, filterT
                 case 'error': icon = 'fa-circle-exclamation'; color = '#e74c3c'; title = 'Error'; break;
                 case 'finish': icon = 'fa-circle-check'; color = '#2ecc71'; title = 'Finished'; break;
                 case 'start': icon = 'fa-play'; color = '#f1c40f'; title = 'Starting'; break;
+                case 'progress': icon = 'fa-hourglass-half'; title = 'Progress'; break;
             }
 
             const content = escapeHtml(step.content);

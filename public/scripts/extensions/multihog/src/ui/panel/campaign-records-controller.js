@@ -272,7 +272,6 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
                     }
                     _openEntries.add(item.id);
                     body.style.display = 'flex';
-                    entryHdr.style.background = 'rgba(255,255,255,0.05)';
                     entryHdr.parentElement?.classList.add('open');
                     readPane.style.display = 'none';
                     editPane.style.display = 'flex';
@@ -542,7 +541,8 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
                             folder.style.cssText = 'flex-shrink: 0; margin-bottom: 2px;';
 
                             const folderHdr = document.createElement('div');
-                            folderHdr.style.cssText = 'display:flex; align-items:center; gap:6px; padding:5px 6px; cursor:pointer; border-radius:4px; background:rgba(255,255,255,0.04);';
+                            folderHdr.className = 'rt-agent-folder-hdr';
+                            folderHdr.style.cssText = 'display:flex; align-items:center; gap:6px; padding:5px 6px; cursor:pointer; border-radius:4px;';
                             if (useNpcCardView) folderHdr.classList.add('rt-npc-folder-hdr');
                             if (useLocImageView) folderHdr.classList.add('rt-loc-folder-hdr');
                             folderHdr.innerHTML = `
@@ -980,8 +980,8 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
                                         }
                                     }
 
-                                    // Default: split by "::"
-                                    return item.label.split('::').map(p => p.trim()).filter(Boolean);
+                                    // Tree hierarchy comes from derived server path when present, else breadcrumb text.
+                                    return String(item.path || item.label || '').split('::').map(p => p.trim()).filter(Boolean);
                                 };
 
                                 const compareNodeKeys = (a, b, bookName) => {
@@ -1305,7 +1305,6 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
                                         });
                                         if (_openEntries.has(node.item.id)) {
                                             entryBody.style.display = 'flex';
-                                            entryHdr.style.background = 'rgba(255,255,255,0.05)';
                                             entryEl.classList.add('open');
                                         }
                                     }
@@ -1339,7 +1338,6 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
                                             if (/** @type {HTMLElement} */ (e.target).closest('.rt-agent-subfolder-toggle, .rt-agent-entry-delete, .rt-agent-entry-clean, .rt-agent-entry-edit, .rt-agent-entry-pin, .rt-agent-entry-view-npc, .rt-agent-entry-save-npc, .rt-agent-entry-view-loc, .rt-dungeon-map-badge, .rt-dungeon-map-delete, .rt-dungeon-map-create, .rt-dungeon-map-actions, .rt-loc-thumb-wrap')) return;
                                             const opening = entryBody.style.display === 'none';
                                             entryBody.style.display = opening ? 'flex' : 'none';
-                                            entryHdr.style.background = opening ? 'rgba(255,255,255,0.05)' : '';
                                             if (opening) {
                                                 _openEntries.add(node.item.id);
                                                 entryEl.classList.add('open');

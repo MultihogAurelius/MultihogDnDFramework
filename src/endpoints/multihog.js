@@ -396,6 +396,13 @@ router.post('/images/start', (request, response) => {
     } catch (error) { sendError(response, error); }
 });
 
+router.post('/images/scene/trigger', (request, response) => {
+    try {
+        const result = repositoryFor(request).images.queueCurrentScene(request.body || {});
+        response.status(result.queued ? 202 : 200).json(result);
+    } catch (error) { sendError(response, error); }
+});
+
 router.get('/images/status', (request, response) => {
     try { response.set('Cache-Control', 'no-store').json(repositoryFor(request).images.status()); }
     catch (error) { sendError(response, error); }

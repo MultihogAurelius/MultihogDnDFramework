@@ -186,7 +186,7 @@ describe('durable server Companion loop', () => {
         await worker(provider).waitForIdle();
         expect(state.getUtilityRun(queued.runId)).toMatchObject({ status: 'succeeded', output: { actions: [expect.objectContaining({ action: 'Map Updater', success: true })] } });
         const site = lore.catalog({ scopeId: chat.chatId }).find(entry => entry.label === 'Abbey');
-        expect(lore.readEntries([site.id])[0].entry.content).toContain('A posted notice.');
+        expect(JSON.stringify(lore.getMap(site.id).document)).toContain('A posted notice.');
     });
     test('a failed follow-up summary preserves the committed command receipt', async () => {
         const queued = queue(), base = model({ name: 'command_state_tracker', args: { instruction: 'Correct time.' } });

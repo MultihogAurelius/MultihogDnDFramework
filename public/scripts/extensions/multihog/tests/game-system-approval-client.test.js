@@ -57,6 +57,25 @@ describe('atomic acknowledged Game System approval client', () => {
         await store.initializeSqliteStateStore({ chatId: 'original' });
     });
     const context = () => ({ chat: { chatId: 'original', revision: 8 }, globalView: { revision: 4 }, campaignView: { revision: 2 } });
+    it.each(['control-room/commit', 'skeleton/sources/commit'])('a missing chat in %s leaves editors and navigation available', async route => {
+        const original = service.post.getMockImplementation();
+        service.post.mockImplementation((url, body) => url === `/api/multihog/${route}`
+            ? Promise.resolve(new Response(JSON.stringify({ error: 'Chat not found.', code: 'CHAT_NOT_FOUND' }), { status: 404 }))
+            : original(url, body));
+        const operations = [{ type: 'section-enabled', key: 'base:loot', enabled: false }];
+        const save = route.startsWith('control-room')
+            ? store.commitControlRoomValues(operations, { context: context(), mutationId: 'missing-chat' })
+            : store.commitSkeletonSources({ chatId: 'original', mutationId: 'missing-chat' });
+        await expect(save).rejects.toMatchObject({ status: 404, code: 'CHAT_NOT_FOUND' });
+        expect(service.failWrite).not.toHaveBeenCalled();
+        expect(service.finishWrite).toHaveBeenCalledWith({ mutationId: 'missing-chat' });
+        expect(store.getStateStoreStatus().unsafe).toBe(false);
+        await store.flushStateSaves();
+        await store.ensureDatabaseCampaignLoaded('another');
+        service.post.mockImplementation(original);
+        await expect(store.commitControlRoomValues(operations, { context: { ...context(), chat: { chatId: 'another', revision: 1 } },
+            mutationId: 'new-review' })).resolves.toMatchObject({ ok: true, chatId: 'another' });
+    });
     it('the registered theme picker drain commits without recursively draining itself', async () => {
         const original = service.post.getMockImplementation(), operation = { type: 'patch', values: { accent: '#123456' } };
         service.post.mockImplementation((url, body) => {
@@ -143,6 +162,17 @@ describe('atomic acknowledged Game System approval client', () => {
         expect(posted).toEqual([{ cartridgeId: 'stored', groups: ['stateTracker'], chatId: 'original',
             expectedChatRevision: 8, expectedGlobalRevision: 4, expectedCampaignRevision: 2, mutationId: 'load' }]);
         expect(store.readStateComponent('campaign-config', { fields: ['narrativePacing'] }).value.narrativePacing).toBe('downtime');
+    });
+    it('a rejected cartridge load leaves the settings queue available for another action', async () => {
+        const original = service.post.getMockImplementation();
+        service.post.mockImplementation((url, body) => url === '/api/multihog/cartridges/load'
+            ? Promise.resolve(new Response(JSON.stringify({ error: 'Invalid cartridge.', code: 'INVALID_CARTRIDGE_LOAD' }), { status: 400 }))
+            : original(url, body));
+        await expect(store.loadCartridgeValues('stored', ['cyoa'], { context: context(), mutationId: 'invalid-load' }))
+            .rejects.toMatchObject({ code: 'INVALID_CARTRIDGE_LOAD', status: 400 });
+        expect(service.finishWrite).toHaveBeenCalledWith({ mutationId: 'invalid-load' });
+        expect(service.failWrite).not.toHaveBeenCalled();
+        await expect(store.flushStateSaves()).resolves.toBeUndefined();
     });
     it('a forged cartridge acknowledgement blocks further writes', async () => {
         const original = service.post.getMockImplementation();

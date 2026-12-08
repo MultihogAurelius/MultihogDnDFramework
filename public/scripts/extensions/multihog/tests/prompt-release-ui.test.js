@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../../../popup.js', () => ({ Popup: { show: { confirm: vi.fn() } }, POPUP_RESULT: { AFFIRMATIVE: 1, CUSTOM1: 2, CUSTOM2: 3 } }));
 const mocks = vi.hoisted(() => ({ read: vi.fn(), identity: vi.fn(() => ({ state: 'loaded', chatId: 'a' })), refresh: vi.fn() }));
-vi.mock('../src/state/sqlite-state-store.js', () => ({ readStateComponent: mocks.read }));
+vi.mock('../src/state/sqlite-state-store.js', () => ({ readStateComponent: mocks.read, isDatabaseCampaignActive: () => true }));
 vi.mock('../../../chat-state-client.js', () => ({ getChatIdentity: mocks.identity }));
 vi.mock('../../../multihog/native-agent-configuration.js', () => ({ refreshNativeAgentConfiguration: mocks.refresh }));
 import { choosePromptRelease, renderPromptReleaseUi, installPromptReleaseUpdates } from '../../../multihog/prompt-release-ui.js';

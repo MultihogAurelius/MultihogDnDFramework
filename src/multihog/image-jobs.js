@@ -8,7 +8,7 @@ import { getRegisteredRecoveryLog } from '../user-state/recovery-log-registry.js
 import { readVisualSubject } from './visual-subjects.js';
 import { decodeImageImport, storeManagedMedia } from './managed-media.js';
 import { applyVisualReference, validateVisualReferences, visualReferenceBase } from './visual-references.js';
-import { prepareSceneArt } from './scene-art.js';
+import { prepareCurrentSceneArt, prepareSceneArt } from './scene-art.js';
 
 const ACTIVE_LIMIT = 32;
 const HISTORY_LIMIT = 128;
@@ -22,7 +22,7 @@ const hash = value => crypto.createHash('sha256').update(value).digest('hex');
 function publicRow(row, includeInput = false) {
     const input = JSON.parse(row.request_json);
     return { id: row.id, chatId: row.chat_id, request: includeInput ? input
-        : { model: input.model, allowFallback: input.allowFallback, target: input.target }, status: row.status,
+        : { source: input.source || 'pollinations', model: input.model, allowFallback: input.allowFallback, target: input.target }, status: row.status,
         revision: row.revision, attempts: row.attempt_count, nextAttemptAt: row.next_attempt_at,
         output: row.output_json ? JSON.parse(row.output_json) : null,
         error: row.error_json ? JSON.parse(row.error_json) : null, retryable: !input.schedulingError,
@@ -77,9 +77,11 @@ export class ImageJobRepository {
     }
 
     queue({ chatId = null, expectedChatRevision = null, expectedVisualRevision = null,
-        prompt, model = 'flux', allowFallback = true, target = null, mutationId }) {
+        source = 'pollinations', prompt, model = 'flux', allowFallback = true, target = null, mutationId }) {
+        if (!['pollinations', 'native'].includes(source)) invalid('Invalid image generator source.');
         if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 20_000) invalid('An image prompt of at most 20,000 characters is required.');
-        if (typeof model !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,63}$/i.test(model)) invalid('Invalid image model.');
+        if (source === 'pollinations' && (typeof model !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,63}$/i.test(model))) invalid('Invalid image model.');
+        if (source === 'native' && model !== undefined && model !== null && (typeof model !== 'string' || model.length > 160)) invalid('Invalid image model.');
         if (typeof allowFallback !== 'boolean') invalid('allowFallback must be boolean.');
         if (chatId !== null && (typeof chatId !== 'string' || !Number.isSafeInteger(expectedChatRevision) || expectedChatRevision < 1)) {
             invalid('Campaign image jobs require chatId and expectedChatRevision.', 'REVISION_CONTRACT_REQUIRED', 428);
@@ -91,7 +93,7 @@ export class ImageJobRepository {
             || typeof target.subjectChecksum !== 'string' || !/^[0-9a-f]{64}$/.test(target.subjectChecksum))) invalid('Invalid immutable image subject.');
         if (target && (!chatId
             || !Number.isSafeInteger(expectedVisualRevision) || expectedVisualRevision < 0)) invalid('Invalid campaign image target.');
-        const request = { chatId, expectedChatRevision, expectedVisualRevision, prompt, model, allowFallback,
+        const request = { chatId, expectedChatRevision, expectedVisualRevision, source, prompt, model: source === 'native' ? String(model || '') : model, allowFallback,
             target: target ? { subjectId: target.subjectId, subjectChecksum: target.subjectChecksum } : null };
         return this.#mutate(mutationId, { action: 'image.queue', ...request }, () => {
             if (chatId) {
@@ -137,7 +139,9 @@ export class ImageJobRepository {
             const prepared = prepareSceneArt(this.repository, run);
             if (!prepared) { this.database.exec('RELEASE scene_art_handoff'); return null; }
             if (this.database.prepare("SELECT count(*) n FROM multihog_image_jobs WHERE status IN ('queued', 'running', 'waiting_retry')").get().n >= ACTIVE_LIMIT) invalid('The image queue is full.', 'IMAGE_QUEUE_FULL', 429);
-            if (typeof prepared.request.model !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,63}$/i.test(prepared.request.model)) invalid('Invalid image model.');
+            const source = prepared.request.source || 'pollinations';
+            if (!['pollinations', 'native'].includes(source)) invalid('Invalid image generator source.');
+            if (source === 'pollinations' && (typeof prepared.request.model !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,63}$/i.test(prepared.request.model))) invalid('Invalid image model.');
             const id = crypto.randomUUID();
             this.database.prepare(`INSERT INTO multihog_image_jobs(id, chat_id, request_json, status, mutation_id, created_at, updated_at)
                 VALUES (?, ?, ?, 'queued', ?, ?, ?)`).run(id, run.chatId, json(prepared.request), `scene-art:${run.id}`, now, now);
@@ -163,6 +167,41 @@ export class ImageJobRepository {
         }
     }
 
+    /** Explicitly queue scene art for the campaign's current committed location when Real-Time Mode is enabled. */
+    queueCurrentScene({ chatId, expectedChatRevision, mutationId }) {
+        if (typeof chatId !== 'string' || !chatId.trim() || !Number.isSafeInteger(expectedChatRevision) || expectedChatRevision < 1) {
+            invalid('Current scene art requires chatId and expectedChatRevision.', 'REVISION_CONTRACT_REQUIRED', 428);
+        }
+        return this.#mutate(mutationId, { action: 'image.scene.trigger', chatId, expectedChatRevision }, () => {
+            const chat = this.database.prepare('SELECT revision, deleted_at FROM chats WHERE id = ?').get(chatId);
+            if (!chat || chat.deleted_at !== null) invalid('Chat not found.', 'CHAT_NOT_FOUND', 404);
+            if (chat.revision !== expectedChatRevision) throw new MultihogRevisionConflictError(expectedChatRevision, chat.revision);
+            const prepared = prepareCurrentSceneArt(this.repository, { chatId });
+            if (!prepared) return { queued: false, reason: 'not_needed' };
+            const pending = this.database.prepare(`SELECT count(*) AS n FROM multihog_image_jobs
+                WHERE status IN ('queued', 'running', 'waiting_retry')`).get().n;
+            if (pending >= ACTIVE_LIMIT) invalid('The image queue is full (32 pending jobs).', 'IMAGE_QUEUE_FULL', 429);
+            const source = prepared.request.source || 'pollinations';
+            if (!['pollinations', 'native'].includes(source)) invalid('Invalid image generator source.');
+            if (source === 'pollinations' && (typeof prepared.request.model !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,63}$/i.test(prepared.request.model))) {
+                invalid('Invalid image model.');
+            }
+            const id = crypto.randomUUID(), now = Date.now();
+            this.database.prepare(`INSERT INTO multihog_image_jobs(id, chat_id, request_json, status,
+                mutation_id, created_at, updated_at) VALUES (?, ?, ?, 'queued', ?, ?, ?)`).run(id, chatId, json(prepared.request), mutationId, now, now);
+            const visual = this.repository.getStoredComponent('campaign', chatId, 'visual');
+            const nextVisual = { ...visual.value, sceneArtCadence: prepared.cadence };
+            const payload = json(nextVisual), revision = visual.revision + 1;
+            this.database.prepare(`INSERT INTO multihog_components VALUES ('campaign', ?, 'visual', ?, ?, ?, ?, ?)
+                ON CONFLICT(scope_type, scope_id, component_name) DO UPDATE SET revision = excluded.revision,
+                payload = excluded.payload, checksum = excluded.checksum, mutation_id = excluded.mutation_id,
+                updated_at = excluded.updated_at`).run(chatId, revision, payload, hash(payload), `scene-art-cadence:${id}`, now);
+            this.#event(id, 'image:queued', mutationId, { visual: revision });
+            this.#prune(now);
+            return { queued: true, jobId: id, revision: 1, status: 'queued', required: false };
+        });
+    }
+
     renewLease({ jobId, leaseToken }) {
         return this.#mutate(`image-lease:${crypto.randomUUID()}`, { action: 'image.renew', jobId, leaseToken }, () => {
             const row = this.#row(jobId), now = Date.now();
@@ -182,7 +221,8 @@ export class ImageJobRepository {
             if (!request.automatic || !request.promptRequest || request.prompt) invalid('The prompt phase is not pending.');
             const subject = readVisualSubject(this.database, row.chat_id, request.target.subjectId);
             const visual = this.repository.getStoredComponent('campaign', row.chat_id, 'visual');
-            if (subject.checksum !== request.target.subjectChecksum || !isSelectedVariantForChat(this.database, request.variantId, row.chat_id)
+            if (subject.checksum !== request.target.subjectChecksum
+                || (request.variantId && !isSelectedVariantForChat(this.database, request.variantId, row.chat_id))
                 || json(visualReferenceBase(visual.value.visualReferences || {}, subject.id)) !== json(request.targetBase)) invalid('The original image target changed.', 'IMAGE_TARGET_CONFLICT', 409);
             request.prompt = prompt;
             this.database.prepare('UPDATE multihog_image_jobs SET request_json = ?, revision = revision + 1, updated_at = ? WHERE id = ?').run(json(request), now, jobId);
@@ -237,7 +277,7 @@ export class ImageJobRepository {
                     invalid('The image worker no longer owns this job.', 'IMAGE_LEASE_CONFLICT', 409);
                 }
                 if (error) {
-                    this.#failure(row, error, now, error.code !== 'IMAGE_SECRET_REQUIRED');
+                    this.#failure(row, error, now, !['IMAGE_SECRET_REQUIRED', 'IMAGE_SOURCE_UNCONFIGURED'].includes(error.code));
                     return { jobId };
                 }
                 if (!image?.content?.length || image.content.length > POLLINATIONS_IMAGE_MAX_BYTES

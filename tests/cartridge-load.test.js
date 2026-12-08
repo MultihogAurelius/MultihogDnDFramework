@@ -43,3 +43,29 @@ test('duplicate or unidentified catalog entries cannot replace committed definit
         expect(() => applyCartridgeLoad(resolvePromptSettings({}), { payload: { customFields } }, ['gameSystems'])).toThrow();
     }
 });
+
+test('saved timestamp IDs load as stable UUIDs with linked sections and activation intact', () => {
+    const snippetId = '1700000000000', systemId = '1700000000001';
+    const existingId = '498568fa-28bd-480a-a60b-b10d109d899c';
+    const stored = { payload: {
+        customSyspromptLibrary: [{ id: snippetId, scope: 'chat', enabled: true, content: '<custom>Rules</custom>' },
+            { id: existingId, scope: 'global', enabled: false }],
+        syspromptSectionOrder: [`lib:${snippetId}`, `lib:${existingId}`],
+        gameSystems: [{ id: systemId, scope: 'chat', enabled: true, syspromptLibraryId: snippetId }],
+    } };
+    const original = structuredClone(stored);
+    const settings = resolvePromptSettings({});
+    applyCartridgeLoad(settings, stored, ['stateTracker']);
+    const normalizedId = settings.syspromptSnippetDatabase[0].id;
+    expect(normalizedId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+    expect(settings.syspromptSnippetDatabase[1].id).toBe(existingId);
+    expect(settings.syspromptSectionOrder).toEqual([`lib:${normalizedId}`, `lib:${existingId}`]);
+    expect(settings.setup.syspromptSnippetStates[normalizedId]).toBe(true);
+    applyCartridgeLoad(settings, stored, ['gameSystems']);
+    expect(settings.gameSystemDatabase[0].syspromptLibraryId).toBe(normalizedId);
+    const repeated = resolvePromptSettings({});
+    applyCartridgeLoad(repeated, stored, ['stateTracker', 'gameSystems']);
+    expect(repeated.syspromptSnippetDatabase).toEqual(settings.syspromptSnippetDatabase);
+    expect(repeated.gameSystemDatabase).toEqual(settings.gameSystemDatabase);
+    expect(stored).toEqual(original);
+});

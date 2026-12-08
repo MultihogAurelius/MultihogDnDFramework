@@ -30,7 +30,7 @@ The altar is visibly scorched.`,
         const updaterSource = readFileSync(new URL('../../../../../src/multihog/map-updater-executor.js', import.meta.url), 'utf8');
         const updaterPrompt = readFileSync(new URL('../map-updater-prompt.js', import.meta.url), 'utf8');
         expect(routerSource).not.toContain('scanAssistantOutputForKeywords');
-        expect(contextSource).toContain('lorebookVisibleContent(row.entry.content)');
+        expect(contextSource).toContain('lorebookVisibleContent(row.entry.content, row.fields)');
         expect(executorSource).not.toContain("name: 'inspect_map'");
         expect(executorSource).not.toContain('commitProperties.map');
         expect(contextSource).toContain('Map occupancy is maintained by the Map Updater');
@@ -41,7 +41,7 @@ The altar is visibly scorched.`,
         expect(hookSource).not.toContain('runMapUpdaterPass');
         expect(contextSource).toContain('isLocationMappingEnabled(settings)');
         expect(immersionSource).toContain('isLocationMappingEnabled(s)');
-        expect(defaultsSource).toContain('private \\`[MAP]...[/MAP]\\`');
+        expect(defaultsSource).toContain('stored separately in relational dungeon maps');
         expect(defaultsSource).toContain('maintained by the Map Updater');
         expect(updaterSource).toContain('MAX_CORRECTION_ATTEMPTS = 1');
         expect(updaterSource).toContain('prepareDungeonMapTransaction');

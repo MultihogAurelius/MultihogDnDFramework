@@ -188,6 +188,9 @@ export function buildGenerationProfileDraft(connection = {}) {
             return null;
         }
     }
+    if (source === 'siliconflow' && settings.siliconflow_endpoint === 'cn') {
+        config.endpoint = 'https://api.siliconflow.cn/v1/chat/completions';
+    }
     const temperature = connection.temperature ?? settings.temp_openai;
     const maxTokens = connection.max_tokens ?? settings.openai_max_tokens;
     if (temperature != null && Number.isFinite(Number(temperature))) config.temperature = Number(temperature);
@@ -273,7 +276,8 @@ function snapshotKey(data) {
             mes: asChatMessageText(data?.draft?.payload?.mes),
             error: data?.error || null,
             selectedVariantId: data?.selectedVariantId || null,
-            jobs: (Array.isArray(data?.jobs) ? data.jobs : []).map(job => `${job?.id}:${job?.status}`),
+            activitySequence: data?.activity?.at(-1)?.sequence || 0,
+            jobs: (Array.isArray(data?.jobs) ? data.jobs : []).map(job => `${job?.id}:${job?.status}:${job?.attempts}`),
         });
     } catch {
         return '';
@@ -840,8 +844,10 @@ async function startServerManualTask(queueUrl, { profileId, expectedProfileRevis
     return { ...queued, mode: 'manual', ...stream };
 }
 
-export function abortServerGeneration(runId, { expectedRevision, mutationId = crypto.randomUUID(), ...options } = {}) {
-    return postJson(`/api/generation/${runId}/abort`, { expectedRevision, mutationId }, options);
+export function abortServerGeneration(runId, { expectedRevision, mutationId = crypto.randomUUID(), cancelPostTurn = false, ...options } = {}) {
+    return postJson(`/api/generation/${runId}/abort`, {
+        expectedRevision, mutationId, ...(cancelPostTurn ? { cancelPostTurn: true } : {}),
+    }, options);
 }
 
 export function retryServerGeneration(runId, { expectedRevision, mutationId = crypto.randomUUID(), ...options } = {}) {

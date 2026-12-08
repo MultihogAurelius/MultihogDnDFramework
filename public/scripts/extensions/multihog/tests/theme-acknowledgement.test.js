@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
-const services = vi.hoisted(() => ({ read: vi.fn(), commit: vi.fn(), send: vi.fn(), apply: vi.fn() }));
+const services = vi.hoisted(() => ({ read: vi.fn(), commit: vi.fn(), send: vi.fn(), apply: vi.fn(), brightness: vi.fn() }));
 vi.mock('../src/state/sqlite-state-store.js', () => ({ readStateComponent: services.read, commitGlobalValues: services.commit }));
 vi.mock('../../../multihog/theme-generation-client.js', () => ({ generateTrackerTheme: services.send }));
-vi.mock('../src/ui/panel/panel-appearance.js', () => ({ applyTrackerThemeToDom: services.apply }));
+vi.mock('../src/ui/panel/panel-appearance.js', () => ({
+    applyTrackerThemeToDom: services.apply, applyLightThemeBrightnessToDom: services.brightness,
+}));
 
 const keys = ['bg', 'blur', 'border', 'text', 'text-muted', 'font', 'font-mono', 'accent', 'accent-dim',
     'accent-bg', 'card-border', 'shadow', 'header-bg', 'card-bg', 'card-header'];
@@ -31,7 +33,7 @@ describe('acknowledged theme actions', () => {
         ]);
         vi.stubGlobal('document', { getElementById: id => fields.get(id), createElement: () => ({ style: {} }),
             head: { appendChild: element => fields.set(element.id, element) } });
-        vi.stubGlobal('toastr', { success: vi.fn(), info: vi.fn() });
+        vi.stubGlobal('toastr', { success: vi.fn(), info: vi.fn(), error: vi.fn() });
         module = await import('../theme-manager.js');
     });
     afterEach(() => vi.unstubAllGlobals());
@@ -96,6 +98,26 @@ describe('acknowledged theme actions', () => {
         await expect(module.selectTrackerTheme('rt-theme-fantasy')).rejects.toThrow('Rejected');
         expect(services.apply).not.toHaveBeenCalled();
         expect(value.trackerTheme).toBe('rt-theme-native');
+    });
+
+    it('previews brightness locally, commits it by revision, and restores the saved value after a rejected write', async () => {
+        value.lightThemeBrightness = 94;
+        const listeners = new Map();
+        const slider = { valueAsNumber: 80, addEventListener: (type, cb) => listeners.set(type, cb) };
+        fields.set('rpg_tracker_light_brightness', slider);
+        module.bindLightThemeBrightness();
+        expect(services.brightness).toHaveBeenLastCalledWith(94);
+        listeners.get('input')();
+        expect(services.brightness).toHaveBeenLastCalledWith(80);
+        expect(services.commit).not.toHaveBeenCalled();
+        await listeners.get('change')();
+        expect(services.commit).toHaveBeenCalledWith({ lightThemeBrightness: 80 }, { expectedRevision: 9 });
+        expect(value.lightThemeBrightness).toBe(80);
+        slider.valueAsNumber = 86;
+        services.commit.mockRejectedValueOnce(new Error('Rejected'));
+        await listeners.get('change')();
+        expect(services.brightness).toHaveBeenLastCalledWith(80);
+        expect(slider.disabled).toBe(false);
     });
 
     it('has no flat settings or runtime-action authority', () => {

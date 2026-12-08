@@ -2,7 +2,7 @@ import { Popup, POPUP_RESULT } from '../popup.js';
 import { appStateClient } from '../app-state-client.js';
 import { createPromptReleaseController } from './prompt-release-controller.js';
 import { PROMPT_DEFAULTS_CATEGORIES, PROMPT_DEFAULTS_CATEGORY_LABELS } from '../extensions/multihog/src/state/factory-and-diff.js';
-import { readStateComponent } from '../extensions/multihog/src/state/sqlite-state-store.js';
+import { isDatabaseCampaignActive, readStateComponent } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { getChatIdentity } from '../chat-state-client.js';
 import { refreshNativeAgentConfiguration } from './native-agent-configuration.js';
 import { refreshPromptConfigurationViews } from './prompt-configuration-views.js';
@@ -50,7 +50,7 @@ export function renderPromptReleaseUi(root = globalThis.document) {
     }
     const config = root.getElementById('rpg_narrator_config_block'); if (config) config.style.display = global.customSysprompt ? 'none' : '';
     const chat = getChatIdentity();
-    if (chat.state === 'loaded') {
+    if (chat.state === 'loaded' && isDatabaseCampaignActive(chat.chatId)) {
         const campaign = readStateComponent('campaign-config', { chatId: chat.chatId, fields: ['systemPromptTemplate', 'userPromptSuffix'] });
         if (campaign.scopeId !== chat.chatId) throw new Error('The prompt campaign is not loaded.');
         for (const [id, value] of [['rpg_tracker_core_prompt', global.fullReviewStateMode ? FULL_REVIEW_STATE_SYSTEM_PROMPT : campaign.value.systemPromptTemplate],
@@ -72,11 +72,13 @@ export function installPromptReleaseUpdates(root = globalThis.document, { create
     const button = root.getElementById('rpg_tracker_btn_upgrade_changed_prompts');
     if (bindings.has(root)) return bindings.get(root);
     const onPending = pending => { if (button) { button.style.display = pending ? '' : 'none'; button.classList.toggle('rt-prompt-upgrade-pending', pending); button.setAttribute('aria-hidden', pending ? 'false' : 'true'); } };
-    const controller = create({ choose, saveCartridge, onPending, onSaved: (result, { startup } = {}) => { render(); if (!startup || result.categories.length) notify(result); } });
+    const controller = create({ choose, saveCartridge, onPending, onSaved: (result, { startup, reviewed } = {}) => { render(); if (!startup || reviewed || result.categories.length) notify(result); } });
     const failed = error => { onPending(true); report(error); };
     const review = () => { void controller.review().catch(failed); };
     button?.addEventListener('click', review);
-    ready(() => { void controller.startup().catch(failed); });
-    const record = { controller, dispose() { button?.removeEventListener('click', review); bindings.delete(root); } };
+    const startup = new Promise(resolve => {
+        ready(() => { void controller.startup().catch(failed).finally(resolve); });
+    });
+    const record = { controller, startup, dispose() { button?.removeEventListener('click', review); bindings.delete(root); } };
     bindings.set(root, record); return record;
 }

@@ -56,6 +56,10 @@ function assertWizardView(signal) {
 
 function reportGameSystemSaveError(label, error) {
     console.error(`[Multihog] Could not save ${label}:`, error);
+    if (error.code === 'CHAT_NOT_FOUND') {
+        toastr.error(`${label} was not saved. Open an existing chat and reopen the editor.`, 'Multihog');
+        return;
+    }
     toastr.error(`${label} was not saved. Reload before editing again.`, 'Multihog');
 }
 

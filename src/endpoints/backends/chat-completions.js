@@ -2114,19 +2114,16 @@ router.post('/status', async function (request, statusResponse) {
             }
 
             if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.OPENROUTER && Array.isArray(data?.data)) {
-                let models = [];
-
-                data.data.forEach(model => {
-                    const context_length = model.context_length;
-                    const tokens_dollar = Number(1 / (1000 * model.pricing?.prompt));
-                    const tokens_rounded = (Math.round(tokens_dollar * 1000) / 1000).toFixed(0);
-                    models[model.id] = {
-                        tokens_per_dollar: tokens_rounded + 'k',
-                        context_length: context_length,
-                    };
-                });
-
-                console.info('Available OpenRouter models:', models);
+                if (getConfigValue('logging.openRouterModelList', true, 'boolean')) {
+                    const models = Object.fromEntries(data.data.map(model => {
+                        const tokensPerDollar = 1 / (1000 * model.pricing?.prompt);
+                        return [model.id, {
+                            tokens_per_dollar: (Math.round(tokensPerDollar * 1000) / 1000).toFixed(0) + 'k',
+                            context_length: model.context_length,
+                        }];
+                    }));
+                    console.info('Available OpenRouter models:', models);
+                }
             } else if (request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.MISTRALAI) {
                 const models = data?.data;
                 console.info(models);

@@ -117,18 +117,39 @@ export function resolveCurrentLocationPath(rawText, allPaths, opts = {}) {
     const activeLeaf = leafCandidates.find(p => activeSet.has(p));
     if (activeLeaf) return activeLeaf;
 
-    if (inputTokens.length > 1) {
+    if (inputTokens.length > 1 && !opts._recursing) {
         const parentTokens = inputTokens.slice(0, -1);
         const parentHint = parentTokens.join(' ');
         const hinted = resolveCurrentLocationPath(
             `${parentHint} ${leafCandidates[0].split(' :: ').pop()}`,
             leafCandidates,
-            { activeLocPaths: opts.activeLocPaths },
+            { activeLocPaths: opts.activeLocPaths, _recursing: true },
         );
         if (hinted) return hinted;
     }
 
     return leafCandidates.sort((a, b) => b.split(' :: ').length - a.split(' :: ').length)[0];
+}
+
+/**
+ * Resolve a raw Location footer string to an immutable Location entry (`{ id, path, label }`).
+ * Uses the exact same matching order as `resolveCurrentLocationPath`, then maps the
+ * matched canonical path back to the unique entry row when unambiguous.
+ */
+export function resolveLocationEntry(rawLocationText, locationEntries, opts = {}) {
+    const entries = (locationEntries || []).map(row => ({
+        ...row,
+        normalizedPath: normalizeLocationPath(row.path || row.label),
+    })).filter(row => row.normalizedPath);
+    if (!entries.length) return null;
+    const activeIds = new Set(opts.activeIds || []);
+    const activeLocPaths = opts.activeLocPaths || entries.filter(row => activeIds.has(row.id)).map(row => row.normalizedPath);
+    const resolvedPath = resolveCurrentLocationPath(rawLocationText, entries.map(row => row.normalizedPath), { activeLocPaths });
+    if (!resolvedPath) return null;
+    const matches = entries.filter(row => row.normalizedPath === resolvedPath);
+    if (matches.length !== 1) return null;
+    const { normalizedPath: _ignored, ...entry } = matches[0];
+    return entry;
 }
 
 /**

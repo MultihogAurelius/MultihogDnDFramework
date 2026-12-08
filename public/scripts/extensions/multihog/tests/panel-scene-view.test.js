@@ -8,7 +8,8 @@ vi.mock('../../../popup.js', () => ({ callGenericPopup: vi.fn(), POPUP_TYPE: { T
 vi.mock('../../../../script.js', () => ({ getRequestHeaders: () => ({}) }));
 vi.mock('../map-evolution.js', () => ({ loadMappedEvolutionSite: vi.fn(), runMapEvolutionPass: vi.fn() }));
 vi.mock('../../../multihog/scene-state.js', () => ({ readSceneViewState: vi.fn() }));
-vi.mock('../immersion.js', () => ({ buildImmersionSceneState: vi.fn(), loadLocationEntryByPath: vi.fn(), loadNpcEntryByKey: vi.fn(), renderImmersionViewHtml: vi.fn() }));
+vi.mock('../immersion.js', () => ({ buildImmersionSceneState: vi.fn(), getCurrentLocationText: memo => memo,
+    loadLocationEntryByPath: vi.fn(), loadNpcEntryByKey: vi.fn(), renderImmersionViewHtml: vi.fn() }));
 vi.mock('../../../multihog/visual-settings-dialogs.js', () => ({ showLocationImageSettingsMenu: vi.fn() }));
 import { readFileSync } from 'node:fs';
 import { createSceneViewController } from '../src/ui/panel/panel-scene-view.js';
@@ -48,6 +49,22 @@ function mountController(settings, extra = {}) {
 }
 
 describe('Scene View controller', () => {
+    it('sets chat scene art from the current location and clears it when the location or preference changes', async () => {
+        const settings = { enabled: true, locationImages: true, portraitAutoApplyLocationBackground: true, currentMemo: 'Ward' };
+        const setChatBackground = vi.fn();
+        const { controller } = mountController(settings, {
+            buildImmersionSceneState: async () => ({ rawLocationText: 'Ward', locationImage: '/ward.png' }), setChatBackground,
+        });
+        await controller.refreshImmersionView();
+        expect(setChatBackground).toHaveBeenLastCalledWith('/ward.png');
+        settings.currentMemo = 'Harbor';
+        await controller.refreshImmersionView();
+        expect(setChatBackground).toHaveBeenLastCalledWith('');
+        settings.currentMemo = 'Ward';
+        settings.portraitAutoApplyLocationBackground = false;
+        await controller.refreshImmersionView();
+        expect(setChatBackground).toHaveBeenLastCalledWith('');
+    });
     it('does not lend the previous mounted panel map availability to a replacement', async () => {
         let panel;
         const setup = mountController({ locationImages: false, agentImmersionMode: true }, {
@@ -88,6 +105,31 @@ describe('Scene View controller', () => {
         const heroHandler = source.slice(heroStart, npcStart);
         expect(heroHandler).toContain('await showLocationImageSettingsMenu(');
         expect(heroHandler).not.toContain('_rpgAgentOpenLocationDetail');
+    });
+
+    it('clicking an unresolved scene location hero opens location image controls directly', async () => {
+        const listeners = {};
+        const hero = {
+            getAttribute: name => (name === 'data-loc-raw' ? 'Corver City, Lower Fenn, White Investigations Office' : null),
+            addEventListener: (event, fn) => { listeners[event] = fn; },
+        };
+        const showMenu = vi.fn(async () => {});
+        const setup = mountController({ locationImages: true, agentImmersionMode: true }, {
+            buildImmersionSceneState: async () => ({ rawLocationText: 'Corver City, Lower Fenn, White Investigations Office', locationImagesEnabled: true }),
+            renderImmersionViewHtml: () => '<div class="rt-immersion-hero-wrap"></div>',
+            showLocationImageSettingsMenu: showMenu,
+        });
+        setup.immersion.querySelector = sel => (sel === '.rt-immersion-hero-wrap' ? hero : null);
+        await setup.controller.refreshImmersionView();
+        expect(typeof listeners.click).toBe('function');
+        listeners.click();
+        await Promise.resolve();
+        expect(showMenu).toHaveBeenCalledWith(
+            'Corver City, Lower Fenn, White Investigations Office',
+            expect.any(Function),
+            '',
+            {},
+        );
     });
 
     it('restores a map graph viewport after the refresh replaces its scroll container', () => {

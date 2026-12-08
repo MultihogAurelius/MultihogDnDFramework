@@ -8,6 +8,7 @@ export const PANEL_CONFIGURATION_CONTROLS = Object.freeze([
 /** Native preferences use the same owning queues as the agent settings. */
 export const GENERAL_CONFIGURATION_CONTROLS = [
     ['rpg_tracker_debug', 'debugMode', 'checkbox'],
+    ['rpg_tracker_debug_reply_saved', 'showReplySavedBanner', 'checkbox'],
     ['rpg_tracker_animate_all_custom_bars', 'animateAllCustomBarChanges', 'checkbox'],
     ['rpg_tracker_ctx_worldinfo', 'ctxWorldInfo', 'checkbox'],
     ['rpg_tracker_chat_link_enabled', 'chatLinkEnabled', 'checkbox'],

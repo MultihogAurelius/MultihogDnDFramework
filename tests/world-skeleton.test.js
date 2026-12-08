@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, test } from '@jest/globals';
 import { AppStateRepository } from '../src/app-state/repository.js';
 import { ChatStateRepository } from '../src/chat-state/repository.js';
 import { LorebookRepository } from '../src/lorebooks/repository.js';
+import { upgradeEmbeddedMaps } from '../src/lorebooks/map-store.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
 import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js';
 import { executeWorldProgressionJob } from '../src/multihog/world-progression-executor.js';
@@ -48,8 +49,12 @@ describe('atomic scoped Skeleton generation', () => {
         profile = state.saveGenerationProfile({ name: 'World', provider: 'openai', config: { model: 'seed-model' }, secretRefs: {}, expectedRevision: 0, mutationId: 'profile' });
         lore.replaceBook(book, { customBook: 'keep', entries: {
             0: { comment: 'LOCATION: Old seed', content: '[Day 0 Baseline]\nOld macro premise.', extensions: { rpgSkeleton: true, rpgCategory: 'LOC' } },
-            1: { comment: 'Ordinary canon', content: 'Harbor council.\n[MAP]PRIVATE_GEOMETRY', custom: 42, key: ['harbor'], extensions: { rpgCategory: 'FAC' } },
-        } }, { scopeId: chat.chatId }); seed = seeds()[0].id;
+            1: { comment: 'Ordinary canon', content: 'Harbor council.', custom: 42, key: ['harbor'], extensions: { rpgCategory: 'FAC' } },
+            2: { comment: 'Secret Fortress', content: `Gatehouse.\n\n[MAP]\n${JSON.stringify({ version: 3, site: 'Secret Fortress', kind: 'DUNGEON',
+                areas: [{ id: 'gate', name: 'PRIVATE_GEOMETRY', knowledge: 'UNREVEALED', geometry: ['PRIVATE_GEOMETRY room.'], connections: [] }], assets: [] })}\n[/MAP]`, extensions: { rpgCategory: 'LOC' } },
+        } }, { scopeId: chat.chatId });
+        upgradeEmbeddedMaps(lore.database);
+        seed = seeds()[0].id;
         field('worldProgressionSkeletonAtmosphereSummary', 'Broad canal society.');
         const scope = lore.getScopeState(chat.chatId);
         lore.saveScopeState({ scopeId: chat.chatId, expectedRevision: scope.revision, mutationId: 'pins', state: {
@@ -70,7 +75,9 @@ describe('atomic scoped Skeleton generation', () => {
         expect(seeds()).toHaveLength(3); expect(seeds().map(row => row.id)).not.toContain(seed);
         for (const row of lore.readEntries(seeds().map(row => row.id))) expect(row.entry).toMatchObject({ disable: true, key: [], extensions: { rpgSkeleton: true } });
         const canon = Object.values(lore.getBook(book).entries).find(entry => entry.comment === 'Ordinary canon');
-        expect(canon).toMatchObject({ custom: 42, key: ['harbor'] }); expect(canon.content).toContain('PRIVATE_GEOMETRY');
+        expect(canon).toMatchObject({ custom: 42, key: ['harbor'] });
+        const fortressId = lore.catalog({ scopeId: chat.chatId }).find(row => row.label === 'Secret Fortress').id;
+        expect(JSON.stringify(lore.getMap(fortressId).document)).toContain('PRIVATE_GEOMETRY');
         expect(lore.getBook(book).customBook).toBe('keep'); expect(lore.getScopeState(chat.chatId).value.pinnedRouterKeys).toEqual([]);
         expect(chats.getChat(chat.chatId)).toEqual(beforeChat); expect(state.getComponent('campaign', chat.chatId, 'map')).toEqual(map);
         expect(lore.listHistory(chat.chatId)).toHaveLength(1); expect(lore.verifySearchIndex()).toBe(true);

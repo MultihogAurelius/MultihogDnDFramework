@@ -204,9 +204,9 @@ describe('Map Architect component', () => {
         expect(executor).toContain('resolveArchitectInclusions');
         expect(executor).toContain('architectInclusionErrors');
         expect(persistence).toContain('promoteHostedPeerAsset');
-        expect(persistence).toContain('reparentHostedLocationEntries');
+        expect(persistence).toContain('nextParentId');
         expect(persistence).toContain('stampHostedPeerDocument');
-        expect(persistence).toContain('ensureHostCoreMirror');
+        expect(persistence).toContain('setFields');
         expect(persistence).toContain('locationKeysForNewRoot');
         expect(hosting).toContain('is already hosted inside');
     });

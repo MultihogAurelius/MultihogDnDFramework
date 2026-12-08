@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildHostedPeerBrief, buildHostedPeerSitePath, ensureHostCoreMirror, reparentHostedLocationEntries, stampHostedPeerDocument } from '../map-hosting.js';
-import { getDungeonMapAttachment, parseDungeonMapDocument } from '../dungeon-reality.js';
+import { buildHostedPeerBrief, buildHostedPeerSitePath, promoteHostedPeerAsset, stampHostedPeerDocument } from '../map-hosting.js';
 
 const host = {
     version: 3,
@@ -49,68 +48,15 @@ describe('nested map hosting', () => {
         );
     });
 
-    it('reparents an absorbed peer root and all descendant Location breadcrumbs', () => {
-        const root = { comment: 'Flooded Sewers', key: ['Flooded Sewers', 'sewer'] };
-        const child = { comment: 'Flooded Sewers :: Treatment Grate', key: ['Treatment Grate'] };
-        const grandchild = { comment: 'Flooded Sewers :: Treatment Grate :: Pump Room', key: ['Pump Room'] };
-        const unrelated = { comment: 'Flooded Sewers Annex', key: ['Flooded Sewers Annex'] };
-        const entries = { 1: root, 2: child, 3: grandchild, 4: unrelated };
-
-        expect(reparentHostedLocationEntries(
-            entries,
-            root,
-            'Rustport :: Dock Ward :: Flooded Sewers',
-            'Flooded Sewers',
-        )).toBe(true);
-        expect(root.comment).toBe('Rustport :: Dock Ward :: Flooded Sewers');
-        expect(root.key.slice(0, 2)).toEqual(['Flooded Sewers', 'Rustport :: Dock Ward :: Flooded Sewers']);
-        expect(child.comment).toBe('Rustport :: Dock Ward :: Flooded Sewers :: Treatment Grate');
-        expect(grandchild.comment).toBe('Rustport :: Dock Ward :: Flooded Sewers :: Treatment Grate :: Pump Room');
-        expect(unrelated.comment).toBe('Flooded Sewers Annex');
-    });
-
-    it('rebases mapped descendant site and host metadata with the parent breadcrumb', () => {
-        const root = {
-            comment: 'Flooded Sewers',
-            key: ['Flooded Sewers'],
-            content: `[CORE]\nStandalone sewers.\n[/CORE]\n[MAP]\n${JSON.stringify({ version: 3, site: 'Flooded Sewers', kind: 'DUNGEON', areas: [], assets: [] })}\n[/MAP]`,
+    it('promotes an existing BUILDING asset to SUBDUNGEON and stamps peers without mutating the peer', () => {
+        const hostWithAsset = {
+            ...host,
+            assets: [{ id: 'sewers', kind: 'BUILDING', name: 'Flooded Sewers', location: 'dock-ward', state: 'LOCKED' }],
         };
-        const childSite = 'Flooded Sewers :: Pump Room :: Bone Vault';
-        const child = {
-            comment: childSite,
-            key: ['Bone Vault'],
-            content: `[CORE]\nA hidden vault.\nHost Site: Flooded Sewers\nHost Brief: Contained in Flooded Sewers, Pump Room. Exit returns there.\n[/CORE]\n[MAP]\n${JSON.stringify({
-                version: 3,
-                site: childSite,
-                kind: 'DUNGEON',
-                hostSite: 'Flooded Sewers',
-                hostBrief: 'Contained in Flooded Sewers, Pump Room. Exit returns there.',
-                areas: [],
-                assets: [],
-            })}\n[/MAP]`,
-        };
-        const entries = { 1: root, 2: child };
-        reparentHostedLocationEntries(entries, root, 'Rustport :: Dock Ward :: Flooded Sewers', 'Flooded Sewers');
-        const attachment = getDungeonMapAttachment(child);
-        const document = parseDungeonMapDocument(attachment.content, attachment.siteRoot).document;
-        expect(document.site).toBe('Rustport :: Dock Ward :: Flooded Sewers :: Pump Room :: Bone Vault');
-        expect(document.hostSite).toBe('Rustport :: Dock Ward :: Flooded Sewers');
-        expect(document.hostBrief).toContain('Contained in Rustport :: Dock Ward :: Flooded Sewers, Pump Room.');
-        expect(child.content).toContain('Host Site: Rustport :: Dock Ward :: Flooded Sewers');
-    });
+        const promoted = promoteHostedPeerAsset(hostWithAsset, 'Flooded Sewers', 'SUBDUNGEON', 'dock-ward', 'Brine sewers.');
+        expect(promoted.kind).toBe('SUBDUNGEON');
+        expect(hostWithAsset.assets[0].kind).toBe('SUBDUNGEON');
 
-    it('mirrors host lines inside CORE idempotently without disturbing other lore', () => {
-        const content = '[CORE]\nA hidden sewer network.\n[/CORE]\n[NOTES]\nKeep this.\n[/NOTES]';
-        const once = ensureHostCoreMirror(content, 'Rustport', buildHostedPeerBrief(host, asset));
-        const twice = ensureHostCoreMirror(once, 'Rustport', buildHostedPeerBrief(host, asset));
-        expect(twice).toBe(once);
-        expect(once.match(/Host Site:/g)).toHaveLength(1);
-        expect(once.match(/Host Brief:/g)).toHaveLength(1);
-        expect(once).toContain('A hidden sewer network.');
-        expect(once).toContain('[NOTES]\nKeep this.\n[/NOTES]');
-    });
-
-    it('stamps DUNGEON/INTERIOR peers and rejects settlements or conflicting re-hosts', () => {
         const peer = { version: 3, site: 'Flooded Sewers', kind: 'DUNGEON', areas: [], assets: [] };
         expect(stampHostedPeerDocument(peer, host, asset)).toMatchObject({
             kind: 'DUNGEON',

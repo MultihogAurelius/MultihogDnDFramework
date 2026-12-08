@@ -5,7 +5,7 @@ import { captureChatSetupRecord, removeChatSetupCatalogEntries, setChatSetupItem
     setChatSetupItemScope, syncChatSetupCatalogs } from '../../public/scripts/extensions/multihog/src/state/chat-setup.js';
 
 const fail = message => { throw new MultihogStateError(message, 'INVALID_CUSTOM_MODULE_OPERATION', 400); };
-const uuid = value => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+const uuid = value => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[48][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 const fields = { tag: 64, label: 160, icon: 64, prompt: 32000, template: 16000 };
 const specs = { create: ['field', 'scope', 'enabled'], edit: ['moduleId', 'field', 'pageSize'],
     delete: ['moduleId'], enabled: ['moduleId', 'enabled'], scope: ['moduleId', 'scope'] };

@@ -1,7 +1,8 @@
 import { composeNarratorMessages } from '../../public/scripts/multihog/prompt-snapshot.js';
 import { supportsCompletionLogprobs } from '../../public/scripts/multihog/completion-model.js';
 import { OPENROUTER_HEADERS } from '../constants.js';
-import { getConfigValue } from '../util.js';
+import { SECRET_KEYS } from '../secret-keys.js';
+import { color, getConfigValue } from '../util.js';
 import { MultihogStateError } from './errors.js';
 import crypto from 'node:crypto';
 import { measureProviderRequest, normalizeProviderUsage } from './provider-accounting.js';
@@ -121,8 +122,9 @@ export function resolveGenerationSecrets(directories, secretRefs, { readSecret }
         } catch {
             throw new MultihogStateError('The server secret authority is unavailable.', 'PROVIDER_SECRET_UNAVAILABLE', 503);
         }
-        if (!value) missing.push(name);
-        else secrets[name] = value;
+        // Native Custom connections use the active key when one exists. A named key remains required.
+        if (value) secrets[name] = value;
+        else if (!(name === 'apiKey' && key === SECRET_KEYS.CUSTOM && !id)) missing.push(name);
     }
     if (missing.length) {
         throw new MultihogStateError('A referenced generation secret is missing on the server.',
@@ -152,21 +154,23 @@ export function resolveProviderEndpoint(profile) {
     return url;
 }
 
-export function buildProviderRequest({ profile, secrets, messages, tools = [], stream, responseFormat, purpose }) {
+export function buildProviderRequest({ profile, secrets = {}, messages, tools = [], stream, responseFormat, purpose }) {
     const snapshot = asObject(profile);
     const config = asObject(snapshot.config);
     const url = resolveProviderEndpoint(snapshot);
     const model = String(config.model || '').trim();
     if (!model) throw new MultihogStateError('Generation profile is missing a model.', 'PROVIDER_MODEL_REQUIRED', 400);
+    const apiKey = secrets.apiKey || secrets.key;
     const headers = {
-        Authorization: `Bearer ${secrets.apiKey || secrets.key || ''}`,
+        ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
         'Content-Type': 'application/json',
         ...asObject(config.headers),
     };
     if (String(snapshot.provider || '').toLowerCase() === 'openrouter') {
         Object.assign(headers, OPENROUTER_HEADERS);
     }
-    if (!String(headers.Authorization || '').replace(/^Bearer\s+/i, '').trim()) {
+    if (String(snapshot.provider || '').toLowerCase() !== 'custom'
+        && !String(headers.Authorization || '').replace(/^Bearer\s+/i, '').trim()) {
         throw new MultihogStateError('Generation profile is missing an API key reference.', 'PROVIDER_SECRET_MISSING', 409);
     }
     const body = {
@@ -291,6 +295,9 @@ function verifyCompletionPayload(payload, secrets) {
         throw new MultihogStateError(redactSecrets(String(payload.error.message || 'Provider rejected the request.'), secrets),
             'PROVIDER_DISPATCH_FAILED', 502);
     }
+    if (payload?.choices?.[0]?.finish_reason === 'error') {
+        throw new MultihogStateError('The provider reported that model generation failed.', 'PROVIDER_DISPATCH_FAILED', 502);
+    }
 }
 
 async function* readSse(response) {
@@ -370,10 +377,40 @@ export function providerRequestTrace(request, prepared, secrets = {}) {
     }, secrets);
 }
 
+function terminalText(text) {
+    return text.replace(/\r\n/g, '\n').replace(/\p{Cc}/gu, character =>
+        character === '\n' || character === '\t' ? character : `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`);
+}
+
+export function formatProviderRequestTrace(trace) {
+    const { body: { messages, ...body }, ...metadata } = trace;
+    const blocks = [color.cyan(`[Multihog Generation] ${terminalText(metadata.purpose)} provider request`),
+        terminalText(JSON.stringify({ ...metadata, body }, null, 2))];
+    for (const [index, message] of (messages || []).entries()) {
+        const { role, content, ...fields } = message;
+        const lines = [color.cyan(`--- Message ${index + 1} · ${terminalText(String(role ?? 'unknown'))} ---`)];
+        if (Object.keys(fields).length) lines.push(terminalText(JSON.stringify(fields, null, 2)));
+        if (Array.isArray(content)) {
+            for (const part of content) {
+                if (part?.type === 'text' && typeof part.text === 'string') {
+                    const { type, text, ...options } = part;
+                    if (Object.keys(options).length) lines.push(terminalText(JSON.stringify({ type, ...options }, null, 2)));
+                    lines.push(color.green(terminalText(text)));
+                } else lines.push(terminalText(JSON.stringify(part ?? null, null, 2)));
+            }
+        } else if (typeof content === 'string') {
+            lines.push(color.green(terminalText(content)));
+        } else if (content !== undefined) {
+            lines.push(terminalText(JSON.stringify(content, null, 2)));
+        }
+        blocks.push(lines.join('\n'));
+    }
+    return blocks.join('\n\n');
+}
+
 function logProviderRequest(request, prepared, secrets) {
     if (!LOG_PROVIDER_REQUESTS) return;
-    const trace = providerRequestTrace(request, prepared, secrets);
-    console.info(`[Multihog Generation] ${trace.purpose} provider request\n${JSON.stringify(trace, null, 2)}`);
+    console.info(formatProviderRequestTrace(providerRequestTrace(request, prepared, secrets)));
 }
 
 /**
@@ -434,9 +471,18 @@ export function createProviderDispatcher({
                         'PROVIDER_DISPATCH_FAILED', 502, { status: response.status });
                 }
                 if (prepared.body.stream === false) {
-                    const payload = await response.json().catch(() => {
-                        throw new MultihogStateError('Provider sent invalid completion data.', 'PROVIDER_RESPONSE_INVALID', 502);
+                    const body = await response.text().catch(error => {
+                        if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+                            throw new MultihogStateError('The provider did not send a complete response before the request was cancelled or timed out.', 'PROVIDER_RESPONSE_TIMEOUT', 504);
+                        }
+                        throw new MultihogStateError('The provider connection closed before its response could be read.', 'PROVIDER_RESPONSE_READ_FAILED', 502);
                     });
+                    let payload;
+                    try {
+                        payload = JSON.parse(body);
+                    } catch {
+                        throw new MultihogStateError('Provider sent invalid completion data.', 'PROVIDER_RESPONSE_INVALID', 502);
+                    }
                     verifyCompletionPayload(payload, secrets);
                     usage = normalizeProviderUsage(payload.usage);
                     invalidUsage = payload.usage != null && !usage;

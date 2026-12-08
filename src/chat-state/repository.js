@@ -19,6 +19,8 @@ import {
 import { UserStateRedoLog } from './redo-log.js';
 import { userStateDatabasePath } from '../user-state/paths.js';
 import { userStateQuickCheckFailures } from '../user-state/quick-check.js';
+import { MAP_TABLES } from '../lorebooks/map-store.js';
+import { ENTITY_FIELDS_TABLES } from '../lorebooks/entity-fields.js';
 import { registerRecoveryLog, unregisterRecoveryLog } from '../user-state/recovery-log-registry.js';
 import { ensureMultihogSchema } from '../multihog/schema.js';
 import { recordLifecycleEvent } from '../multihog/lifecycle-events.js';
@@ -53,7 +55,7 @@ const RECOVERY_TABLES = Object.freeze([
     'entry_keywords', 'entries', 'scope_books', 'scope_state', 'lore_change_sets', 'mutation_receipts',
     'chat_messages', 'chat_stream_drafts', 'chat_owner_state', 'chats', 'chat_owners',
     'documents', 'campaign_history', 'campaign_redo', 'history_blobs', 'write_receipts',
-    'lorebooks', 'projection_tombstones',
+    'lorebooks', 'projection_tombstones', ...MAP_TABLES, ...ENTITY_FIELDS_TABLES,
     'chat_projection_tombstones',
     'chat_mutation_receipts', 'user_commit_ledger',
     'multihog_generation_runs', 'multihog_generation_jobs', 'multihog_message_variants', 'multihog_rebuild_profiles',
@@ -97,6 +99,17 @@ function directoryBytes(directory) {
 function messageSearchText(payload) {
     return [payload?.name, payload?.mes, payload?.extra?.reasoning]
         .filter(value => typeof value === 'string').join('\n');
+}
+
+/** Semantic transcript fields that invalidate derived campaign state when edited historically. */
+function transcriptPayloadSignature(payload) {
+    return json({
+        mes: String(payload?.mes ?? ''),
+        name: String(payload?.name ?? ''),
+        is_user: Boolean(payload?.is_user),
+        is_system: Boolean(payload?.is_system),
+        swipe_id: Number(payload?.swipe_id ?? 0),
+    });
 }
 
 function publicMessage(row) {
@@ -872,7 +885,9 @@ export class ChatStateRepository {
     }
 
     #changedTranscriptOrdinal(chatId, operations) {
-        const rows = this.database.prepare('SELECT message_id, payload_checksum FROM chat_messages WHERE chat_id = ? ORDER BY ordinal').all(chatId);
+        const rows = this.database.prepare('SELECT message_id, payload_json, payload_checksum FROM chat_messages WHERE chat_id = ? ORDER BY ordinal').all(chatId);
+        const transcriptChanged = (row, clean) => row.payload_checksum !== checksum(json(clean))
+            && transcriptPayloadSignature(parse(row.payload_json, {})) !== transcriptPayloadSignature(clean);
         let first = rows.length;
         for (const operation of operations) {
             if (operation?.type === 'message.replace' || operation?.type === 'message.delete') {
@@ -881,14 +896,14 @@ export class ChatStateRepository {
                 if (operation.type === 'message.replace' && index === rows.length - 1) continue;
                 const clean = { ...(operation.payload || {}) };
                 delete clean.message_id;
-                if (operation.type === 'message.delete' || rows[index].payload_checksum !== checksum(json(clean))) first = Math.min(first, index);
+                if (operation.type === 'message.delete' || transcriptChanged(rows[index], clean)) first = Math.min(first, index);
             } else if (operation?.type === 'snapshot.replace') {
                 const incoming = Array.isArray(operation.messages) ? operation.messages : [];
                 let common = 0;
                 while (common < rows.length && common < incoming.length) {
                     const clean = { ...(incoming[common] || {}) };
                     delete clean.message_id;
-                    if (rows[common].message_id !== incoming[common]?.message_id || rows[common].payload_checksum !== checksum(json(clean))) break;
+                    if (rows[common].message_id !== incoming[common]?.message_id || transcriptChanged(rows[common], clean)) break;
                     common++;
                 }
                 const replacesOnlyTail = common === rows.length - 1 && incoming.length === rows.length
@@ -1387,12 +1402,12 @@ export class ChatStateRepository {
     }
 
     commitNpcEditorEntry({ chatId, expectedRevision, loadToken, entryId, expectedEntryRevision,
-        expectedBookRevision, expectedScopeRevision, content, mutationId }, lore) {
+        expectedBookRevision, expectedScopeRevision, content = '', fields, mutationId }, lore) {
         if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 1
             || ![expectedEntryRevision, expectedBookRevision].every(value => Number.isSafeInteger(value) && value > 0)
             || !Number.isSafeInteger(expectedScopeRevision) || expectedScopeRevision < 0
             || typeof content !== 'string' || content.length > 64_000) throw new ChatStateError('A loaded revisioned NPC edit is required.', 'REVISION_CONTRACT_REQUIRED', 428);
-        const payload = { action: 'npc.entry.edit', chatId, expectedRevision, entryId, expectedEntryRevision, expectedBookRevision, expectedScopeRevision, content };
+        const payload = { action: 'npc.entry.edit', chatId, expectedRevision, entryId, expectedEntryRevision, expectedBookRevision, expectedScopeRevision, content, ...(fields === undefined ? {} : { fields }) };
         return this.#mutation({ mutationId, chatId, payload, apply: () => {
             const current = this.readNpcEditorEntry({ chatId, expectedRevision, loadToken, entryId });
             const entry = current.entry;
@@ -1401,9 +1416,10 @@ export class ChatStateRepository {
             if (this.database.prepare('SELECT count(*) AS n FROM scope_books WHERE lorebook_id = ?').get(entry.bookId).n !== 1) {
                 throw new ChatStateError('Shared books cannot be edited as private campaign NPCs.', 'NPC_BOOK_SHARED', 409);
             }
+            const operations = [{ op: 'replace', id: entry.id, content, ...(fields === undefined ? {} : { fields }) }];
             const result = lore.withTransaction(this.database, view => view.commitEntries({ scopeId: current.scopeId, chatId,
                 mutationId: `npc-editor:${mutationId}`, expectedScopeRevision, expectedBookRevisions: { [entry.book]: expectedBookRevision },
-                operations: [{ op: 'replace', id: entry.id, content }] }));
+                operations }));
             return { ...this.readNpcEditorEntry({ chatId, expectedRevision, loadToken, entryId }), affectedIds: result.affectedIds, projection: 'dirty' };
         } });
     }
@@ -1670,11 +1686,12 @@ export class ChatStateRepository {
                 VALUES (?, ?, ?, ?) ON CONFLICT(chat_id) DO UPDATE SET profile_json = excluded.profile_json,
                     checksum = excluded.checksum, updated_at = excluded.updated_at`)
                 .run(id, rebuildProfile, checksum(rebuildProfile), now);
+            let storedUserMessage = null;
             if (mode === 'append') {
                 const ordinal = Number(this.database.prepare(`SELECT coalesce(max(ordinal), -1) + 1 AS ordinal
                     FROM chat_messages WHERE chat_id = ?`).get(id).ordinal);
-                this.#insertMessage(id, userMessageId, ordinal,
-                    { ...userMessage, send_date: userMessage.send_date ?? now }, now);
+                storedUserMessage = { ...userMessage, send_date: userMessage.send_date ?? now };
+                this.#insertMessage(id, userMessageId, ordinal, storedUserMessage, now);
             }
             const nextRevision = expectedRevision + 1;
             const draftPayload = mode === 'continue'
@@ -1722,7 +1739,8 @@ export class ChatStateRepository {
                 .run(id, userMessageId, runId, nextRevision, json(inputRevisions), mutationId,
                     json({ prePromptJobId, promptSnapshotJobId, narratorJobId, draftId }), now);
             return { chatId: id, revision: nextRevision, runId, prePromptJobId, promptSnapshotJobId, narratorJobId, draftId,
-                userMessageId, assistantMessageId, mode, inputRevisions, status: 'queued' };
+                userMessageId, assistantMessageId, mode, inputRevisions, status: 'queued',
+                ...(storedUserMessage ? { userMessage: { message_id: userMessageId, ...storedUserMessage } } : {}) };
         } });
         this.#projectSafely(id);
         return { ...response, ...this.#loadResponseIdentity(id, response.revision), projection: this.#projectionStatus(id) };

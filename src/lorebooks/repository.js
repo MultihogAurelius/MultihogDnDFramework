@@ -12,6 +12,28 @@ import { renameBookList, renameBookMetadata, renameEntryBookReferences } from '.
 import { recordLifecycleEvent } from '../multihog/lifecycle-events.js';
 import { assertNoCompanionRun } from '../multihog/companion-run.js';
 import { sanitizeScopeState, writeScopeStateWithinTransaction } from './scope-state.js';
+import { deleteStoredMap, ensureMapSchema, hasStoredMap, MAP_TABLES, mappedEntryRowIds, readStoredMap, splitEmbeddedMap, upgradeEmbeddedMaps, writeStoredMap } from './map-store.js';
+import {
+    ensureEntityFieldsSchema,
+    ENTITY_FIELDS_TABLES,
+    formatEntityBody,
+    patchEntryFields,
+    readEntryFields,
+    renderEntityFields,
+    roleForExtra,
+    splitEmbeddedCore,
+    upgradeEmbeddedCores,
+    writeEntryFields,
+} from './entity-fields.js';
+import { restoreEntrySnapshot, snapshotEntryRow } from './entry-snapshot.js';
+import {
+    buildLocationPath,
+    orderSnapshotsForRestore,
+    parentPublicIdForRow,
+    resolveImportedLocationParent,
+    splitLocationSegments,
+    validateParentAssignment,
+} from './location-tree.js';
 
 import sanitize from 'sanitize-filename';
 import { sync as writeFileAtomicSync } from 'write-file-atomic';
@@ -25,6 +47,20 @@ import {
 } from './errors.js';
 
 const STABLE_ID_EXTENSION = 'multihogStableId';
+const MAP_SECTION_HINT = /\[MAP\][\s\S]*\[\/MAP\]/i;
+
+/** Map data lives in map tables; a Location's text can no longer carry it. */
+function assertNoMapText(content) {
+    if (/\[\/?MAP\]/i.test(String(content ?? ''))) {
+        throw new TypeError('Map data is stored in map tables; [MAP] text is not accepted in Location content.');
+    }
+}
+/** Entity identity fields live in `entry_fields`; `entries.content` carries chronicle text only. */
+function assertNoCoreText(content) {
+    if (/\[\/?CORE\]/i.test(String(content ?? ''))) {
+        throw new TypeError('Structured entity fields are stored in entry_fields; [CORE] text is not accepted in chronicle content.');
+    }
+}
 const TRANSACTION_DATABASE = Symbol('transaction-database');
 const RECEIPT_RETENTION = 100;
 const RECEIPT_GLOBAL_RETENTION = 1000;
@@ -35,7 +71,7 @@ const PUBLIC_ID_PATTERN = /^([A-Z][A-Z0-9_]{0,31}):([1-9]\d*)$/;
 const LORE_RECOVERY_TABLES = Object.freeze([
     'lorebook_metadata',
     'entry_keywords', 'entries', 'scope_books', 'scope_state', 'lore_change_sets', 'mutation_receipts',
-    'lorebooks', 'projection_tombstones', 'user_commit_ledger',
+    'lorebooks', 'projection_tombstones', 'user_commit_ledger', ...MAP_TABLES, ...ENTITY_FIELDS_TABLES,
 ]);
 
 function loreRecoveryTables(database) {
@@ -196,8 +232,36 @@ export class LorebookRepository {
         this.database.exec('PRAGMA journal_size_limit = 8388608');
         this.#ensureSchema();
         this.assertHealthy();
+        this.#upgradeEmbeddedMapsAtomically();
+        this.#upgradeEmbeddedCoresAtomically();
         this.repairSearchIndexIfNeeded();
         this.reconcileProjections();
+    }
+
+    /** Existing `[MAP]` text becomes rows exactly once; unparsable maps are reported, never dropped. */
+    #upgradeEmbeddedMapsAtomically() {
+        if (!this.database.prepare("SELECT 1 FROM entries WHERE category = 'LOC' AND content LIKE '%[MAP]%[/MAP]%' LIMIT 1").get()) return;
+        this.database.exec('BEGIN IMMEDIATE');
+        try {
+            upgradeEmbeddedMaps(this.database);
+            this.database.exec('COMMIT');
+        } catch (error) {
+            this.database.exec('ROLLBACK');
+            throw error;
+        }
+    }
+
+    /** Existing `[CORE]` blocks become `entry_fields` rows once, leaving clean chronicle text. */
+    #upgradeEmbeddedCoresAtomically() {
+        if (!this.database.prepare("SELECT 1 FROM entries WHERE content LIKE '%[CORE]%[/CORE]%' LIMIT 1").get()) return;
+        this.database.exec('BEGIN IMMEDIATE');
+        try {
+            upgradeEmbeddedCores(this.database);
+            this.database.exec('COMMIT');
+        } catch (error) {
+            this.database.exec('ROLLBACK');
+            throw error;
+        }
     }
 
     #ensureSchema() {
@@ -224,10 +288,13 @@ export class LorebookRepository {
                 lorebook_id INTEGER NOT NULL REFERENCES lorebooks(id) ON DELETE CASCADE,
                 uid INTEGER NOT NULL CHECK (uid >= 0),
                 category TEXT NOT NULL,
+                role TEXT NOT NULL DEFAULT 'lore' CHECK (role IN ('lore', 'skeleton', 'world_report', 'scene_archive')),
                 label TEXT NOT NULL,
                 normalized_label TEXT NOT NULL,
+                parent_id INTEGER REFERENCES entries(id) ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED,
                 content TEXT NOT NULL,
                 search_keywords TEXT NOT NULL DEFAULT '',
+                search_fields TEXT NOT NULL DEFAULT '',
                 extra_json TEXT NOT NULL CHECK (json_valid(extra_json)),
                 revision INTEGER NOT NULL DEFAULT 1 CHECK (revision > 0),
                 created_at INTEGER NOT NULL,
@@ -284,30 +351,6 @@ export class LorebookRepository {
                 filename TEXT PRIMARY KEY,
                 created_at INTEGER NOT NULL
             ) STRICT;
-            CREATE VIRTUAL TABLE IF NOT EXISTS entry_fts USING fts5(
-                public_id,
-                label,
-                content,
-                search_keywords,
-                content=entries,
-                content_rowid=id,
-                tokenize='unicode61 remove_diacritics 2'
-            );
-            CREATE TRIGGER IF NOT EXISTS entries_fts_insert AFTER INSERT ON entries BEGIN
-                INSERT INTO entry_fts(rowid, public_id, label, content, search_keywords)
-                VALUES (new.id, new.public_id, new.label, new.content, new.search_keywords);
-            END;
-            CREATE TRIGGER IF NOT EXISTS entries_fts_delete AFTER DELETE ON entries BEGIN
-                INSERT INTO entry_fts(entry_fts, rowid, public_id, label, content, search_keywords)
-                VALUES ('delete', old.id, old.public_id, old.label, old.content, old.search_keywords);
-            END;
-            CREATE TRIGGER IF NOT EXISTS entries_fts_update
-            AFTER UPDATE OF public_id, label, content, search_keywords ON entries BEGIN
-                INSERT INTO entry_fts(entry_fts, rowid, public_id, label, content, search_keywords)
-                VALUES ('delete', old.id, old.public_id, old.label, old.content, old.search_keywords);
-                INSERT INTO entry_fts(rowid, public_id, label, content, search_keywords)
-                VALUES (new.id, new.public_id, new.label, new.content, new.search_keywords);
-            END;
             CREATE TRIGGER IF NOT EXISTS entry_keywords_insert AFTER INSERT ON entry_keywords BEGIN
                 UPDATE entries SET search_keywords = coalesce((
                     SELECT group_concat(value, ' ') FROM (
@@ -334,7 +377,40 @@ export class LorebookRepository {
                     )
                 ), '') WHERE id = new.entry_id;
             END;
-            INSERT INTO lorebook_metadata(key, value) VALUES ('schema-version', '2')
+        `);
+        ensureEntityFieldsSchema(this.database);
+        const entryColumns = new Set(this.database.prepare('PRAGMA table_info(entries)').all().map(column => column.name));
+        if (!entryColumns.has('parent_id')) {
+            this.database.exec('ALTER TABLE entries ADD COLUMN parent_id INTEGER REFERENCES entries(id) ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED');
+        }
+        this.database.exec(`
+            CREATE INDEX IF NOT EXISTS entries_parent ON entries(parent_id);
+            CREATE TRIGGER IF NOT EXISTS entries_parent_validate_insert BEFORE INSERT ON entries
+            WHEN new.parent_id IS NOT NULL BEGIN
+                SELECT RAISE(ABORT, 'Only Location entries can have a parent location.') WHERE new.category <> 'LOC';
+                SELECT RAISE(ABORT, 'A Location cannot be its own parent.') WHERE new.parent_id = new.id;
+                SELECT RAISE(ABORT, 'Parent entry must be a Location.')
+                    WHERE (SELECT category FROM entries WHERE id = new.parent_id) <> 'LOC';
+            END;
+            CREATE TRIGGER IF NOT EXISTS entries_parent_validate_update BEFORE UPDATE OF parent_id, category ON entries
+            WHEN new.parent_id IS NOT NULL BEGIN
+                SELECT RAISE(ABORT, 'Only Location entries can have a parent location.') WHERE new.category <> 'LOC';
+                SELECT RAISE(ABORT, 'A Location cannot be its own parent.') WHERE new.parent_id = new.id;
+                SELECT RAISE(ABORT, 'Parent entry must be a Location.')
+                    WHERE (SELECT category FROM entries WHERE id = new.parent_id) <> 'LOC';
+                SELECT RAISE(ABORT, 'Location parent cycle detected.') WHERE EXISTS (
+                    WITH RECURSIVE anc(id) AS (
+                        SELECT new.parent_id
+                        UNION ALL
+                        SELECT e.parent_id FROM entries e JOIN anc ON e.id = anc.id WHERE e.parent_id IS NOT NULL
+                    )
+                    SELECT 1 FROM anc WHERE anc.id = new.id
+                );
+            END;
+        `);
+        ensureMapSchema(this.database);
+        this.database.exec(`
+            INSERT INTO lorebook_metadata(key, value) VALUES ('schema-version', '5')
                 ON CONFLICT(key) DO UPDATE SET value = excluded.value;
         `);
     }
@@ -385,7 +461,7 @@ export class LorebookRepository {
             databaseBytes: fs.statSync(this.databasePath).size,
             walBytes: fs.existsSync(walPath) ? fs.statSync(walPath).size : 0,
             livePayloadBytes: Number(this.database.prepare(`SELECT
-                coalesce(sum(length(content) + length(label) + length(extra_json) + length(search_keywords)), 0) AS bytes
+                coalesce(sum(length(content) + length(label) + length(extra_json) + length(search_keywords) + length(search_fields)), 0) AS bytes
                 FROM entries`).get().bytes),
             historyRows: Number(history.count),
             historyBytes: Number(history.bytes),
@@ -522,14 +598,17 @@ export class LorebookRepository {
             if (conflict || fileConflict) throw new LorebookError('A lorebook with that name already exists.', 'BOOK_NAME_CONFLICT', 409);
             this.#captureBookEvent(events, bookId);
             if (book.name !== name) {
+                const scoped = this.#isBookScoped(bookId);
                 const oldFilename = safeBookFilename(book.name);
-                if (oldFilename !== filename && (process.platform !== 'win32' || oldFilename.toLowerCase() !== filename.toLowerCase())) {
+                const hadDiskFile = fs.existsSync(path.join(this.worldsDirectory, oldFilename));
+                if ((!scoped || book.projection_checksum !== null || hadDiskFile)
+                    && oldFilename !== filename && (process.platform !== 'win32' || oldFilename.toLowerCase() !== filename.toLowerCase())) {
                     this.database.prepare('INSERT INTO projection_tombstones(filename, created_at) VALUES (?, ?) ON CONFLICT(filename) DO UPDATE SET created_at = excluded.created_at')
                         .run(oldFilename, now);
                 }
                 this.database.prepare(`UPDATE lorebooks SET name = ?, metadata_json = ?, revision = revision + 1,
-                    projection_dirty = 1, updated_at = ? WHERE id = ?`)
-                    .run(name, renameBookMetadata(book.metadata_json, book.name, name), now, bookId);
+                    projection_dirty = ?, updated_at = ? WHERE id = ?`)
+                    .run(name, renameBookMetadata(book.metadata_json, book.name, name), scoped ? 0 : 1, now, bookId);
                 this.#renameBookHistoryReferences(book.name, name);
                 if (this.database.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'multihog_variant_effect_sets'").get()) {
                     renameVariantBookReferences(this.database, book.name, name, now);
@@ -629,22 +708,55 @@ export class LorebookRepository {
             const existing = new Map(this.database.prepare('SELECT * FROM entries WHERE lorebook_id = ?').all(bookId)
                 .map(row => [Number(row.uid), row]));
             const seen = new Set();
-            for (const [rawUid, rawEntry] of Object.entries(entries)) {
+            const orderedEntries = Object.entries(entries).sort(([, left], [, right]) =>
+                splitLocationSegments(left?.comment).length - splitLocationSegments(right?.comment).length);
+            for (const [rawUid, rawEntry] of orderedEntries) {
                 const uid = Number(rawUid);
                 if (!Number.isInteger(uid) || uid < 0) throw new TypeError(`Invalid lorebook entry UID: ${rawUid}`);
                 seen.add(uid);
                 const parts = splitEntryData(rawEntry, uid);
                 const current = existing.get(uid);
+                const resolvedCategory = categoryForEntry(rawEntry, options.categoryByUid?.[uid] || current?.category
+                    || rawEntry?.extensions?.rpgCategory || categoryForBookName(name));
+                const importedParent = rawEntry?.parentId !== undefined
+                    ? validateParentAssignment(this.database, {
+                        entryId: current?.id ?? null,
+                        bookId,
+                        category: resolvedCategory,
+                        parentId: rawEntry.parentId,
+                        scopeId,
+                    })
+                    : (current?.parent_id ?? null);
+                const resolvedFromLabel = importedParent === null && resolvedCategory === 'LOC' && parts.label.includes('::')
+                    ? resolveImportedLocationParent(this.database, { bookId, scopeId, label: parts.label, category: resolvedCategory })
+                    : null;
+                const finalParentId = resolvedFromLabel ? resolvedFromLabel.parentRowId : importedParent;
+                const finalLabel = resolvedFromLabel ? resolvedFromLabel.leafLabel : parts.label;
+                // Import boundary only: external book JSON may still carry embedded map or CORE text.
+                const importedMap = this.#splitImportedMap(parts, rawEntry, options.categoryByUid?.[uid] || current?.category
+                    || rawEntry?.extensions?.rpgCategory || categoryForBookName(name));
+                const importedCore = splitEmbeddedCore(parts.content);
+                if (importedCore.hasCore) parts.content = importedCore.content;
+                const resolvedRole = roleForExtra(parts.extra, rawEntry?.role);
                 if (current) {
                     const category = categoryForEntry(rawEntry, options.categoryByUid?.[uid] || current.category);
                     const extra = withStableId(parts.extra, current.public_id);
-                    this.database.prepare(`UPDATE entries SET category = ?, label = ?, normalized_label = ?, content = ?,
+                    this.database.prepare(`UPDATE entries SET category = ?, role = ?, label = ?, normalized_label = ?, parent_id = ?, content = ?,
                         extra_json = ?, revision = revision + 1, updated_at = ? WHERE id = ?`)
-                        .run(category, parts.label, normalize(parts.label), parts.content, json(extra), now, current.id);
+                        .run(category, resolvedRole, finalLabel, normalize(finalLabel), finalParentId, parts.content, json(extra), now, current.id);
                     this.#replaceKeywords(Number(current.id), parts.primary, parts.secondary);
+                    if (rawEntry?.fields !== undefined) writeEntryFields(this.database, Number(current.id), rawEntry.fields);
+                    else if (importedCore.hasCore) writeEntryFields(this.database, Number(current.id), importedCore.fields);
+                    if (importedMap) writeStoredMap(this.database, Number(current.id), importedMap.document, importedMap.operationIds);
                 } else {
-                    this.#insertEntry(bookId, uid, rawEntry,
-                        options.categoryByUid?.[uid] || rawEntry?.extensions?.rpgCategory || categoryForBookName(name), now);
+                    const entryForInsert = resolvedFromLabel || importedMap || importedCore.hasCore
+                        ? { ...rawEntry, comment: finalLabel, content: parts.content, extensions: parts.extra.extensions }
+                        : rawEntry;
+                    const inserted = this.#insertEntry(bookId, uid, entryForInsert,
+                        options.categoryByUid?.[uid] || rawEntry?.extensions?.rpgCategory || categoryForBookName(name), now, false, finalParentId, resolvedRole);
+                    if (rawEntry?.fields !== undefined) writeEntryFields(this.database, Number(inserted.id), rawEntry.fields);
+                    else if (importedCore.hasCore) writeEntryFields(this.database, Number(inserted.id), importedCore.fields);
+                    if (importedMap) writeStoredMap(this.database, Number(inserted.id), importedMap.document, importedMap.operationIds);
                 }
             }
             for (const [uid, current] of existing) {
@@ -661,13 +773,17 @@ export class LorebookRepository {
         const now = Date.now();
         const eventDetails = { action: 'book.delete', bookIds: new Set(), scopeIds: new Set(), entryIds: new Set() };
         return this.#projectedTransaction(() => {
-            const book = this.database.prepare('SELECT id FROM lorebooks WHERE name = ? COLLATE NOCASE').get(name);
+            const book = this.database.prepare('SELECT id, projection_checksum FROM lorebooks WHERE name = ? COLLATE NOCASE').get(name);
             if (!book) return { deleted: false, deletedProjection: null };
+            const scoped = this.#isBookScoped(Number(book.id));
+            const hasDiskFile = fs.existsSync(path.join(this.worldsDirectory, filename));
             this.#captureBookEvent(eventDetails, Number(book.id));
-            this.database.prepare(`INSERT INTO projection_tombstones(filename, created_at) VALUES (?, ?)
-                ON CONFLICT(filename) DO UPDATE SET created_at = excluded.created_at`).run(filename, now);
+            if (!scoped || book.projection_checksum !== null || hasDiskFile) {
+                this.database.prepare(`INSERT INTO projection_tombstones(filename, created_at) VALUES (?, ?)
+                    ON CONFLICT(filename) DO UPDATE SET created_at = excluded.created_at`).run(filename, now);
+            }
             this.database.prepare('DELETE FROM lorebooks WHERE id = ?').run(book.id);
-            return { deleted: true, deletedProjection: filename };
+            return { deleted: true, deletedProjection: !scoped || book.projection_checksum !== null || hasDiskFile ? filename : null };
         }, new Set(), '', eventDetails);
     }
 
@@ -685,11 +801,28 @@ export class LorebookRepository {
                 scopeId: scope, mutationId, bookIds: [Number(book.id)], action: 'scope.attach', now,
             });
         }, mutationId);
+        if (this.getStatus().tombstones) this.reconcileProjections();
+    }
+
+    #isBookScoped(bookId) {
+        return Boolean(this.database.prepare('SELECT 1 FROM scope_books WHERE lorebook_id = ? LIMIT 1').get(bookId));
     }
 
     #attachScopeWithinTransaction(scopeId, bookId, now) {
-        return this.database.prepare(`INSERT INTO scope_books(scope_id, lorebook_id, created_at) VALUES (?, ?, ?)
+        const book = this.database.prepare('SELECT id, name, projection_checksum FROM lorebooks WHERE id = ?').get(bookId);
+        const inserted = this.database.prepare(`INSERT INTO scope_books(scope_id, lorebook_id, created_at) VALUES (?, ?, ?)
             ON CONFLICT(scope_id, lorebook_id) DO NOTHING`).run(scopeId, bookId, now);
+        if (book) {
+            const filename = safeBookFilename(book.name);
+            const hasDiskFile = fs.existsSync(path.join(this.worldsDirectory, filename));
+            if (book.projection_checksum !== null || hasDiskFile) {
+                this.database.prepare(`INSERT INTO projection_tombstones(filename, created_at) VALUES (?, ?)
+                    ON CONFLICT(filename) DO UPDATE SET created_at = excluded.created_at`).run(filename, now);
+            }
+            this.database.prepare(`UPDATE lorebooks SET projection_dirty = 0, projected_revision = 0,
+                projection_checksum = NULL WHERE id = ?`).run(bookId);
+        }
+        return inserted;
     }
 
     getScopeState(scopeId) {
@@ -714,9 +847,10 @@ export class LorebookRepository {
         const bookIds = this.#resolveBookIds(scopeId, names);
         if (!bookIds.length) return [];
         const placeholders = bookIds.map(() => '?').join(',');
-        const rows = this.database.prepare(`SELECT e.id, e.public_id, e.category, e.label, e.lorebook_id, b.name AS book,
+        const rows = this.database.prepare(`SELECT e.id, e.public_id, e.category, e.role, e.label, e.parent_id, e.lorebook_id, b.name AS book,
             json_type(e.extra_json, '$.extensions.rpgSkeleton') = 'true' AS is_skeleton,
-            json_type(e.extra_json, '$.extensions.rpgWorldProgression') = 'object' AS is_world_report
+            json_type(e.extra_json, '$.extensions.rpgWorldProgression') = 'object' AS is_world_report,
+            EXISTS (SELECT 1 FROM map_sites m WHERE m.entry_id = e.id) AS has_map
             FROM entries e JOIN lorebooks b ON b.id = e.lorebook_id
             WHERE e.lorebook_id IN (${placeholders}) ORDER BY e.category, e.id`).all(...bookIds);
         const keywordStatement = this.database.prepare(`SELECT kind, ordinal, value FROM entry_keywords
@@ -724,10 +858,14 @@ export class LorebookRepository {
         return rows.filter(row => !excluded.has(row.public_id)).map(row => ({
             id: row.public_id,
             category: row.category,
+            role: row.role || (row.is_skeleton ? 'skeleton' : row.is_world_report ? 'world_report' : 'lore'),
             label: row.label,
+            path: buildLocationPath(this.database, row),
+            parentId: parentPublicIdForRow(this.database, row),
             book: row.book,
             isSkeleton: Boolean(row.is_skeleton),
             isWorldReport: !row.is_skeleton && Boolean(row.is_world_report),
+            hasMap: Boolean(row.has_map),
             keys: keywordStatement.all(row.id).filter(item => Number(item.kind) === 0).map(item => item.value),
         }));
     }
@@ -762,14 +900,65 @@ export class LorebookRepository {
         const rows = this.database.prepare(`SELECT e.*, b.name AS book FROM entries e
             JOIN lorebooks b ON b.id = e.lorebook_id WHERE e.public_id COLLATE NOCASE IN (${placeholders})`).all(...values);
         const keywordStatement = this.database.prepare('SELECT kind, ordinal, value FROM entry_keywords WHERE entry_id = ? ORDER BY kind, ordinal');
-        const byId = new Map(rows.map(row => [String(row.public_id).toLowerCase(), {
-            id: row.public_id,
-            book: row.book,
-            category: row.category,
-            revision: Number(row.revision),
-            entry: publicEntry(row, keywordStatement.all(row.id)),
-        }]));
+        const mapped = mappedEntryRowIds(this.database, rows.map(row => row.id));
+        const byId = new Map(rows.map(row => {
+            const fields = readEntryFields(this.database, row.id);
+            return [String(row.public_id).toLowerCase(), {
+                id: row.public_id,
+                book: row.book,
+                category: row.category,
+                role: row.role || 'lore',
+                revision: Number(row.revision),
+                parentId: parentPublicIdForRow(this.database, row),
+                path: buildLocationPath(this.database, row),
+                hasMap: mapped.has(Number(row.id)),
+                fields,
+                renderedCore: renderEntityFields(fields),
+                entry: publicEntry(row, keywordStatement.all(row.id)),
+            }];
+        }));
         return values.map(id => byId.get(id.toLowerCase())).filter(Boolean);
+    }
+
+    /** One entry's stored map with the revisions an editor must capture; never any text. */
+    getMap(publicId) {
+        const row = this.database.prepare(`SELECT e.*, b.name AS book, b.revision AS book_revision FROM entries e
+            JOIN lorebooks b ON b.id = e.lorebook_id WHERE e.public_id = ? COLLATE NOCASE`).get(String(publicId || ''));
+        return row ? this.#mapRecord(row) : null;
+    }
+
+    /** Every map owned by a scope's books, in stable entry order. */
+    listMaps({ scopeId = '' } = {}) {
+        const bookIds = this.#resolveBookIds(scopeId, []);
+        if (!bookIds.length) return [];
+        return this.database.prepare(`SELECT e.*, b.name AS book, b.revision AS book_revision FROM map_sites m
+            JOIN entries e ON e.id = m.entry_id JOIN lorebooks b ON b.id = e.lorebook_id
+            WHERE e.lorebook_id IN (${bookIds.map(() => '?').join(',')})
+            AND coalesce(json_type(e.extra_json, '$.extensions.rpgSkeleton'), '') <> 'true' ORDER BY e.id`)
+            .all(...bookIds).map(row => this.#mapRecord(row)).filter(Boolean);
+    }
+
+    #mapRecord(row) {
+        const stored = readStoredMap(this.database, row.id);
+        if (!stored) return null;
+        const path = buildLocationPath(this.database, row);
+        return {
+            id: row.public_id,
+            entryId: row.public_id,
+            uid: Number(row.uid),
+            book: row.book,
+            bookRevision: Number(row.book_revision),
+            entryRevision: Number(row.revision),
+            label: row.label,
+            path,
+            siteRoot: stored.document.site || path,
+            parentId: parentPublicIdForRow(this.database, row),
+            hostEntryId: stored.hostEntryPublicId || null,
+            hostAreaId: stored.hostAreaId || null,
+            category: row.category,
+            document: stored.document,
+            operationIds: stored.operationIds,
+        };
     }
 
     searchEntries(query, { scopeId = '', bookNames = [], limit = 20 } = {}) {
@@ -797,29 +986,21 @@ export class LorebookRepository {
             rows = this.database.prepare(`SELECT e.id, e.public_id, e.label, e.content, e.category, b.name AS book,
                 0 AS rank FROM entries e JOIN lorebooks b ON b.id = e.lorebook_id
                 WHERE e.lorebook_id IN (${placeholders}) AND (lower(e.public_id) LIKE ? OR lower(e.label) LIKE ?
-                    OR lower(e.content) LIKE ? OR lower(e.search_keywords) LIKE ?) ORDER BY e.id LIMIT ?`)
-                .all(...scopeBookIds, needle, needle, needle, needle, cap);
+                    OR lower(e.content) LIKE ? OR lower(e.search_keywords) LIKE ? OR lower(e.search_fields) LIKE ?) ORDER BY e.id LIMIT ?`)
+                .all(...scopeBookIds, needle, needle, needle, needle, needle, cap);
         }
         return rows.map(row => ({
             id: row.public_id,
             book: row.book,
             category: row.category,
             label: row.label,
-            excerpt: String(row.content || '').slice(0, 240),
+            excerpt: formatEntityBody(readEntryFields(this.database, row.id), row.content).slice(0, 240),
             rank: Number(row.rank || 0),
         }));
     }
 
     #snapshotEntry(row) {
-        if (!row) return null;
-        const book = this.database.prepare('SELECT name FROM lorebooks WHERE id = ?').get(row.lorebook_id);
-        const keywords = this.database.prepare(`SELECT kind, ordinal, value, normalized_value AS normalizedValue
-            FROM entry_keywords WHERE entry_id = ? ORDER BY kind, ordinal`).all(row.id);
-        return {
-            id: Number(row.id), publicId: row.public_id, idPrefix: row.id_prefix, book: book?.name || '',
-            uid: Number(row.uid), category: row.category, label: row.label, content: row.content,
-            extraJson: row.extra_json, revision: Number(row.revision), createdAt: Number(row.created_at), keywords,
-        };
+        return snapshotEntryRow(this.database, row);
     }
 
     captureEntryEffects(ids) {
@@ -926,6 +1107,19 @@ export class LorebookRepository {
             if (Number.isInteger(expectedScopeRevision) && expectedScopeRevision !== actualScopeRevision) {
                 throw new LorebookRevisionConflictError(expectedScopeRevision, actualScopeRevision);
             }
+            const createdByOperation = new Map();
+            const resolveRef = value => (typeof value === 'string' && /^\$created:\d+$/.test(value)
+                ? createdByOperation.get(Number(value.slice(9))) || value
+                : value);
+            const resolveHosting = rawHosting => {
+                if (!rawHosting || typeof rawHosting !== 'object') return null;
+                const ref = rawHosting.hostEntryId == null ? null : resolveRef(rawHosting.hostEntryId);
+                if (ref == null) return { hostEntryId: null, hostAreaId: null };
+                const hostRow = Number.isInteger(ref)
+                    ? this.database.prepare('SELECT id FROM entries WHERE id = ?').get(ref)
+                    : this.#getEntryRow(ref);
+                return { hostEntryId: Number(hostRow.id), hostAreaId: rawHosting.hostAreaId ? String(rawHosting.hostAreaId) : null };
+            };
             const scopeBooksBefore = this.#scopeBookNames(scope);
             for (const [operationIndex, operation] of operations.entries()) {
                 if (!operation || typeof operation !== 'object') throw new TypeError(`Invalid operation at index ${operationIndex}.`);
@@ -944,14 +1138,30 @@ export class LorebookRepository {
                         content: operation.content || '',
                         extensions: { ...(operation.extensions || {}), rpgCategory: operation.category || 'WI' },
                     };
-                    const row = this.#insertEntry(Number(book.id), uid, entry, operation.category, now, true);
+                    const resolvedCategory = categoryForEntry(entry, operation.category);
+                    if (resolvedCategory === 'LOC') assertNoMapText(entry.content);
+                    assertNoCoreText(entry.content);
+                    const parentId = operation.parentId === undefined
+                        ? null
+                        : validateParentAssignment(this.database, {
+                            bookId: Number(book.id),
+                            category: resolvedCategory,
+                            parentId: resolveRef(operation.parentId),
+                            scopeId: scope,
+                        });
+                    const row = this.#insertEntry(Number(book.id), uid, entry, operation.category, now, true, parentId, operation.role);
                     trackedIds.add(String(row.public_id).toLowerCase());
                     beforeEntries[row.public_id] = null;
+                    createdByOperation.set(operationIndex, row.public_id);
+                    if (operation.fields !== undefined) writeEntryFields(this.database, row.id, operation.fields);
+                    if (operation.map) this.#writeMapOperation(row, operation.map.document, operation.map.operationIds, resolveHosting(operation.map.hosting));
                     created.push({ operationIndex, id: row.public_id, book: book.name, uid });
                 } else if (['append', 'replace', 'patch', 'delete'].includes(op)) {
                     const row = trackEntry(operation.id);
                     affected.add(Number(row.lorebook_id));
                     if (op === 'append') {
+                        if (row.category === 'LOC') assertNoMapText(operation.content);
+                        assertNoCoreText(operation.content);
                         const addition = String(operation.content || '').trim();
                         const existing = String(row.content || '').trimEnd();
                         const content = addition && !existing.includes(addition)
@@ -961,15 +1171,35 @@ export class LorebookRepository {
                             .run(content, now, row.id);
                         updated.push(row.public_id);
                     } else if (op === 'replace') {
+                        if (row.category === 'LOC') assertNoMapText(operation.content);
+                        assertNoCoreText(operation.content);
                         this.database.prepare('UPDATE entries SET content = ?, revision = revision + 1, updated_at = ? WHERE id = ?')
                             .run(String(operation.content || ''), now, row.id);
+                        if (operation.fields !== undefined) writeEntryFields(this.database, row.id, operation.fields);
+                        if (operation.patchFields !== undefined) patchEntryFields(this.database, row.id, operation.patchFields);
                         updated.push(row.public_id);
                     } else if (op === 'patch') {
                         const label = operation.label === undefined ? row.label : String(operation.label);
                         const category = operation.category === undefined ? row.category : normalizePrefix(operation.category);
-                        this.database.prepare(`UPDATE entries SET label = ?, normalized_label = ?, category = ?,
-                            revision = revision + 1, updated_at = ? WHERE id = ?`)
-                            .run(label, normalize(label), category, now, row.id);
+                        if (category !== row.category && hasStoredMap(this.database, row.id)) {
+                            throw new TypeError('A mapped Location cannot change category; remove its map first.');
+                        }
+                        let parentId = row.parent_id == null ? null : Number(row.parent_id);
+                        if (operation.parentId !== undefined) {
+                            parentId = validateParentAssignment(this.database, {
+                                entryId: Number(row.id),
+                                bookId: Number(row.lorebook_id),
+                                category,
+                                parentId: resolveRef(operation.parentId),
+                                scopeId: scope,
+                            });
+                        } else if (category !== 'LOC' && parentId !== null) {
+                            throw new TypeError('A Location with a parent cannot change category; clear parentId first.');
+                        }
+                        if (operation.label !== undefined || operation.parentId !== undefined) {
+                            this.#assertNoSiblingDuplicate(Number(row.lorebook_id), parentId, label, Number(row.id));
+                        }
+                        let nextRole = operation.role === undefined ? row.role : roleForExtra({}, operation.role);
                         if (operation.extensions !== undefined || operation.removeExtensions !== undefined || operation.disabled !== undefined) {
                             if (operation.extensions !== undefined && (!operation.extensions
                                 || typeof operation.extensions !== 'object' || Array.isArray(operation.extensions))) {
@@ -987,9 +1217,15 @@ export class LorebookRepository {
                             extra.extensions = { ...(extra.extensions || {}), ...operation.extensions };
                             for (const key of operation.removeExtensions || []) delete extra.extensions[key];
                             if (operation.disabled !== undefined) extra.disable = operation.disabled;
+                            if (operation.role === undefined) nextRole = roleForExtra(extra);
                             this.database.prepare('UPDATE entries SET extra_json = ? WHERE id = ?')
                                 .run(json(withStableId(extra, row.public_id)), row.id);
                         }
+                        this.database.prepare(`UPDATE entries SET label = ?, normalized_label = ?, category = ?, role = ?, parent_id = ?,
+                            revision = revision + 1, updated_at = ? WHERE id = ?`)
+                            .run(label, normalize(label), category, nextRole, parentId, now, row.id);
+                        if (operation.fields !== undefined) writeEntryFields(this.database, row.id, operation.fields);
+                        if (operation.patchFields !== undefined) patchEntryFields(this.database, row.id, operation.patchFields);
                         if (operation.keys !== undefined || operation.secondaryKeys !== undefined) {
                             const currentKeywords = this.database.prepare('SELECT kind, ordinal, value FROM entry_keywords WHERE entry_id = ? ORDER BY kind, ordinal').all(row.id);
                             const primary = operation.keys === undefined
@@ -1005,10 +1241,37 @@ export class LorebookRepository {
                         this.database.prepare('DELETE FROM entries WHERE id = ?').run(row.id);
                         deleted.push(row.public_id);
                     }
+                } else if (op === 'setfields') {
+                    const row = trackEntry(operation.id);
+                    affected.add(Number(row.lorebook_id));
+                    if (operation.fields !== undefined) writeEntryFields(this.database, row.id, operation.fields);
+                    else if (operation.patch !== undefined) patchEntryFields(this.database, row.id, operation.patch);
+                    else throw new TypeError('setFields requires fields or patch.');
+                    this.database.prepare('UPDATE entries SET revision = revision + 1, updated_at = ? WHERE id = ?').run(now, row.id);
+                    updated.push(row.public_id);
+                } else if (op === 'setmap' || op === 'removemap') {
+                    const row = trackEntry(operation.id);
+                    affected.add(Number(row.lorebook_id));
+                    if (op === 'setmap') this.#writeMapOperation(row, operation.document, operation.operationIds, resolveHosting(operation.hosting));
+                    else {
+                        deleteStoredMap(this.database, row.id);
+                        const extra = parseExtra(row);
+                        if (extra.extensions && (Object.hasOwn(extra.extensions, 'multihogDungeonMap')
+                            || Object.hasOwn(extra.extensions, 'multihogDungeonMapOperationIds'))) {
+                            delete extra.extensions.multihogDungeonMap;
+                            delete extra.extensions.multihogDungeonMapOperationIds;
+                            this.database.prepare('UPDATE entries SET extra_json = ? WHERE id = ?')
+                                .run(json(withStableId(extra, row.public_id)), row.id);
+                        }
+                    }
+                    this.database.prepare('UPDATE entries SET revision = revision + 1, updated_at = ? WHERE id = ?').run(now, row.id);
+                    updated.push(row.public_id);
                 } else if (op === 'consolidate') {
                     const survivor = trackEntry(operation.survivorId);
                     affected.add(Number(survivor.lorebook_id));
                     if (operation.content !== undefined) {
+                        if (survivor.category === 'LOC') assertNoMapText(operation.content);
+                        assertNoCoreText(operation.content);
                         this.database.prepare('UPDATE entries SET content = ?, revision = revision + 1, updated_at = ? WHERE id = ?')
                             .run(String(operation.content), now, survivor.id);
                     }
@@ -1028,7 +1291,6 @@ export class LorebookRepository {
                 this.database.prepare(`UPDATE lorebooks SET revision = revision + 1, projection_dirty = 1,
                     updated_at = ? WHERE id = ?`).run(now, bookId);
             }
-            const createdByOperation = new Map(created.map(item => [Number(item.operationIndex), item.id]));
             const resolveCreatedReferences = value => {
                 if (typeof value === 'string' && /^\$created:\d+$/.test(value)) {
                     return createdByOperation.get(Number(value.slice(9))) || value;
@@ -1321,31 +1583,31 @@ export class LorebookRepository {
                     affected.add(Number(current.lorebook_id));
                     this.database.prepare('DELETE FROM entries WHERE id = ?').run(current.id);
                 }
-                const snapshot = target.entries?.[publicId];
-                if (snapshot) {
-                    const book = this.#ensureBookWithinTransaction(snapshot.book, {}, now);
-                    affected.add(Number(book.id));
-                    this.database.prepare(`INSERT INTO entries(id, public_id, id_prefix, lorebook_id, uid, category,
-                        label, normalized_label, content, search_keywords, extra_json, revision, created_at, updated_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?)`)
-                        .run(snapshot.id, snapshot.publicId, snapshot.idPrefix, book.id, snapshot.uid, snapshot.category,
-                            snapshot.label, normalize(snapshot.label), snapshot.content, snapshot.extraJson,
-                            Math.max(1, Number(snapshot.revision) + 1, Number(current?.revision || 0) + 1), snapshot.createdAt || now, now);
-                    const insertKeyword = this.database.prepare(`INSERT INTO entry_keywords(
-                        entry_id, kind, ordinal, value, normalized_value) VALUES (?, ?, ?, ?, ?)`);
-                    for (const keyword of snapshot.keywords || []) {
-                        insertKeyword.run(snapshot.id, keyword.kind, keyword.ordinal, keyword.value,
-                            keyword.normalizedValue || normalize(keyword.value));
-                    }
-                }
+            }
+            const restoredSnapshots = orderSnapshotsForRestore([...entryIds].map(id => target.entries?.[id]).filter(Boolean));
+            for (const snapshot of restoredSnapshots) {
+                const current = source.entries?.[snapshot.publicId];
+                const book = this.#ensureBookWithinTransaction(snapshot.book, {}, now);
+                affected.add(Number(book.id));
+                restoreEntrySnapshot(this.database, {
+                    bookId: book.id,
+                    snapshot,
+                    revision: Math.max(1, Number(snapshot.revision) + 1, Number(current?.revision || 0) + 1),
+                    createdAt: snapshot.createdAt || now,
+                    updatedAt: now,
+                });
             }
             for (const name of bookNames) {
                 if (target.books?.[name]) continue;
-                const book = this.database.prepare('SELECT id FROM lorebooks WHERE name = ? COLLATE NOCASE').get(name);
+                const book = this.database.prepare('SELECT id, projection_checksum FROM lorebooks WHERE name = ? COLLATE NOCASE').get(name);
                 if (!book) continue;
+                const scoped = this.#isBookScoped(Number(book.id));
+                const filename = safeBookFilename(name);
                 this.#captureBookEvent(eventDetails, Number(book.id));
-                this.database.prepare(`INSERT INTO projection_tombstones(filename, created_at) VALUES (?, ?)
-                    ON CONFLICT(filename) DO UPDATE SET created_at = excluded.created_at`).run(safeBookFilename(name), now);
+                if (!scoped || book.projection_checksum !== null || fs.existsSync(path.join(this.worldsDirectory, filename))) {
+                    this.database.prepare(`INSERT INTO projection_tombstones(filename, created_at) VALUES (?, ?)
+                        ON CONFLICT(filename) DO UPDATE SET created_at = excluded.created_at`).run(filename, now);
+                }
                 this.database.prepare('DELETE FROM lorebooks WHERE id = ?').run(book.id);
                 affected.delete(Number(book.id));
             }
@@ -1408,7 +1670,7 @@ export class LorebookRepository {
         const comparable = snapshot => {
             if (!snapshot) return null;
             const { revision: _revision, createdAt: _createdAt, ...value } = snapshot;
-            return value;
+            return { ...value, map: value.map ?? null };
         };
         const conflict = () => { throw new LorebookError('Live lore no longer matches this history pass. Reload and review it.',
             'HISTORY_PICTURE_CONFLICT', 409); };
@@ -1491,7 +1753,19 @@ export class LorebookRepository {
                     this.database.prepare('DELETE FROM projection_tombstones WHERE filename = ?').run(row.filename);
                 });
             }
-            const books = this.database.prepare('SELECT * FROM lorebooks ORDER BY id').all();
+            const scopedBooks = this.database.prepare(`SELECT id, name FROM lorebooks
+                WHERE EXISTS (SELECT 1 FROM scope_books WHERE lorebook_id = lorebooks.id)
+                AND (projection_dirty = 1 OR projection_checksum IS NOT NULL) ORDER BY id`).all();
+            for (const book of scopedBooks) {
+                const destination = path.join(this.worldsDirectory, safeBookFilename(book.name));
+                fs.rmSync(destination, { force: true });
+                this.#recoveryTransaction(() => {
+                    this.database.prepare(`UPDATE lorebooks SET projection_dirty = 0, projected_revision = 0,
+                        projection_checksum = NULL WHERE id = ?`).run(book.id);
+                });
+            }
+            const books = this.database.prepare(`SELECT * FROM lorebooks
+                WHERE NOT EXISTS (SELECT 1 FROM scope_books WHERE lorebook_id = lorebooks.id) ORDER BY id`).all();
             for (const book of books) {
                 const rendered = json(this.#renderBook(Number(book.id), book));
                 const renderedChecksum = checksum(rendered);
@@ -1622,8 +1896,15 @@ export class LorebookRepository {
                 }
             }
             for (const bookId of affectedBookIds) {
-                const book = this.database.prepare('SELECT * FROM lorebooks WHERE id = ?').get(bookId);
+                const book = this.database.prepare(`SELECT *,
+                    EXISTS (SELECT 1 FROM scope_books WHERE lorebook_id = lorebooks.id) AS scoped
+                    FROM lorebooks WHERE id = ?`).get(bookId);
                 if (!book) continue;
+                if (Number(book.scoped)) {
+                    this.database.prepare(`UPDATE lorebooks SET projection_dirty = 0, projected_revision = 0,
+                        projection_checksum = NULL WHERE id = ?`).run(bookId);
+                    continue;
+                }
                 const destination = path.join(this.worldsDirectory, safeBookFilename(book.name));
                 const temporary = path.join(this.worldsDirectory, `.${path.basename(destination)}.${crypto.randomUUID()}.pending`);
                 const serialized = json(this.#renderBook(Number(book.id), book));
@@ -1703,6 +1984,39 @@ export class LorebookRepository {
         return book;
     }
 
+    /** Moves a complete embedded map out of imported Location text; ordinary text is untouched. */
+    #splitImportedMap(parts, rawEntry, category) {
+        if (normalizePrefix(categoryForEntry(rawEntry, category)) !== 'LOC' || !MAP_SECTION_HINT.test(parts.content)) return null;
+        const split = splitEmbeddedMap(parts.content, parts.label, parts.extra);
+        if (!split.map) return null;
+        parts.content = split.content;
+        parts.extra = split.extra;
+        return split.map;
+    }
+
+    /** Only Location entries own maps; an omitted ledger keeps the stored operation IDs. */
+    #writeMapOperation(row, document, operationIds, hosting = null) {
+        if (String(row.category) !== 'LOC') throw new TypeError('Only a Location entry can own a map.');
+        if (!document || typeof document !== 'object' || Array.isArray(document)) {
+            throw new TypeError('A map document object is required.');
+        }
+        const ledger = operationIds === undefined
+            ? readStoredMap(this.database, row.id)?.operationIds || []
+            : operationIds;
+        if (!Array.isArray(ledger) || ledger.length > 100) throw new TypeError('The map operation ledger must be a bounded list.');
+        return writeStoredMap(this.database, row.id, document, ledger, hosting);
+    }
+
+    #assertNoSiblingDuplicate(bookId, parentId, label, excludeEntryId = null) {
+        const duplicate = this.database.prepare(`SELECT public_id FROM entries
+            WHERE lorebook_id = ? AND coalesce(parent_id, -1) = ? AND normalized_label = ?
+            ${excludeEntryId == null ? '' : 'AND id <> ?'} LIMIT 1`)
+            .get(...(excludeEntryId == null
+                ? [bookId, parentId ?? -1, normalize(label)]
+                : [bookId, parentId ?? -1, normalize(label), excludeEntryId]));
+        if (duplicate) throw new TypeError(`An entry named "${label}" already exists as ${duplicate.public_id}.`);
+    }
+
     #getEntryRow(id) {
         const row = this.database.prepare('SELECT * FROM entries WHERE public_id = ? COLLATE NOCASE').get(id);
         if (!row) throw new LorebookNotFoundError(id);
@@ -1713,14 +2027,15 @@ export class LorebookRepository {
         return Number(this.database.prepare('SELECT coalesce(max(uid), -1) + 1 AS uid FROM entries WHERE lorebook_id = ?').get(bookId).uid);
     }
 
-    #insertEntry(bookId, uid, entry, explicitCategory, now, managed = false) {
+    #insertEntry(bookId, uid, entry, explicitCategory, now, managed = false, parentId = null, explicitRole = null) {
         const parts = splitEntryData(entry, uid);
         const category = categoryForEntry(entry, explicitCategory);
-        if (managed) {
-            const duplicate = this.database.prepare(`SELECT public_id FROM entries
-                WHERE lorebook_id = ? AND normalized_label = ?`).get(bookId, normalize(parts.label));
-            if (duplicate) throw new TypeError(`An entry named "${parts.label}" already exists as ${duplicate.public_id}.`);
+        const role = roleForExtra(parts.extra, explicitRole);
+        const resolvedParentId = parentId == null ? null : Number(parentId);
+        if (resolvedParentId != null && category !== 'LOC') {
+            throw new TypeError('Only Location entries can have a parent location.');
         }
+        if (managed) this.#assertNoSiblingDuplicate(bookId, resolvedParentId, parts.label);
         const requestedId = stableIdFromExtra(parts.extra);
         const requestedMatch = requestedId?.match(PUBLIC_ID_PATTERN);
         let numericId = requestedMatch ? Number(requestedMatch[2]) : null;
@@ -1735,10 +2050,10 @@ export class LorebookRepository {
         }
         numericId = reserveLoreEntryIds(this.database, 1, numericId)[0];
         const publicId = requestedId && Number(requestedMatch?.[2]) === numericId ? requestedId : `${normalizePrefix(prefix)}:${numericId}`;
-        this.database.prepare(`INSERT INTO entries(id, public_id, id_prefix, lorebook_id, uid, category,
-            label, normalized_label, content, extra_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-            .run(numericId, publicId, normalizePrefix(prefix), bookId, uid, category, parts.label, normalize(parts.label),
-                parts.content, json(withStableId(parts.extra, publicId)), now, now);
+        this.database.prepare(`INSERT INTO entries(id, public_id, id_prefix, lorebook_id, uid, category, role,
+            label, normalized_label, parent_id, content, extra_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+            .run(numericId, publicId, normalizePrefix(prefix), bookId, uid, category, role, parts.label, normalize(parts.label),
+                resolvedParentId, parts.content, json(withStableId(parts.extra, publicId)), now, now);
         this.#replaceKeywords(numericId, parts.primary, parts.secondary);
         return this.database.prepare('SELECT * FROM entries WHERE id = ?').get(numericId);
     }

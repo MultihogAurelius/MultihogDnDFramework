@@ -2,7 +2,7 @@ import { showNpcDetail } from '../../../../../multihog/npc-detail-dialog.js';
 import { showLocationDetail } from '../../../../../multihog/location-detail-dialog.js';
 import { showPlayerCardDetail } from '../../../../../multihog/player-card-dialog.js';
 import { readNpcRelationship } from '../../../../../multihog/campaign-records-view.js';
-import { buildImmersionSceneState, loadLocationEntryByPath, loadNpcEntryByKey, renderImmersionViewHtml } from '../../../immersion.js';
+import { buildImmersionSceneState, getCurrentLocationText, loadLocationEntryByPath, loadNpcEntryByKey, renderImmersionViewHtml } from '../../../immersion.js';
 import { showLocationImageSettingsMenu } from '../../../../../multihog/visual-settings-dialogs.js';
 import { isLocationMappingEnabled } from '../../state/section-enabled.js';
 import {
@@ -27,10 +27,11 @@ export function createSceneViewController({
     loadNpcEntryByKey,
     renderImmersionViewHtml,
     showLocationImageSettingsMenu,
+    setChatBackground = () => {},
 }) {
         if (typeof readPanel !== 'function') throw new TypeError('A scene panel reader is required.');
         let activeMap = null;
-        const resetSceneView = () => { activeMap = null; };
+        const resetSceneView = () => { activeMap = null; setChatBackground(''); };
         const hasActiveDungeonMap = () => Boolean(activeMap && activeMap.panel === readPanel() && activeMap.chatId === readCampaignId() && activeMap.available);
         const runSceneAction = async (action) => {
             try {
@@ -74,15 +75,23 @@ export function createSceneViewController({
                     if (path) {
                         const item = await loadLocationEntryByPath(path, scene.locationId);
                         scene.assertCurrent?.();
-                        if (!item) return;
+                        if (!item) {
+                            await showLocationImageSettingsMenu(path, () => refreshImmersionView(), '', {});
+                            return;
+                        }
                         await showLocationImageSettingsMenu(
-                            item.label,
+                            item.path || item.label,
                             () => refreshImmersionView(),
                             item?.content || '',
                             { entryId: item.id },
                         );
                     } else if (raw) {
-                        toastr.info(`No lore match for "${raw}". Add a Locations entry or check the name.`, 'Visuals/Map');
+                        await showLocationImageSettingsMenu(
+                            raw,
+                            () => refreshImmersionView(),
+                            '',
+                            {},
+                        );
                     }
                 };
                 hero.addEventListener('click', () => { void runSceneAction(activateHero); });
@@ -159,6 +168,13 @@ export function createSceneViewController({
                 const scene = await buildImmersionSceneState();
                 scene.assertCurrent?.();
                 if (campaignId !== readCampaignId() || agentPanel !== readPanel()) return;
+                const current = readSceneViewState();
+                if (current.enabled && current.locationImages && current.portraitAutoApplyLocationBackground
+                    && scene.rawLocationText === getCurrentLocationText(current.currentMemo)) {
+                    setChatBackground(scene.locationImage || '');
+                } else {
+                    setChatBackground('');
+                }
                 activeMap = { chatId: campaignId, panel: agentPanel, available: Boolean(scene.dungeonMap) };
                 syncAgentImmersionUi();
                 if (isDungeonMapDetached()) {
@@ -209,8 +225,20 @@ export function createSceneViewController({
     return Object.freeze({ syncAgentImmersionUi, refreshImmersionView, hasActiveDungeonMap, resetSceneView, initializeSceneView });
 }
 
+function setLocationChatBackground(src) {
+    const background = document.getElementById('bg1');
+    if (!background) return;
+    if (src) {
+        background.style.setProperty('--rt-location-chat-background', `url(${JSON.stringify(src)})`);
+    } else {
+        background.style.removeProperty('--rt-location-chat-background');
+    }
+    background.classList.toggle('rt-location-chat-background', Boolean(src));
+}
+
 /** The mounted scene owns its derived UI state; no callback registration or persisted mirror. */
 export const { syncAgentImmersionUi, refreshImmersionView, hasActiveDungeonMap, resetSceneView, initializeSceneView } = createSceneViewController({
     readPanel: () => globalThis.document?.getElementById('rpg-tracker-agent'),
     buildImmersionSceneState, loadLocationEntryByPath, loadNpcEntryByKey, renderImmersionViewHtml, showLocationImageSettingsMenu,
+    setChatBackground: setLocationChatBackground,
 });

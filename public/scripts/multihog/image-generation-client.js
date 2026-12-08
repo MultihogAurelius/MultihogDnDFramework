@@ -1,3 +1,5 @@
+import { flushNativeSettingsSource } from '../native-settings-source.js';
+
 const TERMINAL = new Set(['succeeded', 'failed', 'cancelled']);
 
 async function request(url, { method = 'GET', body, headers = {}, fetchImpl = globalThis.fetch } = {}) {
@@ -37,20 +39,32 @@ export function controlImageJob(job, action, options = {}) {
         method: 'POST', body: { expectedRevision: job.revision, mutationId: options.mutationId || crypto.randomUUID() } });
 }
 
+export async function triggerCurrentSceneArt({ chatId, expectedChatRevision, source = 'pollinations',
+    mutationId = crypto.randomUUID(), headers = {}, fetchImpl = globalThis.fetch,
+    flushNative = flushNativeSettingsSource } = {}) {
+    if (source === 'native') await flushNative();
+    return request('/api/multihog/images/scene/trigger', { method: 'POST', headers, fetchImpl,
+        body: { chatId, expectedChatRevision, mutationId } });
+}
+
 /** Inputs are captured by the caller; this service never resolves a live/visible chat. */
-export async function runImageGeneration({ prompt, model = 'flux', allowFallback = true,
+export async function runImageGeneration({ prompt, source = 'pollinations', model = 'flux', allowFallback = true,
     chatId = null, expectedChatRevision = null, expectedVisualRevision = null, target = null,
     mutationId = crypto.randomUUID(), signal, pollIntervalMs = 500, headers = {}, fetchImpl = globalThis.fetch,
-    onQueued = () => {} } = {}) {
+    flushNative = flushNativeSettingsSource, onQueued = () => {} } = {}) {
     signal?.throwIfAborted();
     if (target && (Object.keys(target).some(key => !['subjectId', 'subjectChecksum'].includes(key))
         || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(target.subjectId || '')
         || !/^[a-f0-9]{64}$/.test(target.subjectChecksum || ''))) {
         throw Object.assign(new Error('Campaign image targets require an inspected immutable subject.'), { code: 'IMMUTABLE_IMAGE_TARGET_REQUIRED' });
     }
+    if (source === 'native') {
+        await flushNative();
+        signal?.throwIfAborted();
+    }
     // Do not abort this short POST on navigation: losing its response must not strand an unknown job.
     const started = await request('/api/multihog/images/start', { method: 'POST', headers, fetchImpl,
-        body: { prompt, model, allowFallback, chatId, expectedChatRevision, expectedVisualRevision, target, mutationId } });
+        body: { prompt, source, model, allowFallback, chatId, expectedChatRevision, expectedVisualRevision, target, mutationId } });
     onQueued(started);
     let job;
     let abortConflicts = 0;

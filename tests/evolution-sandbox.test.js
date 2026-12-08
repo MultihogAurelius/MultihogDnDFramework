@@ -66,7 +66,7 @@ describe('atomic deterministic Evolution Testing Ground commands', () => {
         expect(result).toMatchObject({ affectedIds: [siteId], undoAvailable: true });
         expect(result.createdAssets).toHaveLength(1);
         expect(lore.readEntries([siteId])[0].entry).toMatchObject({ custom: 'keep', extensions: { custom: 'keep' } });
-        expect(lore.readEntries([siteId])[0].entry.content).toContain('Keep this core.');
+        expect(lore.readEntries([siteId])[0].renderedCore).toContain('Keep this core.');
         expect(state.getComponent('campaign', chat.chatId, 'map').value.mapEvolutionThreadsBySite[siteId]).toHaveLength(1);
         expect(lore.listHistory(chat.chatId)).toHaveLength(1);
     });
@@ -86,8 +86,8 @@ describe('atomic deterministic Evolution Testing Ground commands', () => {
         expect(result.document).toBeUndefined();
         expect(JSON.stringify(result).length).toBeLessThan(1024);
         expect(lore.readEntries([siteId])[0].entry).toMatchObject({ custom: 'keep', disable: true, extensions: { custom: 'keep' } });
-        expect(lore.readEntries([siteId])[0].entry.content).toContain('Keep this core.');
-        expect(lore.readEntries([siteId])[0].entry.content).toContain('A new fountain.');
+        expect(lore.readEntries([siteId])[0].renderedCore).toContain('Keep this core.');
+        expect(lore.getMap(siteId).document.areas[0].geometry).toContain('A new fountain.');
         expect(state.getComponent('campaign', chat.chatId, 'tracker')).toEqual(beforeTracker);
         expect(state.getComponent('campaign', chat.chatId, 'map')).toEqual(beforeMap);
         expect(lore.getScopeState(chat.chatId)).toEqual(beforeScope);
@@ -127,7 +127,7 @@ describe('atomic deterministic Evolution Testing Ground commands', () => {
         recoverUserStateDatabase({ root, worlds: path.join(root, 'worlds'), chats: path.join(root, 'chats'),
             groupChats: path.join(root, 'group chats'), groups: path.join(root, 'groups') }); open();
         expect(state.commitEvolutionSandbox(input, lore)).toEqual(result);
-        expect(lore.readEntries([siteId])[0].entry.content).toContain('Recovered fountain.');
+        expect(lore.getMap(siteId).document.areas[0].geometry).toContain('Recovered fountain.');
         expect(state.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
     });
 
@@ -198,7 +198,7 @@ describe('atomic deterministic Evolution Testing Ground commands', () => {
         expect(result).toMatchObject({ ok: true, mapRemoved: true, entryId: siteId, affectedIds: [siteId] });
         expect(state.commitEvolutionSandbox(input, lore)).toEqual(result);
         const entry = lore.readEntries([siteId])[0].entry;
-        expect(entry.content).toContain('Keep this core.');
+        expect(lore.readEntries([siteId])[0].renderedCore).toContain('Keep this core.');
         expect(entry.content).not.toContain('[MAP]');
         expect(entry).toMatchObject({ custom: 'keep', disable: false, extensions: { custom: 'keep', multihogStableId: siteId } });
         expect(entry.extensions).not.toHaveProperty('multihogDungeonMap');
@@ -217,11 +217,16 @@ describe('atomic deterministic Evolution Testing Ground commands', () => {
         const fresh = request({ type: 'detach-map' });
         expect(() => state.commitEvolutionSandbox({ ...fresh, expectedBookRevision: 999 }, lore)).toThrow();
         expect(() => state.commitEvolutionSandbox({ ...fresh, siteId: 'LOC:999' }, lore)).toThrow();
-        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'malformed-map', operations: [{ op: 'replace', id: siteId,
-            content: '[CORE]\nPreserve malformed-map notes.\n[/CORE]\n[MAP]\ninvalid json\n[/MAP]' }] });
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'preserve-notes', operations: [
+            { op: 'replace', id: siteId, content: 'Preserve malformed-map notes.' },
+            { op: 'patch', id: siteId, extensions: { multihogDungeonMap: { broken: true } } },
+        ] });
         state.commitEvolutionSandbox(request({ type: 'detach-map' }, 'detach-malformed'), lore);
-        expect(lore.readEntries([siteId])[0].entry.content).toContain('Preserve malformed-map notes.');
-        expect(lore.readEntries([siteId])[0].entry.content).not.toContain('[MAP]');
+        const detached = lore.readEntries([siteId])[0].entry;
+        expect(detached.content).toContain('Preserve malformed-map notes.');
+        expect(detached.content).not.toContain('[MAP]');
+        expect(detached.extensions).not.toHaveProperty('multihogDungeonMap');
+        expect(lore.getMap(siteId)).toBeNull();
     });
 
     test('malformed or snapshot-shaped commands do not enter the recovery chain', () => {

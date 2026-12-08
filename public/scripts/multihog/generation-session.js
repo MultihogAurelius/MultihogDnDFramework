@@ -4,46 +4,80 @@ import {
     followGenerationEvents, getActiveServerGeneration, getServerGeneration, isNarratorCommitted,
     isTerminalGenerationStatus, retryServerGeneration, startServerGeneration, startServerTrackerTask, startServerEvolutionTask, startServerLorebookTask, startServerUpdaterTask, startServerWorldTask, startServerArchitectTask,
 } from '../generation-client.js';
+import { latestRunningActivity } from './generation-activity.js';
 
 const REQUIRED_FAILURES = run => (run?.jobs || []).filter(job => job.required && job.status === 'failed');
 const UNWAIVABLE_JOBS = new Set(['narrator', 'prompt-snapshot', 'derived-rebuild-context']);
 const MANUAL_LABELS = { 'state-tracker': 'State Tracker', 'map-evolution': 'Map Evolution', 'lorebook-agent': 'Lorebook Agent', 'map-updater': 'Map Updater', 'world-progression': 'World Progression', 'map-architect': 'Map Architect' };
 const manualLabel = run => MANUAL_LABELS[run.agentKind] || MANUAL_LABELS[(run.jobs || []).find(job => MANUAL_LABELS[job.kind])?.kind] || 'Agent';
+const jobLabel = kind => MANUAL_LABELS[kind] || String(kind).replaceAll('-', ' ');
+const isUnresolved = run => !!run?.id && (!isTerminalGenerationStatus(run.status) || run.status === 'barrier_failed');
 
 /** A small UI description, not another persistence or recovery authority. */
-export function describeGenerationSession({ run = null, error = null, preparing = false, acting = false } = {}) {
-    if (error) return { kind: 'connection-error', text: error.message || 'Turn status could not be read.',
+export function describeGenerationSession({ run = null, error = null, preparing = false, acting = false, showReplySaved = false, blockedTask = null } = {}) {
+    if (error) return { kind: 'connection-error', text: acting ? 'Reconnecting to turn status…' : error.message || 'Turn status could not be read.',
         actions: ['reconnect'], disabled: acting };
     if (preparing) return { kind: 'working', text: 'Waiting for the preceding turn and queuing generation…', actions: [] };
     if (!run || ['finalized', 'aborted', 'failed'].includes(run.status)) return { kind: 'idle', actions: [] };
+    const blockedPrefix = blockedTask ? `${blockedTask} couldn’t start. ` : '';
     const failed = REQUIRED_FAILURES(run);
     if (run.status === 'barrier_failed') {
-        return { kind: 'blocked', text: run.mode === 'manual'
+        const replySaved = isNarratorCommitted(run);
+        const requiredWorkFailed = run.mode === 'rebuild' ? 'Campaign rebuild failed; the next generation is blocked.'
+            : 'Reply saved. Required turn processing failed; the next generation is blocked.';
+        const message = run.mode === 'manual'
             ? `Manual ${manualLabel(run)} work failed. Retry it or stop the remaining work.`
-            : isNarratorCommitted(run)
-            ? run.mode === 'rebuild' ? 'Campaign rebuild failed; the next generation is blocked.'
-                : 'Reply saved. Required turn processing failed; the next generation is blocked.'
-            : 'Generation failed. Retry this turn or stop it.',
-        failures: failed.map(job => ({ kind: job.kind, message: job.error?.message || job.error?.code || 'Failed' })),
-        actions: ['retry', ...(isNarratorCommitted(run) && failed.length
-            && failed.every(job => !UNWAIVABLE_JOBS.has(job.kind)) ? ['continue-stale'] : []),
-        ...(!isNarratorCommitted(run) ? ['stop'] : [])], disabled: acting };
+            : replySaved ? requiredWorkFailed : 'Generation failed. Retry this turn or stop it.';
+        return {
+            kind: 'blocked', text: blockedPrefix + message,
+            failures: failed.map(job => ({ kind: jobLabel(job.kind), message: job.error?.message || job.error?.code || 'Failed' })),
+            actions: ['retry', ...(replySaved && failed.length
+                && failed.every(job => !UNWAIVABLE_JOBS.has(job.kind)) ? ['continue-stale'] : []),
+            ...(!replySaved || run.mode === 'rebuild' ? ['stop'] : [])],
+            ...(run.mode === 'rebuild' ? { stopLabel: 'Stop rebuild' } : {}),
+            disabled: acting,
+        };
     }
     if (run.status === 'awaiting_client_tool') return { kind: 'client-tool',
-        text: 'Narrator is waiting for a third-party browser tool. Its client must return, or this turn can be stopped.',
+        text: blockedPrefix + 'Narrator is waiting for a third-party browser tool. Its client must return, or this turn can be stopped.',
         actions: ['stop'], disabled: acting };
+    const activity = latestRunningActivity(run);
+    if (activity) {
+        const icon = activity.type === 'finish' ? 'fa-circle-check'
+            : activity.type === 'error' ? 'fa-circle-exclamation' : 'fa-screwdriver-wrench';
+        const stoppable = run.mode === 'manual' || run.mode === 'rebuild' || isNarratorCommitted(run);
+        return { kind: 'working', icon, text: `${blockedPrefix}${activity.label} · ${activity.content}`,
+            actions: stoppable ? ['stop'] : [],
+            ...(run.mode === 'rebuild' ? { stopLabel: 'Stop rebuild' }
+                : run.mode !== 'manual' && isNarratorCommitted(run) ? { stopLabel: 'Stop remaining work' } : {}),
+            disabled: acting };
+    }
     const jobs = (run.jobs || []).filter(job => job.required
         && !['succeeded', 'waived', 'cancelled'].includes(job.status));
     const names = [...new Set(jobs.map(job => job.kind))];
     if (run.mode === 'manual') return { kind: 'working',
-        text: `${manualLabel(run)} is working: ${jobs.length} required jobs remain.`,
+        text: `${blockedPrefix}${manualLabel(run)} is working: ${jobs.length} required jobs remain.`,
         actions: ['stop'], disabled: acting };
     if (run.mode === 'rebuild') return { kind: 'working',
-        text: `Rebuilding campaign state: ${jobs.length} required jobs remain${names.length ? ' (' + names.join(', ') + ')' : ''}.`,
-        actions: [], disabled: acting };
-    return { kind: 'working', text: isNarratorCommitted(run)
-        ? `Reply saved. Processing turn${names.length ? ': ' + names.join(', ') : '…'}`
-        : 'Narrator is generating…', actions: [], disabled: acting };
+        text: `${blockedPrefix}Rebuilding campaign state: ${jobs.length} required jobs remain${names.length ? ' (' + names.join(', ') + ')' : ''}.`,
+        actions: ['stop'], stopLabel: 'Stop rebuild', disabled: acting };
+    if (isNarratorCommitted(run)) {
+        const retrying = jobs.find(job => job.status === 'waiting_retry' || (job.status === 'running' && job.error));
+        if (blockedTask || retrying) {
+            const job = retrying || jobs.find(job => job.status === 'running') || jobs[0];
+            const progress = job?.status === 'waiting_retry' ? `Waiting to retry ${jobLabel(job.kind)}.`
+                : retrying ? `Retrying ${jobLabel(retrying.kind)}.`
+                    : job?.status === 'running' ? `${jobLabel(job.kind)} is still running.`
+                        : job ? `Waiting for ${jobLabel(job.kind)}.` : 'Required work is finishing.';
+            const failures = retrying?.error?.message ? [{ kind: jobLabel(retrying.kind), message: retrying.error.message }] : [];
+            return { kind: 'working', text: `${blockedPrefix}The previous reply is saved. ${progress}`, failures,
+                actions: ['stop'], stopLabel: 'Stop remaining work', disabled: acting };
+        }
+        if (!showReplySaved) return { kind: 'idle', actions: [] };
+        return { kind: 'working', text: `Reply saved. Processing turn${names.length ? ': ' + names.join(', ') : '…'}`,
+            actions: ['stop'], stopLabel: 'Stop remaining work', disabled: acting };
+    }
+    return { kind: 'working', text: blockedPrefix + 'Narrator is generating…', actions: [], disabled: acting };
 }
 
 /** One foreground viewer. SQLite owns the run; detaching never aborts it. */
@@ -53,12 +87,14 @@ export function createGenerationSession({
     startEvolution = startServerEvolutionTask, startLorebook = startServerLorebookTask, startUpdater = startServerUpdaterTask, startWorld = startServerWorldTask, startArchitect = startServerArchitectTask,
     read = getServerGeneration, abort = abortServerGeneration, retry = retryServerGeneration,
     waive = continueServerGenerationStale, adoptIdentity = applyRunSnapshotToChatIdentity,
-    requestOptions = () => ({}),
+    requestOptions = () => ({}), showReplySaved = () => false,
 } = {}) {
     let active = null;
     const owns = session => active === session && !session.signal.aborted
         && getIdentity().state === 'loaded' && getIdentity().chatId === session.chatId;
-    const status = session => { if (owns(session)) view.onStatus?.(describeGenerationSession(session), session.run); };
+    const status = session => {
+        if (owns(session)) view.onStatus?.(describeGenerationSession({ ...session, showReplySaved: showReplySaved() }), session.run);
+    };
     function busy(session, value) {
         if (!owns(session) || session.busy === value) return;
         session.busy = value;
@@ -97,6 +133,8 @@ export function createGenerationSession({
     function snapshot(session, run) {
         if (!owns(session) || run?.chatId !== session.chatId || run.id !== session.run?.id) return;
         if (Number(run.updatedAt || 0) < Number(session.run.updatedAt || 0)) return;
+        if ((run.activity?.at(-1)?.sequence || 0) < (session.run.activity?.at(-1)?.sequence || 0)
+            && !isTerminalGenerationStatus(run.status)) return;
         if (session.run.selectedVariantId && !run.selectedVariantId) return;
         if (run.draft && session.run.draft && Number(run.draft.revision) < Number(session.run.draft.revision)) return;
         session.run = run;
@@ -140,8 +178,7 @@ export function createGenerationSession({
                     // Durable snapshots describe completion. Do not treat a lifecycle event for
                     // another run or the Narrator's finalization as the whole turn's terminal state.
                 }
-            } catch (error) { if (session.stream === stream) failed(session, error); }
-            finally { stream.close(); }
+            } catch (error) { if (session.stream === stream) failed(session, error); } finally { stream.close(); }
         })();
     }
     function attach(session, run) {
@@ -149,33 +186,43 @@ export function createGenerationSession({
         session.stream = null;
         session.preparing = false;
         session.run = run;
+        if (run?.mode === 'rebuild') session.narratorCommitted = true;
         if (!session.narratorCommitted && !isTerminalGenerationStatus(run.status)) busy(session, true);
         snapshot(session, run);
         if (!isTerminalGenerationStatus(run.status)) observe(session, follow(run.id, requestOptions()));
     }
-    async function open() {
-        const session = capture();
+    async function discoverSession(session) {
         if (!session) return null;
         try {
             const run = await discover(session.chatId, { ...requestOptions(), signal: session.signal });
             if (!owns(session)) return null;
             // A loaded, committed reply already belongs to the user; do not overwrite later edits.
-            session.narratorCommitted = isNarratorCommitted(run);
+            session.narratorCommitted = isNarratorCommitted(run) || run?.mode === 'rebuild';
             if (run) attach(session, run);
-            else status(session);
+            else {
+                session.error = null;
+                session.run = null;
+                status(session);
+            }
             return run;
         } catch (error) { failed(session, error); return null; }
     }
-    function submit(options, starter = start) {
+    function submit(options, starter = start, taskKind) {
+        const task = MANUAL_LABELS[taskKind];
+        const blockedError = (reason = 'Another turn or task is unfinished. Check the status above the message box.') =>
+            Object.assign(new Error(`${task} couldn’t start. ${reason}`), { code: 'GENERATION_IN_PROGRESS' });
+        if (task && active && owns(active) && !active.error && isUnresolved(active.run)) {
+            active.blockedTask = task;
+            status(active);
+            return Promise.reject(blockedError());
+        }
         if (active?.busy || active?.preparing || active?.acting) return Promise.reject(Object.assign(new Error('This chat is already generating.'),
             { code: 'GENERATION_IN_PROGRESS' }));
         if (active?.error) return Promise.reject(Object.assign(new Error('Reconnect to turn status before generating.'),
             { code: 'GENERATION_RECONNECT_REQUIRED' }));
         const session = capture();
         if (!session) return Promise.reject(new Error('A loaded chat is required.'));
-        if (starter !== start) session.run = { mode: 'manual', chatId: session.chatId,
-            agentKind: starter === startEvolution ? 'map-evolution' : starter === startLorebook ? 'lorebook-agent'
-                : starter === startUpdater ? 'map-updater' : 'state-tracker' };
+        if (task) session.run = { mode: 'manual', chatId: session.chatId, agentKind: taskKind };
         session.preparing = true;
         busy(session, true);
         status(session);
@@ -193,16 +240,23 @@ export function createGenerationSession({
                 } catch (error) {
                     if (!owns(session)) return;
                     session.preparing = false;
-                    // A failed preceding barrier is discovered from SQLite, not reconstructed from a toast.
-                    if (error.code === 'TURN_BARRIER_FAILED') {
+                    const conflict = task && error.code === 'GENERATION_IN_PROGRESS';
+                    if (conflict || error.code === 'TURN_BARRIER_FAILED') {
                         const run = await discover(session.chatId, { ...requestOptions(), signal: session.signal });
-                        if (owns(session) && run) {
-                            session.settle = null; session.reject = null;
+                        if (!owns(session)) return;
+                        reject(conflict ? blockedError(run ? undefined : 'Another task was finishing. Try again.') : error);
+                        session.settle = null;
+                        session.reject = null;
+                        session.blockedTask = task;
+                        busy(session, false);
+                        if (run) {
                             session.narratorCommitted = isNarratorCommitted(run);
                             attach(session, run);
+                        } else {
+                            session.run = null;
+                            status(session);
                         }
                     } else failed(session, error);
-                    if (owns(session)) { busy(session, false); reject(error); }
                 }
             })().catch(error => failed(session, error));
         });
@@ -211,15 +265,28 @@ export function createGenerationSession({
         const session = active;
         if (!session || !owns(session) || session.acting) return false;
         if (action === 'reconnect') {
-            try { if (view.onReload) await view.onReload(); else await open(); return true; }
-            catch (error) { if (owns(session)) view.onActionError?.(error); return false; }
+            session.acting = true;
+            status(session);
+            try {
+                if (view.onReload) await view.onReload();
+                else await discoverSession(session);
+                return active?.chatId === session.chatId && owns(active) && !active.error;
+            } catch (error) {
+                if (owns(session)) view.onActionError?.(error);
+                return false;
+            } finally {
+                if (owns(session)) { session.acting = false; status(session); }
+            }
         }
         const run = session.run;
-        if (!run) return false;
+        if (!run?.id) return false;
         session.acting = true; status(session);
         try {
             const options = { ...requestOptions(), expectedRevision: run.chatRevision, mutationId: crypto.randomUUID() };
-            if (action === 'stop') await abort(run.id, options);
+            if (action === 'stop') {
+                const cancelPostTurn = run.mode !== 'manual' && run.mode !== 'rebuild' && isNarratorCommitted(run);
+                await abort(run.id, cancelPostTurn ? { ...options, cancelPostTurn: true } : options);
+            }
             else if (action === 'retry') await retry(run.id, options);
             else if (action === 'continue-stale') {
                 const jobIds = REQUIRED_FAILURES(run).map(job => job.id);
@@ -228,11 +295,10 @@ export function createGenerationSession({
                 if (confirm && !await confirm()) return false;
                 if (!owns(session) || session.run !== run) return false;
                 await waive(run.id, { ...options, jobIds, inputRevisions });
-            }
-            else return false;
+            } else return false;
             const updated = await read(run.id, options);
             if (owns(session)) attach(session, updated);
-            return true;
+            return action !== 'stop' || updated.status === 'aborted';
         } catch (error) {
             // Rejected actions leave the existing view and Stop control intact.
             if (owns(session)) {
@@ -246,9 +312,9 @@ export function createGenerationSession({
             return false;
         } finally { if (owns(session)) { session.acting = false; status(session); } }
     }
-    return { open, submit, submitTracker: options => submit(options, startTracker),
-        submitEvolution: options => submit(options, startEvolution), submitLorebook: options => submit(options, startLorebook),
-        submitUpdater: options => submit(options, startUpdater), submitWorld: options => submit(options, startWorld),
-        submitArchitect: options => submit(options, startArchitect), detach, act,
+    return { open: () => discoverSession(capture()), submit, submitTracker: options => submit(options, startTracker, 'state-tracker'),
+        submitEvolution: options => submit(options, startEvolution, 'map-evolution'), submitLorebook: options => submit(options, startLorebook, 'lorebook-agent'),
+        submitUpdater: options => submit(options, startUpdater, 'map-updater'), submitWorld: options => submit(options, startWorld, 'world-progression'),
+        submitArchitect: options => submit(options, startArchitect, 'map-architect'), detach, act,
         get run() { return active?.run || null; } };
 }

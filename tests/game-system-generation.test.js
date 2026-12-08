@@ -385,13 +385,19 @@ describe('server-owned Game Systems Wizard', () => {
             .toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
         expect(repository.getComponent('global', 'current', 'global-config')).toEqual(before);
     });
-    test('Control Room deletion clears only matching section references in other campaigns', () => {
+    test.each([false, true])('Control Room deletion clears matching references in another campaign (recycled: %s)', recycled => {
         repository.commitControlRoom(control([createSection()]));
         const other = chats.createChat({ kind: 'character', ownerKey: 'other', name: 'Other', mutationId: 'other' });
         repository.commitComponent({ scope: 'campaign', scopeId: other.chatId, component: 'campaign-config', expectedRevision: 0,
             mutationId: 'other-control', operations: [{ type: 'set', path: 'setup', value: { version: 4, syspromptSnippetStates: { [sectionId]: true, other: true } } },
                 { type: 'set', path: 'syspromptSectionOrder', value: ['lib:' + sectionId, 'base:loot'] }] });
+        const deleted = recycled ? chats.deleteChat({ chatId: other.chatId, expectedRevision: other.revision,
+            loadToken: other.loadToken, mutationId: 'recycle-other' }) : null;
         repository.commitControlRoom(control([{ type: 'delete', id: sectionId }], { mutationId: 'delete-section' }));
+        if (deleted) {
+            expect(() => repository.getComponent('campaign', other.chatId, 'campaign-config')).toThrow('Chat not found.');
+            chats.restoreChat({ chatId: other.chatId, expectedRevision: deleted.revision, mutationId: 'restore-other' });
+        }
         expect(repository.getComponent('campaign', other.chatId, 'campaign-config').value).toMatchObject({
             setup: { syspromptSnippetStates: { other: true } }, syspromptSectionOrder: ['base:loot'],
         });

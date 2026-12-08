@@ -1,3 +1,7 @@
+#bg1.rt-location-chat-background {
+    background-image: var(--rt-location-chat-background) !important;
+}
+
 /* Theme Scopes */
 .rpg-tracker-panel {
     /* Hacker (Default fallback) */
@@ -289,7 +293,7 @@
 }
 
 .rt-header-face .rpg-tracker-header-left {
-    flex: 1 1 auto;
+    flex: 0 1 auto;
     min-width: 0;
     overflow: visible;
 }
@@ -304,7 +308,6 @@
 
 .rt-header-face .rpg-tracker-header-right {
     flex: 0 0 auto;
-    margin-left: auto;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -519,11 +522,8 @@
 }
 
 .rpg-tracker-header-center {
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    transform: translate(-50%, -50%);
-    z-index: 0;
+    flex: 0 1 auto;
+    min-width: 0;
     font-size: 9px;
     font-weight: bold;
     letter-spacing: 0.12em;
@@ -532,10 +532,14 @@
     opacity: 0.9;
     pointer-events: none;
     white-space: nowrap;
-    max-width: 40%;
+    max-width: 50%;
     overflow: hidden;
     text-overflow: ellipsis;
     text-align: center;
+}
+
+.rpg-tracker-header-center:empty {
+    display: none;
 }
 
 #rt-daynight-badge-slot:empty {
@@ -1568,18 +1572,7 @@
     padding: 2px 0;
 }
 
-/* Display Groups BETA: one virtual host with headerless module bodies. */
-.rt-display-group-beta {
-    display: inline-block;
-    margin-left: 5px;
-    padding: 1px 4px;
-    border: 1px solid rgba(255, 196, 92, 0.42);
-    border-radius: 3px;
-    color: #ffc45c;
-    font-size: 0.58em;
-    line-height: 1.2;
-    vertical-align: 1px;
-}
+/* Display Groups: one virtual host with headerless module bodies. */
 
 .rt-display-group-body {
     padding: 0;
@@ -3212,6 +3205,10 @@
     border-bottom: 1px solid rgba(255,255,255,0.06);
 }
 
+.rt-entity-row:not(:has(.rt-hp-bar-wrap)) {
+    grid-template-columns: 1fr;
+}
+
 .rt-entity-row:last-child { border-bottom: none; }
 
 .rt-entity-name {
@@ -4606,7 +4603,7 @@
 
     .rt-header-face .rpg-tracker-header-left {
         min-width: 0 !important;
-        flex: 1 1 auto !important;
+        flex: 0 1 auto !important;
         gap: 4px !important;
         overflow: visible !important;
     }
@@ -4614,7 +4611,6 @@
     .rt-header-face .rpg-tracker-header-right {
         flex: 0 0 auto !important;
         flex-shrink: 0 !important;
-        margin-left: auto !important;
     }
 
     .rpg-tracker-header-left span {
@@ -6579,7 +6575,7 @@ textarea.rt-cr-input {
     align-items: flex-start;
     padding: 4px 8px 6px;
     background: transparent;
-    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    border-top: 1px solid var(--rt-agent-divider, rgba(255, 255, 255, 0.06));
     flex-shrink: 0;
 }
 
@@ -7682,6 +7678,14 @@ textarea.rt-cr-input {
     transition: opacity 0.15s ease-in-out !important;
 }
 
+.rt-agent-folder-hdr {
+    background: var(--rt-agent-folder-bg, rgba(255, 255, 255, 0.04));
+}
+
+.rt-agent-entry-el.open > .rt-agent-entry-hdr {
+    background: var(--rt-agent-open-entry-bg, rgba(255, 255, 255, 0.05));
+}
+
 /* Show buttons when header is hovered or entry parent is open (expanded) */
 .rpg-tracker-panel .rt-agent-entry-hdr:hover > .rt-agent-entry-clean,
 .rpg-tracker-panel .rt-agent-entry-hdr:hover > .rt-agent-entry-edit,
@@ -8559,19 +8563,6 @@ textarea.rt-cr-input {
     letter-spacing: 0.06em;
     opacity: 0.55;
     padding: 0 2px;
-}
-.rt-dungeon-alpha-tag {
-    display: inline-block;
-    font-size: 8px;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    color: #ffc45c;
-    border: 1px solid rgba(255, 196, 92, 0.4);
-    border-radius: 3px;
-    padding: 1px 4px;
-    vertical-align: 1px;
-    text-transform: uppercase;
-    opacity: 0.95;
 }
 .rt-dungeon-map-label-actions {
     display: inline-flex;

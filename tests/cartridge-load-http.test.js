@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
@@ -85,6 +86,25 @@ test('Cartridge loading resolves stored data atomically and rejects stale or for
         const foreign = repo.getComponent('campaign', other.chatId, 'campaign-config');
         expect(foreign.value.setup.customFieldStates.COURAGE).toBeUndefined();
         expect(foreign.value.blockOrder).toEqual(['CHARACTER']);
+
+        // Seed the shape already on disk from the timestamp-based prompt editor.
+        const legacyId = '1700000000000';
+        const legacyGlobal = repo.getComponent('global', 'current', 'global-config');
+        const legacyCartridge = legacyGlobal.value.gameCartridges.find(row => row.id === stored.cartridgeId);
+        legacyCartridge.payload.customSyspromptLibrary = [{ id: legacyId, scope: 'chat', enabled: true, content: '<custom>Rules</custom>' }];
+        legacyCartridge.payload.syspromptSectionOrder = [`lib:${legacyId}`];
+        const payload = JSON.stringify(legacyGlobal.value);
+        repo.database.prepare("UPDATE multihog_components SET payload = ?, checksum = ? WHERE scope_type = 'global' AND scope_id = 'current' AND component_name = 'global-config'")
+            .run(payload, createHash('sha256').update(payload).digest('hex'));
+        const legacyLoad = await post({ ...input, mutationId: 'load-legacy', groups: ['stateTracker', 'gameSystems'],
+            expectedGlobalRevision: legacyGlobal.revision,
+            expectedCampaignRevision: repo.getComponent('campaign', chat.chatId, 'campaign-config').revision });
+        expect(legacyLoad.status).toBe(200);
+        const afterLegacy = repo.getComponent('global', 'current', 'global-config').value;
+        const convertedId = afterLegacy.syspromptSnippetDatabase[0].id;
+        expect(convertedId).toMatch(/^[0-9a-f-]{36}$/);
+        expect(repo.getComponent('campaign', chat.chatId, 'campaign-config').value.syspromptSectionOrder).toEqual([`lib:${convertedId}`]);
+        expect(afterLegacy.gameCartridges.find(row => row.id === stored.cartridgeId)).toEqual(legacyCartridge);
         expect(repo.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
     } finally {
         closeMultihogRepository(root); closeChatStateRepository(root); closeLorebookRepository(root); closeAppStateRepository(root);

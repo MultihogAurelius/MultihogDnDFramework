@@ -18,6 +18,7 @@ import { measurePromptText } from './prompt-accounting.js';
 import { executeSceneArchive } from './scene-archive.js';
 import { composeLorebookAgentContext, lorebookVisibleContent, scopedActiveLoreIds, searchLorebookVisibleBodies, visibleLorebookCatalog }
     from './lorebook-agent-context.js';
+import { normalizeFieldsInput } from '../lorebooks/entity-fields.js';
 
 export const LOREBOOK_AGENT_JOB_KIND = 'lorebook-agent';
 export const LOREBOOK_AGENT_LEASE_MS = 3 * 60 * 1000;
@@ -45,7 +46,7 @@ function enabledCategories(settings) {
     return [...new Set([...stock, ...custom])];
 }
 
-function categoryBook(category, settings, catalog, scopeBooks) {
+function categoryBook(category, settings, catalog, scopeBooks, lore) {
     const tag = String(category || 'WI').trim().toUpperCase() || 'WI';
     const existing = catalog.find(row => String(row.category).toUpperCase() === tag)?.book;
     if (existing) return existing;
@@ -55,7 +56,14 @@ function categoryBook(category, settings, catalog, scopeBooks) {
     const matching = (scopeBooks || []).find(name => String(name).toLowerCase().endsWith(`_${String(suffix).toLowerCase()}`));
     if (matching) return matching;
     const prefix = String(settings.routerCampaignPrefix || '').trim();
-    return prefix ? `${prefix}_${suffix}` : suffix;
+    const preferred = prefix ? `${prefix}_${suffix}` : suffix;
+    // A book name is only a creation label. Another campaign may already own it.
+    for (let index = 1; ; index++) {
+        const name = index === 1 ? preferred : `${preferred} (${index})`;
+        const scoped = scopeBooks.find(book => book.toLowerCase() === name.toLowerCase());
+        if (scoped) return scoped;
+        if (!lore.getBookRevision(name)) return name;
+    }
 }
 
 function toolDefinitions(categories, settings, manual) {
@@ -81,14 +89,18 @@ function toolDefinitions(categories, settings, manual) {
         type: 'function',
         function: {
             name: 'commit',
-            description: 'Atomically commit all lore and activation changes, then finish. Generic rewrite and consolidation preserve existing CORE identity and objective MAP blocks; they cannot edit those blocks.',
+            description: 'Atomically commit all lore, structured identity fields, and activation changes, then finish. Rewrite and consolidation touch narrative chronicles only; identity fields live in fields and are edited via core/appearance/equipment.',
             parameters: {
                 type: 'object',
                 properties: {
                     record: { type: 'array', items: { type: 'object', properties: {
                         label: { type: 'string' }, keys: { type: 'array', items: { type: 'string' } },
-                        content: { type: 'string' }, category: { type: 'string', enum: categories },
-                    }, required: ['label', 'content', 'category'] } },
+                        fields: { type: 'object', additionalProperties: { type: 'string' },
+                            description: 'Structured identity fields keyed by section name (e.g. Species, Body, Worn Equipment, Personality, Combat Profile, Overview).' },
+                        content: { type: 'string', description: 'Chronicle narrative lines (optional when fields carries the identity).' },
+                        category: { type: 'string', enum: categories },
+                        parentId: { type: 'string', description: 'Optional parent LOC compact ID or $record:N reference for LOC entries.' },
+                    }, required: ['label', 'category'] } },
                     update: { type: 'array', items: { type: 'object', properties: {
                         id: { type: 'string' }, content: { type: 'string' },
                     }, required: ['id', 'content'] } },
@@ -101,6 +113,7 @@ function toolDefinitions(categories, settings, manual) {
                     }, required: ['targets', 'survivor', 'content'] } },
                     rename: { type: 'array', items: { type: 'object', properties: {
                         id: { type: 'string' }, label: { type: 'string' }, keys: { type: 'array', items: { type: 'string' } },
+                        parentId: { type: ['string', 'null'], description: 'Optional parent LOC compact ID (or null for root).' },
                     }, required: ['id'] } },
                     activate: { type: 'array', items: { type: 'string' } },
                     deactivate: { type: 'array', items: { type: 'string' } },
@@ -159,8 +172,8 @@ function dueForPass(messages, settings) {
 
 function validateCommit(args) {
     const shapes = {
-        record: ['label', 'keys', 'content', 'category'], update: ['id', 'content'],
-        rewrite: ['id', 'content'], rename: ['id', 'label', 'keys'],
+        record: ['label', 'keys', 'fields', 'content', 'category', 'parentId'], update: ['id', 'content'],
+        rewrite: ['id', 'content'], rename: ['id', 'label', 'keys', 'parentId'],
         consolidate: ['targets', 'survivor', 'content'],
         appearance: ['id', 'content'], equipment: ['id', 'content'], core: ['id', 'field', 'content'],
         rel: ['id', 'field', 'delta'],
@@ -184,17 +197,25 @@ function validateCommit(args) {
                 if (field === 'keys' || field === 'targets') {
                     if (!Array.isArray(value) || value.length > (field === 'keys' ? 6 : 1000)
                         || value.some(text => typeof text !== 'string' || !text.trim())) invalid();
+                } else if (key === 'record' && field === 'fields') {
+                    if (!value || typeof value !== 'object' || Array.isArray(value)) invalid();
+                    for (const [fKey, fVal] of Object.entries(value)) {
+                        if (typeof fKey !== 'string' || !fKey.trim() || fKey.length > 128 || /[\r\n:]/.test(fKey) || typeof fVal !== 'string' || /\[\/?(?:CORE|MAP)\]/i.test(fVal)) invalid();
+                    }
+                } else if (key === 'rename' && field === 'parentId') {
+                    if (value !== null && typeof value !== 'string') invalid();
                 } else if (key === 'rel' && field === 'delta') {
                     if (!Number.isSafeInteger(value)) invalid();
                 } else if (typeof value !== 'string') invalid();
             }
-            const required = key === 'record' ? ['label', 'category', 'content']
+            const required = key === 'record' ? ['label', 'category']
                 : key === 'consolidate' ? ['survivor', 'content', 'targets']
                     : key === 'rel' ? ['id', 'field', 'delta']
                     : key === 'core' ? ['id', 'field', 'content']
                     : key === 'rename' ? ['id'] : ['id', 'content'];
             if (required.some(field => !Object.hasOwn(item, field))
-                || (key === 'rename' && item.label === undefined && item.keys === undefined)) invalid();
+                || (key === 'record' && !Object.hasOwn(item, 'content') && !Object.hasOwn(item, 'fields'))
+                || (key === 'rename' && item.label === undefined && item.keys === undefined && item.parentId === undefined)) invalid();
         }
     }
 }
@@ -210,10 +231,26 @@ function prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expecte
             throw new MultihogStateError(`Lore category ${category || '(empty)'} is not enabled.`, 'LOREBOOK_AGENT_INVALID_ACTION', 502);
         }
         const operationIndex = operations.length;
+        let resolvedParentId;
+        if (record.parentId !== undefined) {
+            const match = String(record.parentId).match(/^\$record:(\d+)$/);
+            resolvedParentId = match ? createdRefs[Number(match[1])] : assertKnown(record.parentId);
+            if (!resolvedParentId) throw new MultihogStateError(`Unknown parent record reference: ${record.parentId}.`, 'LOREBOOK_AGENT_INVALID_ACTION', 502);
+        }
+        let fields;
+        if (record.fields !== undefined) {
+            try { fields = normalizeFieldsInput(record.fields); } catch { throw new MultihogStateError('Lorebook Agent returned invalid identity fields.', 'LOREBOOK_AGENT_INVALID_ACTION', 502); }
+        }
+        const chronicle = validateLorebookRecord(String(record.content || '').trim());
+        if (!chronicle && (!fields || !fields.length)) {
+            throw new MultihogStateError('A recorded lore entry requires identity fields or chronicle content.', 'LOREBOOK_AGENT_INVALID_ACTION', 502);
+        }
         operations.push({
-            op: 'create', book: categoryBook(category, settings, catalog, scopeBooks), category,
+            op: 'create', book: categoryBook(category, settings, catalog, scopeBooks, lore), category,
             label: String(record.label || '').trim(), keys: (record.keys || []).map(String).slice(0, 6),
-            content: validateLorebookRecord(String(record.content || '').trim()),
+            ...(resolvedParentId !== undefined ? { parentId: resolvedParentId } : {}),
+            ...(fields ? { fields } : {}),
+            content: chronicle,
         });
         createdRefs.push(`$created:${operationIndex}`);
     }
@@ -234,6 +271,7 @@ function prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expecte
         op: 'patch', id: assertKnown(rename.id),
         ...(rename.label === undefined ? {} : { label: rename.label }),
         ...(rename.keys === undefined ? {} : { keys: rename.keys }),
+        ...(rename.parentId === undefined ? {} : { parentId: rename.parentId === null ? null : assertKnown(rename.parentId) }),
     });
     for (const id of args.delete_ids || []) operations.push({ op: 'delete', id: assertKnown(id) });
 
@@ -244,8 +282,19 @@ function prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expecte
         if (!targetIds.length || targetIds.includes(survivorId) || new Set(targetIds).size !== targetIds.length) {
             throw new MultihogStateError('Consolidation needs distinct targets and a separate survivor.', 'LOREBOOK_AGENT_INVALID_ACTION', 502);
         }
-        validateLorebookConsolidation(lore.readEntries([survivorId])[0]?.entry.content || '',
-            lore.readEntries(targetIds).map(row => row.entry.content));
+        const targets = lore.readEntries(targetIds);
+        const survivorRow = lore.readEntries([survivorId])[0];
+        validateLorebookConsolidation(survivorRow?.entry.content || '',
+            targets.map(row => row.entry.content));
+        if (targets.some(row => row.hasMap)) {
+            throw new MultihogStateError('Consolidation cannot remove a mapped entry.', 'LOREBOOK_AGENT_INVALID_ACTION', 502);
+        }
+        const survivorFields = new Set((survivorRow?.fields || []).map(item => `${item.key.toLowerCase()}=${item.value}`));
+        for (const target of targets) {
+            if ((target.fields || []).some(item => !survivorFields.has(`${item.key.toLowerCase()}=${item.value}`))) {
+                throw new MultihogStateError('Consolidation cannot discard a different protected identity block.', 'LOREBOOK_AGENT_INVALID_ACTION', 502);
+            }
+        }
         for (const id of targetIds) consolidated.add(id);
         operations.push({ op: 'consolidate', survivorId, targetIds, content: protectedRewrite(survivorId, item.content) });
     }
@@ -363,7 +412,7 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
     const categories = enabledCategories(settings);
     const keyring = buildKeyringText(catalog, activeIds);
     const { system: baseSystem, mechanicalContext, maxActivations } = composeLorebookAgentPrompt({ settings, manual: Boolean(manual), categories,
-        npcBook: categoryBook('NPC', settings, catalog, scopeBooks), locationBook: categoryBook('LOC', settings, catalog, scopeBooks) });
+        npcBook: categoryBook('NPC', settings, catalog, scopeBooks, lore), locationBook: categoryBook('LOC', settings, catalog, scopeBooks, lore) });
     const system = cleanup ? `${baseSystem}\n\n${LOREBOOK_CLEANUP_INSTRUCTIONS}`
         : audit ? `${baseSystem}\n\n${LOREBOOK_FULL_AUDIT_INSTRUCTION}` : baseSystem;
     const user = [

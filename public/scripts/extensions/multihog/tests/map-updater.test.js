@@ -351,7 +351,7 @@ describe('Map Updater', () => {
         const session = readFileSync(new URL("../../../multihog/generation-session.js", import.meta.url), "utf8");
         const core = readFileSync(new URL("../../../../script.js", import.meta.url), "utf8");
         const service = readFileSync(new URL("../../../chat-submission-service.js", import.meta.url), "utf8");
-        expect(session).toContain("submitUpdater: options => submit(options, startUpdater)");
+        expect(session).toContain("submitUpdater: options => submit(options, startUpdater, 'map-updater')");
         expect(session).toContain("'map-updater': 'Map Updater'");
         expect(core).toContain("registerUpdaterTaskController(createManualTaskController");
         expect(core).toContain("readFirstPartyAgentConnection('map-updater')");

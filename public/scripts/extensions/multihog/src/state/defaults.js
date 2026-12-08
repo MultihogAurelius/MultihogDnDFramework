@@ -135,6 +135,7 @@ export function buildDefaultSettings() {
         agentPanelBgOverlayStrength: 55,
 
         debugMode: false,
+        showReplySavedBanner: false,
 
         connectionSource: "default",
 
@@ -153,7 +154,7 @@ export function buildDefaultSettings() {
 
         panelLayoutMode: 'stack',   // 'stack' = classic vertical stack | 'tabs' = compact tab mode (Character/Combat pinned, rest behind tabs)
 
-        // BETA: global, display-only virtual hosts for related tracker modules.
+        // Global, display-only virtual hosts for related tracker modules.
         // Off by default so existing rendering is byte-for-byte unchanged until opted in.
         displayGroupsEnabled: false,
         displayGroupsShowGaps: false,
@@ -220,6 +221,7 @@ export function buildDefaultSettings() {
          */
 
         portraitRealtimeTriggerMode: 'location_change',
+        portraitAutoApplyLocationBackground: false,
 
         /** Used when portraitRealtimeTriggerMode === 'every_n_outputs' (min 1). */
 
@@ -337,6 +339,7 @@ export function buildDefaultSettings() {
         modulePageSizes: {},
 
         trackerTheme: 'rt-theme-native',
+        lightThemeBrightness: 100,
         customTheme: null,
 
         savedThemes: {},
@@ -1016,7 +1019,7 @@ Also include each ancestor name (Khelt, Rust-Lantern District) as a plain keywor
 
 NPC / FAC / QUEST / EVENT labels: Name only — NO " :: " hierarchy, NO tag prefix.
 
-**DUNGEON LOCATION OWNERSHIP:** A mapped root Location may contain a private \`[MAP]...[/MAP]\` section. Never reveal, rewrite, summarize, remove, or quote \`[MAP]\` into visible lore. Map occupancy (areas, assets, routes, interiors) is maintained by the Map Updater — do not emit \`[MAP_COMMIT]\`, \`commit.map\`, inspect_map, or ADD_ASSET. You still record NPCs, factions, quests, events, and readable location lore. Do NOT create or extend an EVENT merely to chronicle ordinary exploration, perception checks, room-by-room combat, or local map mutations. Use EVENT only for a site-scale outcome with lasting historical importance (for example the entire site was cleansed, destroyed, conquered, or changed ownership).
+**DUNGEON LOCATION OWNERSHIP:** Map occupancy (areas, assets, routes, interiors) is stored separately in relational dungeon maps and maintained by the Map Updater — never write, quote, or invent \`[MAP]\` blocks in visible lore, and do not emit \`[MAP_COMMIT]\`, \`commit.map\`, inspect_map, or ADD_ASSET. You still record NPCs, factions, quests, events, and readable location lore. Do NOT create or extend an EVENT merely to chronicle ordinary exploration, perception checks, room-by-room combat, or local map mutations. Use EVENT only for a site-scale outcome with lasting historical importance (for example the entire site was cleansed, destroyed, conquered, or changed ownership).
 
 Example: [[FAC: Iron Syndicate | ...]]  NOT  [[FAC: Khelt :: Iron Syndicate | ...]]  and  NOT  [[FAC: FAC: Iron Syndicate | ...]]
 
@@ -1131,7 +1134,7 @@ Before using \`record\` for anyone or anything, scan ACTIVE MEMORY, NEWLY ACTIVA
 {{combatProfileGuidance}}
 
 ## DUNGEON LOCATION OWNERSHIP
-A mapped root Location may contain a private \`[MAP]...[/MAP]\` section. Never reveal, rewrite, summarize, remove, or quote \`[MAP]\` into visible lore. Map occupancy (areas, assets, routes, interiors) is maintained by the Map Updater — do not emit \`[MAP_COMMIT]\`, \`commit.map\`, inspect_map, or ADD_ASSET. You still record NPCs, factions, quests, events, and readable location lore. Do NOT create or extend an EVENT merely to chronicle ordinary exploration, perception checks, room-by-room combat, or local map mutations. Use EVENT only for a site-scale outcome with lasting historical importance (for example the entire site was cleansed, destroyed, conquered, or changed ownership).
+Map occupancy (areas, assets, routes, interiors) is stored separately in relational dungeon maps and maintained by the Map Updater — never write, quote, or invent \`[MAP]\` blocks in visible lore, and do not emit \`[MAP_COMMIT]\`, \`commit.map\`, inspect_map, or ADD_ASSET. You still record NPCs, factions, quests, events, and readable location lore. Do NOT create or extend an EVENT merely to chronicle ordinary exploration, perception checks, room-by-room combat, or local map mutations. Use EVENT only for a site-scale outcome with lasting historical importance (for example the entire site was cleansed, destroyed, conquered, or changed ownership).
 
 ## WORLD SKELETON (OFF-LIMITS)
 Metadata-tagged World Skeleton entries are hidden seed data for World Progression only, regardless of their book names. They are NOT in your archive, tools cannot access them, and you must NEVER activate, read, update, or commit changes to Skeleton entries.

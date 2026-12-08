@@ -1,10 +1,10 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createPromptReleaseController } from '../../../multihog/prompt-release-controller.js';
 
-function fixture() {
-    let target = { state: 'loaded', chatId: 'a' }, n = 0;
-    const fence = new AbortController(), view = { chatId: 'a', chatRevision: 7,
-        expectedRevisions: { 'global-config': 3, 'campaign-config': 2, scheduler: 1, tracker: 0 },
+function fixture(chatId = 'a') {
+    let target = { state: chatId ? 'loaded' : 'unloaded', chatId }, n = 0;
+    const fence = new AbortController(), view = { chatId, chatRevision: chatId ? 7 : null,
+        expectedRevisions: { 'global-config': 3, ...(chatId ? { 'campaign-config': 2, scheduler: 1, tracker: 0 } : {}) },
         release: { version: 'new', fingerprint: 'new-fingerprint' }, acknowledgedFingerprint: 'old', acknowledgedVersion: 'old',
         changedCategories: ['tracker', 'world'], autoUpdate: false };
     const inspect = vi.fn(async () => structuredClone(view));
@@ -14,14 +14,15 @@ function fixture() {
     const controller = createPromptReleaseController({ identity: () => target, signal: () => fence.signal, inspect, commit,
         choose, saveCartridge, onSaved: saved, onPending: pending, mutationId: () => `release-${++n}` });
     return { controller, view, inspect, commit, choose, saveCartridge, saved, pending,
+        invalidate() { fence.abort(); },
         navigate() { target = { state: 'loaded', chatId: 'b' }; fence.abort(); } };
 }
 describe('captured prompt-release review', () => {
     it('acknowledges a fresh install without prompting or sending prompt snapshots', async () => {
         const f = fixture(); f.view.acknowledgedFingerprint = ''; f.view.acknowledgedVersion = '';
         await f.controller.startup(); expect(f.choose).not.toHaveBeenCalled();
-        expect(f.commit).toHaveBeenCalledExactlyOnceWith({ chatId: 'a', expectedChatRevision: 7,
-            expectedRevisions: f.view.expectedRevisions, fingerprint: 'new-fingerprint', mutationId: 'release-1', categories: [] });
+        expect(f.commit).toHaveBeenCalledExactlyOnceWith({ chatId: '', expectedChatRevision: null,
+            expectedRevisions: { 'global-config': 3 }, fingerprint: 'new-fingerprint', mutationId: 'release-1', categories: [] });
     });
     it('does not write an already acknowledged startup release', async () => {
         const f = fixture(); f.view.acknowledgedFingerprint = 'new-fingerprint'; f.view.acknowledgedVersion = 'new';
@@ -45,6 +46,34 @@ describe('captured prompt-release review', () => {
         f.choose.mockResolvedValueOnce({ categories: [], autoUpdate: true }); await f.controller.review();
         expect(f.commit.mock.calls[0][0]).toMatchObject({ categories: [], autoUpdate: true });
     });
+    it('saves account-wide startup reviews after the chat view changes and skips a subsequent startup', async () => {
+        const f = fixture('');
+        f.view.changedCategories = ['lorebook'];
+        f.choose.mockImplementationOnce(async () => { f.navigate(); return { categories: ['lorebook'] }; });
+        f.commit.mockImplementationOnce(async request => {
+            f.view.acknowledgedVersion = f.view.release.version;
+            f.view.acknowledgedFingerprint = f.view.release.fingerprint;
+            return { ...request, ok: true, release: f.view.release, revisions: { 'global-config': 4 } };
+        });
+        await f.controller.startup();
+        expect(f.commit).toHaveBeenCalledExactlyOnceWith({ chatId: '', expectedChatRevision: null,
+            expectedRevisions: { 'global-config': 3 }, fingerprint: 'new-fingerprint', mutationId: 'release-1', categories: ['lorebook'] });
+        expect(f.saved).toHaveBeenCalledWith(expect.objectContaining({ ok: true }), { startup: true, reviewed: true });
+
+        // A refresh begins in the unloaded state and reads the persisted acknowledgement.
+        const refreshed = fixture('');
+        refreshed.inspect.mockResolvedValueOnce(f.view);
+        await refreshed.controller.startup();
+        expect(refreshed.choose).not.toHaveBeenCalled();
+        expect(refreshed.commit).not.toHaveBeenCalled();
+    });
+    it('saves Keep Custom even when startup invalidates the unloaded view', async () => {
+        const f = fixture('');
+        f.choose.mockImplementationOnce(async () => { f.invalidate(); return { categories: [] }; });
+        await f.controller.startup();
+        expect(f.commit).toHaveBeenCalledOnce();
+        expect(f.saved).toHaveBeenCalledWith(expect.objectContaining({ ok: true }), { startup: true, reviewed: true });
+    });
     it('backs up as a Cartridge before inspecting fresh revisions and resetting all', async () => {
         const f = fixture(); f.choose.mockResolvedValueOnce({ categories: [], saveCartridge: true });
         f.saveCartridge.mockImplementationOnce(async () => { f.view.expectedRevisions['global-config'] = 4; return true; });
@@ -54,6 +83,16 @@ describe('captured prompt-release review', () => {
     it('a cancelled Cartridge save leaves prompts and acknowledgement unchanged', async () => {
         const f = fixture(); f.choose.mockResolvedValueOnce({ categories: [], saveCartridge: true }); f.saveCartridge.mockResolvedValueOnce(false);
         await f.controller.review(); expect(f.commit).not.toHaveBeenCalled(); expect(f.saved).not.toHaveBeenCalled();
+    });
+    it('lets Keep Custom replace a definitively rejected update on the next review', async () => {
+        const f = fixture();
+        f.commit.mockRejectedValueOnce(Object.assign(new Error('Campaign busy'), { code: 'GENERATION_IN_PROGRESS' }));
+        await expect(f.controller.review()).rejects.toThrow('Campaign busy');
+        expect(f.controller.pending).toBe(false);
+        f.choose.mockResolvedValueOnce({ categories: [] });
+        await f.controller.review();
+        expect(f.commit.mock.calls.map(([request]) => request.categories)).toEqual([['tracker'], []]);
+        expect(f.commit.mock.calls.map(([request]) => request.mutationId)).toEqual(['release-1', 'release-2']);
     });
     it('fences navigation before commit and suppresses late acknowledged UI', async () => {
         const f = fixture(); f.choose.mockImplementationOnce(async () => { f.navigate(); return { categories: ['world'] }; });

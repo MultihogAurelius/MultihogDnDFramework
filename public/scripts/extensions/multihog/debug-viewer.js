@@ -4,10 +4,15 @@
  */
 
 import { escapeHtml } from './memo-processor.js';
+import { getChatIdentity } from '../../chat-state-client.js';
+import { createPromptInspectionReader } from '../../prompt-inspection-client.js';
 
 let transactions = [];
 let isOpen = false;
 let debugPanel = null;
+let displayedChatId = '';
+let requestVersion = 0;
+let emptyMessage = 'No retained Narrator prompt is available yet.';
 const expandedSections = new Set();
 const PREVIEW_CHARS = 280;
 
@@ -35,7 +40,7 @@ export function initializeDebugViewer() {
             </div>
         </div>
         <div class="rpg-debug-content">
-            <div class="rpg-debug-empty">No transactions logged yet.</div>
+            <div class="rpg-debug-empty"></div>
         </div>
     `;
 
@@ -204,13 +209,44 @@ export function toggleDebugViewer(force) {
     }
 }
 
-export function logTransaction(source, messages, response = null) {
+export async function refreshDebugViewer(messages) {
+    if (!isOpen) return;
+    const { chatId, state } = getChatIdentity();
+    const version = ++requestVersion;
+    if (chatId !== displayedChatId) {
+        displayedChatId = chatId;
+        transactions = [];
+        expandedSections.clear();
+    }
+    const message = messages.findLast(item => item?.message_id && !item.is_user && !item.is_system && !item.extra?.streaming);
+    emptyMessage = state === 'loaded' && message ? 'Reading the retained Narrator prompt…' : 'Open a chat with a generated Narrator reply.';
+    renderTransactions();
+    if (state !== 'loaded' || !message) return;
+
+    const reply = String(message.mes ?? '');
+    try {
+        const view = await createPromptInspectionReader().read(message.message_id);
+        if (!isOpen || version !== requestVersion) return;
+        if (view.available) {
+            if (transactions.some(item => item.id === view.variantId)) return;
+            logTransaction(view, reply);
+        } else {
+            emptyMessage = view.message || 'No retained Narrator prompt is available for this reply.';
+        }
+    } catch (error) {
+        if (!isOpen || version !== requestVersion || getChatIdentity().chatId !== chatId) return;
+        emptyMessage = error.message || 'Could not read the retained Narrator prompt.';
+    }
+    renderTransactions();
+}
+
+function logTransaction(view, reply) {
     const transaction = {
-        timestamp: new Date().toLocaleTimeString(),
-        source,
-        messages,
-        response,
-        id: Date.now(),
+        timestamp: new Date(view.createdAt).toLocaleTimeString(),
+        source: 'Narrator',
+        messages: view.messages,
+        response: reply,
+        id: view.variantId,
     };
 
     transactions.unshift(transaction);
@@ -221,7 +257,6 @@ export function logTransaction(source, messages, response = null) {
         }
     }
 
-    if (isOpen) renderTransactions();
 }
 
 function sourceBadgeStyle(source) {
@@ -274,7 +309,10 @@ function renderTransactions() {
     const content = debugPanel.querySelector('.rpg-debug-content');
     if (!content) return;
     if (transactions.length === 0) {
-        content.innerHTML = '<div class="rpg-debug-empty">No transactions logged yet.</div>';
+        const empty = document.createElement('div');
+        empty.className = 'rpg-debug-empty';
+        empty.textContent = emptyMessage;
+        content.replaceChildren(empty);
         return;
     }
 
@@ -284,9 +322,9 @@ function renderTransactions() {
         const messageHtml = (t.messages || []).map((m, i) => renderSection(
             t.id,
             `${m.role === 'system' ? 'system' : 'user'}:${i}`,
-            m.role === 'system' ? 'SYSTEM PROMPT' : 'USER MESSAGE',
+            m.role === 'system' ? 'SYSTEM PROMPT' : m.role === 'assistant' ? 'ASSISTANT HISTORY' : 'USER MESSAGE',
             m.role === 'system' ? 'system' : 'input',
-            m.content,
+            Array.isArray(m.content) ? JSON.stringify(m.content, null, 2) : m.content,
         )).join('');
         const responseHtml = t.response
             ? renderSection(t.id, 'response', 'AI RESPONSE', 'output', t.response)

@@ -6,7 +6,7 @@ export const VISUAL_CONFIGURATION_FIELDS = Object.freeze([
     'pollinationsModel', 'portraitGeneratorSource', 'portraitSkipPromptDialog',
     'portraitAutoGenerateEnemies', 'portraitAutoGenerateLocations', 'portraitAutoGenerateNpcs',
     'portraitAutoGenerateParty', 'portraitAutoGeneratePlayer', 'portraitAutoGenerateSceneView',
-    'portraitRegenerateVisitedLocations',
+    'portraitRegenerateVisitedLocations', 'portraitAutoApplyLocationBackground',
 ]);
 
 export function readVisualChatId() {

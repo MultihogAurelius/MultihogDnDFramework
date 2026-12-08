@@ -69,7 +69,7 @@ describe('first-party prompt composer', () => {
         const { contributions } = composePromptContributions(snapshot, { random: sequentialRandom(), now: 1 });
         expect(contributions.map(item => item.kind)).toEqual([
             'managed-main', 'character', 'persona', 'jailbreak',
-            'player-character', 'npc-relations', 'memo', 'quests', 'footer-reminder', 'maps', 'lore',
+            'player-character', 'npc-relations', 'cyoa', 'memo', 'quests', 'footer-reminder', 'maps', 'lore',
         ]);
 
         const messages = composeNarratorMessages(snapshot, { random: sequentialRandom(), now: 1 });
@@ -96,7 +96,7 @@ describe('first-party prompt composer', () => {
 
     test('freezes RNG queues so a retry replays the same dice', () => {
         const snapshot = {
-            components: { 'global-config': { value: { enabled: true, rngEnabled: true, rngQueueD20: true } } },
+            components: { 'campaign-config': { value: {} } },
             chat: { messages: [{ payload: { is_user: true, mes: 'I attack.' } }] },
         };
         const first = composePromptContributions(snapshot, { random: sequentialRandom(), now: 42 });
@@ -109,6 +109,34 @@ describe('first-party prompt composer', () => {
         expect(queue.every(item => item.d100 >= 1 && item.d100 <= 100)).toBe(true);
         expect(makeRngQueue(2, true, sequentialRandom()).map(item => item.d100))
             .toEqual(queue.map(item => item.d100));
+    });
+
+    test.each([{ rngEnabled: false }, { rngQueueD20: false }, { diceFunctionTool: true }])(
+        'does not add a noncombat queue when the campaign opts out through %j', value => {
+            const { rng, contributions } = composePromptContributions({ components: { 'campaign-config': { value } } });
+            expect(rng).toEqual({});
+            expect(contributions.some(item => item.kind === 'rng')).toBe(false);
+        },
+    );
+
+    test.each([
+        ['shorter_outputs', '<output_length>', 'Keep the output length short/modest'],
+        ['high_agency', '<high_agency_mode_on>', 'Keep outputs short-to moderate-length'],
+        ['downtime', '<slice_of_life_mode_on>', 'Keep the pacing relaxed'],
+        ['normal', '', ''],
+    ])('includes the selected %s pacing instruction alongside the default RNG queue', (narrativePacing, tag, instruction) => {
+        const snapshot = {
+            components: { 'campaign-config': { value: { narrativePacing } } },
+            promptManager: { main: 'Custom Main' },
+            chat: { messages: [{ payload: { is_user: true, mes: 'Continue.' } }] },
+        };
+        const { contributions } = composePromptContributions(snapshot);
+        const user = composeNarratorMessages({ ...snapshot, contributions }).at(-1).content;
+        expect(user).toContain('[RNG_QUEUE v7.0]');
+        if (tag) {
+            expect(user).toContain(tag);
+            expect(user).toContain(instruction);
+        } else expect(contributions.some(item => item.kind === 'narrative-pacing')).toBe(false);
     });
 
     test('keeps CYOA and pacing in the user-core when those modules are on', () => {
@@ -126,6 +154,23 @@ describe('first-party prompt composer', () => {
         expect(messages.at(-1).content).toContain('<high_agency_mode_on>');
         expect(messages.at(-1).content).toContain('<CYOA_mode>');
         expect(messages.at(-1).content).toContain('What now?');
+    });
+
+    test('hydrates the default CYOA toggle for sparse snapshots and honors campaign overrides', () => {
+        const snapshot = { chat: { messages: [{ payload: { is_user: true, mes: 'What now?' } }] }, components: {
+            'global-config': { value: {} }, 'campaign-config': { value: { cyoaConfig: { useCustomPrompt: true, customPromptText: 'Present two exits.' } } },
+        } };
+        const value = snapshot.components['campaign-config'].value;
+        expect(composeNarratorMessages(snapshot).at(-1).content).toContain('<CYOA_mode>\nPresent two exits.\n</CYOA_mode>');
+        value.syspromptModules = { CYOA_mode: false };
+        expect(composePromptContributions(snapshot).contributions.some(item => item.kind === 'cyoa')).toBe(false);
+        snapshot.components['global-config'].value.syspromptSnippetDatabase = [
+            { id: 'override', origin: 'unlocked_base', baseTag: 'CYOA_mode', scope: 'chat' },
+        ];
+        value.setup = { syspromptSnippetStates: { override: true } };
+        expect(composePromptContributions(snapshot).contributions.some(item => item.kind === 'cyoa')).toBe(true);
+        snapshot.components['global-config'].value.enabled = false;
+        expect(composePromptContributions(snapshot).contributions.some(item => item.kind === 'cyoa')).toBe(false);
     });
 
     test('loads character cards and Prompt Manager text without secret fields', () => {

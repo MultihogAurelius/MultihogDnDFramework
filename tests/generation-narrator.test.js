@@ -249,7 +249,12 @@ describe('server-owned Narrator execution', () => {
         });
         await worker.waitForIdle();
         expect(capture.last.secrets.apiKey).toBe(SECRET);
-        expect(capture.requests[0].messages.some(message => message.content === 'Enter the mine.')).toBe(true);
+        expect(capture.requests[0].messages.find(message => message.role === 'user')?.content)
+            .toEqual(expect.stringContaining('<CYOA_mode>'));
+        expect(capture.requests[0].messages.find(message => message.role === 'user')?.content)
+            .toEqual(expect.stringContaining('[RNG_QUEUE v7.0]'));
+        expect(capture.requests[0].messages.find(message => message.role === 'user')?.content)
+            .toEqual(expect.stringContaining('### CURRENT USER INPUT\nEnter the mine.'));
         expect(seen).toEqual([{ draft: 'The gate opens.', events: 0 }]);
         expect(chats.getChat(chat.chatId).messages.at(-1).mes).toBe('The gate opens.');
         expect(multihog.getGenerationRun(queued.runId).jobs.find(job => job.kind === 'narrator').status).toBe('succeeded');
@@ -701,6 +706,30 @@ describe('server-owned Narrator execution', () => {
         expect(serializedAuthority()).not.toContain(SECRET);
     });
 
+    test('a reasoning-only reply at the output limit fails once with the relevant setting', async () => {
+        const queued = queue();
+        await coordinator(scriptedProvider([
+            { type: 'reasoning', text: 'Still thinking.' }, { type: 'delta', text: ' ' }, { type: 'done', finishReason: 'length' },
+        ])).waitForIdle();
+        const run = multihog.getGenerationRun(queued.runId);
+        expect(run.status).toBe('barrier_failed');
+        expect(run.jobs.find(job => job.kind === 'narrator')).toMatchObject({ status: 'failed', attempts: 1,
+            error: { code: 'NARRATOR_OUTPUT_LIMIT', message: expect.stringContaining('lower reasoning effort') } });
+        expect(run.assistantMessage).toBeNull();
+    });
+
+    test('a missing required key is explained without dispatch or a blind retry', async () => {
+        const profile = multihog.saveGenerationProfile({ name: 'Named cloud key', provider: 'openrouter', config: { model: 'test/model' },
+            secretRefs: { apiKey: 'api_key_openai' }, expectedRevision: 0, mutationId: 'missing-key-profile' });
+        const queued = queue({ profile: null, queue: { profileId: profile.id } });
+        const dispatch = jest.fn();
+        await coordinator({ dispatch }).waitForIdle();
+        expect(dispatch).not.toHaveBeenCalled();
+        expect(multihog.getGenerationRun(queued.runId).jobs.find(job => job.kind === 'narrator')).toMatchObject({
+            status: 'failed', attempts: 1, error: { code: 'PROVIDER_SECRET_MISSING', message: expect.stringContaining('missing a required API key') },
+        });
+    });
+
     test('a truncated HTTP stream cannot promote a partial reply or queue post-turn agents', async () => {
         const queued = queue();
         const partial = 'Unfinished reply. '.repeat(200);
@@ -819,12 +848,48 @@ describe('server-owned Narrator execution', () => {
         expect(chats.getChat(other.chatId).messages).toHaveLength(0);
     });
 
-    test('a rejected post-turn abort does not cancel the required agent request', async () => {
+    test('a required agent cannot be aborted with the saved reply or block another chat’s Narrator', async () => {
         const queued = queue();
         new GenerationCoordinator(multihog).runOnce();
         const narrator = multihog.claimNextJob({ kinds: ['narrator'] });
         chats.finalizeGeneration({ runId: queued.runId, jobId: narrator.id, leaseToken: narrator.leaseToken,
             mutationId: 'finalize-before-required-agent', payload: { mes: 'A committed reply.' } });
+        let dispatched;
+        let release;
+        const started = new Promise(resolve => { dispatched = resolve; });
+        const blocked = new Promise(resolve => { release = resolve; });
+        const worker = coordinator({ async *dispatch(request) {
+            if (request.purpose === 'state-tracker') { dispatched(request); await blocked; }
+            yield { type: 'delta', text: request.purpose === 'narrator' ? 'Another campaign can continue.' : 'NO_CHANGES_DETECTED' };
+            yield { type: 'done' };
+        } });
+        worker.runOnce();
+        const request = await started;
+        try {
+            expect(() => worker.abortGeneration(queued.runId))
+                .toThrow(expect.objectContaining({ code: 'TURN_BARRIER_ABORT_REJECTED' }));
+            expect(request.signal.aborted).toBe(false);
+            const other = chats.createChat({ kind: 'character', ownerKey: 'other', name: 'Other campaign', mutationId: 'other-chat' });
+            const otherTurn = chats.queueGeneration({ chatId: other.chatId, expectedRevision: other.revision, loadToken: other.loadToken,
+                profileId: multihog.getGenerationRun(queued.runId).profile.id, mutationId: 'other-turn', userMessage: { is_user: true, mes: 'Continue.' } });
+            worker.runOnce();
+            const narratorWork = [...worker.inFlight.values()].find(work => work.runId === otherTurn.runId);
+            expect(narratorWork).toBeDefined();
+            await narratorWork.execution;
+            expect(chats.getChat(other.chatId).messages.at(-1).mes).toBe('Another campaign can continue.');
+            expect(multihog.getGenerationRun(queued.runId).jobs.find(job => job.kind === 'state-tracker').status).toBe('running');
+        } finally { release(); }
+        await worker.waitForIdle();
+        expect(multihog.getGenerationRun(queued.runId).status).toBe('finalized');
+        expect(chats.getChat(chat.chatId).messages.at(-1).mes).toBe('A committed reply.');
+    });
+
+    test('an explicit post-turn abort cancels a running State Tracker while keeping the saved reply', async () => {
+        const queued = queue();
+        new GenerationCoordinator(multihog).runOnce();
+        const narrator = multihog.claimNextJob({ kinds: ['narrator'] });
+        chats.finalizeGeneration({ runId: queued.runId, jobId: narrator.id, leaseToken: narrator.leaseToken,
+            mutationId: 'finalize-before-explicit-stop', payload: { mes: 'A committed reply.' } });
         let dispatched;
         let release;
         const started = new Promise(resolve => { dispatched = resolve; });
@@ -837,13 +902,14 @@ describe('server-owned Narrator execution', () => {
         worker.runOnce();
         const request = await started;
         try {
-            expect(() => worker.abortGeneration(queued.runId))
-                .toThrow(expect.objectContaining({ code: 'TURN_BARRIER_ABORT_REJECTED' }));
-            expect(request.signal.aborted).toBe(false);
+            const stopped = worker.abortGeneration(queued.runId, { cancelPostTurn: true, mutationId: 'stop-post-turn-tracker' });
+            expect(stopped.aborted).toBe(true);
+            expect(stopped.run.status).toBe('aborted');
+            expect(request.signal.aborted).toBe(true);
+            expect(multihog.getJobsStatus({ chatId: chat.chatId }).generationReady).toBe(true);
+            expect(chats.getChat(chat.chatId).messages.at(-1).mes).toBe('A committed reply.');
         } finally { release(); }
         await worker.waitForIdle();
-        expect(multihog.getGenerationRun(queued.runId).status).toBe('finalized');
-        expect(chats.getChat(chat.chatId).messages.at(-1).mes).toBe('A committed reply.');
     });
 
     test('an endless tool loop fails without publishing partial text or executing the over-limit call', async () => {

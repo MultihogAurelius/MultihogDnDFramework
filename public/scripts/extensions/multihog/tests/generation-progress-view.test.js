@@ -1,9 +1,9 @@
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 const fixture = vi.hoisted(() => ({ chatId: 'chat-a', lore: false, updater: false, evolution: false,
-    tracker: vi.fn(), progress: vi.fn() }));
+    tracker: vi.fn(), progress: vi.fn(), agentProgress: vi.fn() }));
 vi.mock('../src/state/sqlite-state-store.js', () => ({ getActiveDatabaseCampaignId: () => fixture.chatId }));
-vi.mock('../src/ui/panel/agent-terminal.js', () => ({ broadcastStateTrackerStep: fixture.progress }));
+vi.mock('../src/ui/panel/agent-terminal.js', () => ({ broadcastStateTrackerStep: fixture.progress, broadcastAgentStep: fixture.agentProgress }));
 vi.mock('../../../chat-submission-service.js', () => ({ isLorebookTaskRunning: () => fixture.lore, isUpdaterTaskRunning: () => fixture.updater }));
 vi.mock('../map-evolution.js', () => ({ isMapEvolutionRunning: () => fixture.evolution }));
 vi.mock('../../../multihog/runtime-status.js', () => ({ setTrackerBusy: fixture.tracker }));
@@ -19,7 +19,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-it('renders server-owned Tracker/Agent progress and clears indicators only at terminal completion', () => {
+it('shows automatic agent activity and offers a Stop button while server jobs run', () => {
     syncServerGenerationProgress(run('streaming', [{ id: 'tracker-a', kind: 'state-tracker', status: 'running' },
         { id: 'lore-a', kind: 'lorebook-cleanup', status: 'waiting_retry' }]));
     expect(fixture.tracker).toHaveBeenLastCalledWith(true);
@@ -37,13 +37,29 @@ it('ignores other chats and stale run updates, and resets presentation on naviga
     expect(stop.style.display).toBeUndefined();
     syncServerGenerationProgress(run('streaming', jobs, { updatedAt: 10 }));
     syncServerGenerationProgress(run('finalized', [], { updatedAt: 9 }));
-    expect(stop.style.display).toBe('flex');
+    expect(play.style.opacity).toBe('0.3');
     fixture.chatId = 'chat-b'; resetServerGenerationProgress();
-    expect(stop.style.display).toBe('none');
+    expect(play.style.opacity).toBe('');
     syncServerGenerationProgress(run('streaming', jobs, { updatedAt: 11 }));
-    expect(stop.style.display).toBe('none');
+    expect(play.style.opacity).toBe('');
     syncServerGenerationProgress(run('streaming', jobs, { chatId: 'chat-b', updatedAt: 12 }));
-    expect(stop.style.display).toBe('flex');
+    expect(play.style.opacity).toBe('0.3');
+});
+it('routes tool phases and updater retry history to separate terminal tabs without duplicate lines', () => {
+    const activity = [
+        { sequence: 10, jobId: 'narrator', attempt: 1, source: 'map-architect', stage: 'topology' },
+        { sequence: 11, jobId: 'narrator', attempt: 1, source: 'map-architect', stage: 'tool-finished' },
+        { sequence: 12, jobId: 'updater', attempt: 1, source: 'map-updater', stage: 'revision-retry' },
+        { sequence: 13, jobId: 'updater', attempt: 2, source: 'map-updater', stage: 'updater-review' },
+    ];
+    const snapshot = run('finalized', [{ id: 'updater', kind: 'map-updater', attempts: 2,
+        status: 'succeeded', output: { changed: true } }], { activity });
+    syncServerGenerationProgress(snapshot);
+    syncServerGenerationProgress(snapshot);
+    expect(fixture.agentProgress.mock.calls.map(([type, , metadata]) => [type, metadata.source])).toEqual([
+        ['progress', 'map_architect'], ['finish', 'map_architect'], ['error', 'map_updater'],
+        ['progress', 'map_updater'], ['finish', 'map_updater'],
+    ]);
 });
 it.each(['lore', 'updater', 'evolution'])('includes the %s manual-task owner without a callback registration', owner => {
     fixture[owner] = true; updateAgentStatusIndicator();
@@ -55,6 +71,6 @@ it('exposes presentation services through imports, with no shared runtime callba
     const source = readFileSync(new URL('../../../multihog/generation-progress-view.js', import.meta.url), 'utf8');
     const runtime = readFileSync(new URL('../../../multihog/runtime.js', import.meta.url), 'utf8');
     expect(source).not.toMatch(/runtimeState|configureRuntimeActions|getRuntimeActions|localStorage|commitComponent/);
-    expect(runtime).toContain("import('./generation-progress-view.js')");
+    expect(runtime).toContain('import(\'./generation-progress-view.js\')');
     expect(runtime).not.toContain('runtime-state.js');
 });

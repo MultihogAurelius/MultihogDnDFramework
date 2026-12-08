@@ -4,8 +4,8 @@ import { getJobGenerationRun } from './derived-rebuild.js';
 import { isLocationMappingEnabled } from '../../public/scripts/extensions/multihog/src/state/section-enabled.js';
 import {
     findLatestDungeonLocation,
-    listMappedSiteDocuments,
     normalizeDungeonLabel,
+    normalizeMapSiteKind,
     pickActiveSiteForLocation,
 } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
 import { parseMapArchitectResponse } from '../../public/scripts/extensions/multihog/map-architect-parser.js';
@@ -62,15 +62,21 @@ function memoTime(settings) {
 function mappedSites(lore, scopeId) {
     const sites = [];
     const roots = new Set();
-    for (const bookName of lore.listScopeBooks(scopeId)) {
-        const book = lore.getBook(bookName);
-        for (const site of listMappedSiteDocuments(book?.entries, bookName)) {
-            const root = normalizeDungeonLabel(site.siteRoot);
-            if (roots.has(root)) throw new MultihogStateError('More than one scoped map has this canonical site name.',
-                'MAP_SITE_AMBIGUOUS', 409);
-            roots.add(root);
-            sites.push({ ...site, bookName, book, bookRevision: lore.getBookRevision(bookName) });
-        }
+    for (const site of lore.listMaps({ scopeId })) {
+        const siteRoot = site.document.site || site.label;
+        const root = normalizeDungeonLabel(siteRoot);
+        if (roots.has(root)) throw new MultihogStateError('More than one scoped map has this canonical site name.',
+            'MAP_SITE_AMBIGUOUS', 409);
+        roots.add(root);
+        sites.push({
+            uid: String(site.uid),
+            entryId: site.entryId,
+            siteRoot,
+            kind: normalizeMapSiteKind(site.document.kind),
+            document: site.document,
+            bookName: site.book,
+            bookRevision: site.bookRevision,
+        });
     }
     return sites;
 }

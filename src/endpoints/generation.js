@@ -199,7 +199,11 @@ router.get('/:runId', (request, response) => {
 
 router.post('/:runId/abort', (request, response) => {
     try {
-        const result = abortNarratorGeneration(request.user.directories.root, String(request.params.runId || ''), actionContract(request));
+        const contract = actionContract(request);
+        const result = abortNarratorGeneration(request.user.directories.root, String(request.params.runId || ''), {
+            ...contract,
+            ...(request.body?.cancelPostTurn === true ? { cancelPostTurn: true } : {}),
+        });
         response.json(publicActionResult(request, result));
     }
     catch (error) { sendError(response, error); }

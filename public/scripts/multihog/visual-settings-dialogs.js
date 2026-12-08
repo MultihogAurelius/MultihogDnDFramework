@@ -450,7 +450,7 @@ export async function showPortraitSettingsMenu(entityName, onRefresh, npcContent
 export async function showLocationImageSettingsMenu(locationPath, onRefresh, locContent = '', options = {}) {
     const refresh = onRefresh || refreshRenderedView;
     const s = readVisualState();
-    const imageContext = captureImageContext();
+    let imageContext = captureImageContext();
     const imageViewSignal = getChatViewSignal();
     const normPath = normalizeLocationPath(locationPath);
     const referenceEditor = captureLocationReferenceEditor(normPath, options.entryId ? { kind: 'location', entryId: options.entryId } : null);
@@ -581,6 +581,7 @@ export async function showLocationImageSettingsMenu(locationPath, onRefresh, loc
         }
     } else if (result === 4) {
         try {
+            if (referenceEditor) imageContext = await referenceEditor.inspectContext();
             if (s.portraitSkipPromptDialog) {
                 imageGenToast('info', `Generating location image for ${normPath} in background…`, 'RPG Tracker');
                 const aiPrompt = await generateLocationImagePrompt(normPath, imageContext);
@@ -588,9 +589,17 @@ export async function showLocationImageSettingsMenu(locationPath, onRefresh, loc
                     toastr['warning']('Could not generate prompt — no context found.', 'RPG Tracker');
                     return;
                 }
+                imageGenToast('info', `Generating image for ${normPath}…`, 'RPG Tracker');
                 const dataUrl = await generatePortraitDirect(aiPrompt, normPath, { context: imageContext });
-                const scaled = await scaleImageToLandscape(dataUrl);
-                await localApply(scaled);
+                if (imageContext.target) {
+                    if (!imageViewSignal.aborted && getChatIdentity().chatId === imageContext.chatId) {
+                        refresh();
+                        void refreshCampaignRecordsView().catch(() => { });
+                    }
+                } else {
+                    const scaled = await scaleImageToLandscape(dataUrl);
+                    await localApply(scaled);
+                }
                 imageGenToast('success', `Location image generated for ${normPath}!`, 'RPG Tracker');
             } else {
                 imageGenToast('info', 'Generating location image prompt…', 'RPG Tracker');

@@ -7,6 +7,8 @@ import { resolvePromptSettings } from '../../public/scripts/multihog/managed-mai
 import { DEFAULT_NPC_SECTIONS } from '../../public/scripts/extensions/multihog/src/state/schema-sections.js';
 import { NEW_NPC_NAMING_RULE } from '../../public/scripts/extensions/multihog/src/state/defaults.js';
 import { parseGeneratedBiography } from './biography-generation.js';
+import { resolveNpcCategoryInstruction } from '../../public/scripts/multihog/npc-card-preferences.js';
+import { formatEntityBody, readEntryFields } from '../lorebooks/entity-fields.js';
 
 const fail = message => { throw new MultihogStateError(message, 'INVALID_NPC_GENERATION_INTENT', 400); };
 const normalize = value => String(value || '').normalize('NFKC').trim().toLocaleLowerCase();
@@ -65,7 +67,7 @@ export function buildNpcGenerationPayload(intent, values, main, { database, user
     const scopeId = String(components['campaign-config'].value.lorebookScopeId || chatId);
     const scope = database.prepare('SELECT state_json, revision FROM scope_state WHERE scope_id = ?').get(scopeId);
     const state = JSON.parse(scope?.state_json || '{}');
-    const catalog = database.prepare(`SELECT e.public_id, e.label, e.revision, e.category, e.search_keywords, b.id AS book_id, b.revision AS book_revision
+    const catalog = database.prepare(`SELECT e.id, e.public_id, e.label, e.revision, e.category, e.search_keywords, b.id AS book_id, b.revision AS book_revision
         FROM entries e JOIN lorebooks b ON b.id = e.lorebook_id JOIN scope_books s ON s.lorebook_id = b.id
         WHERE s.scope_id = ? ORDER BY e.id`).all(scopeId);
     const tracker = components.tracker.value;
@@ -92,7 +94,8 @@ export function buildNpcGenerationPayload(intent, values, main, { database, user
         ORDER BY ordinal DESC LIMIT 10`).all(chatId).reverse().map(row => JSON.parse(row.payload_json));
     const activeIds = new Set([...(state.activeRouterKeys || []), ...(state.keywordActivatedKeys || []), ...(state.activeWorldKeys || [])]);
     const active = catalog.filter(entry => activeIds.has(entry.public_id)).slice(0, 15).map(entry => ({ ...entry,
-        content: database.prepare('SELECT content FROM entries WHERE public_id = ?').get(entry.public_id).content }));
+        content: formatEntityBody(readEntryFields(database, entry.id),
+            database.prepare('SELECT content FROM entries WHERE id = ?').get(entry.id).content) }));
     const minimal = intent.kind === 'npc-minimal-review';
     const mode = minimal
         ? 'Fix only hard logical impossibilities caused by world/era mismatches. Preserve the entire source writing, personality, motivation, background and existing structure; do not expand or restyle it.'
@@ -100,7 +103,8 @@ export function buildNpcGenerationPayload(intent, values, main, { database, user
             : `Create a distinct NPC grounded in the committed campaign, with credible motives and personal stakes.${intent.archetype ? ` Requested story role: ${intent.archetype}.` : ''}`;
     const naming = NEW_NPC_NAMING_RULE.replace(/\{\{user\}\}/gi, tracker.playerCharacter?.name || sources.persona?.name || 'the player character');
     const requestedName = source?.name || intent.name.trim();
-    const system = `${settings.routerSystemPromptTemplate || ''}\n\n${mode}\n${settings.routerModules?.npc?.instruction || ''}\n${naming}
+    const npcInstruction = resolveNpcCategoryInstruction(settings, settings.routerModules?.npc?.instruction);
+    const system = `${settings.routerSystemPromptTemplate || ''}\n\n${mode}\n${npcInstruction}\n${naming}
 Never create the player character or duplicate an existing scoped NPC. The complete forbidden-name catalog below establishes existence; do not search for existence.
 ${requestedName ? `Preserve the requested name exactly: ${requestedName}. If it is forbidden, do not silently rename it.` : 'Choose a new suitable name.'}
 ${minimal ? 'Preserve the source section structure.' : `Use exactly these section headers in this order, each on its own line followed by a colon:\n${sections.map(section => `${section.name.trim()}: ${section.description}`).join('\n')}`}

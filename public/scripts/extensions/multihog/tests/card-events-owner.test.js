@@ -87,6 +87,31 @@ describe('card event feature owners', () => {
         expect(card).toContain("import { openAdventureCompanion } from '../../../adventure-companion.js'");
     });
 
+    it('renders CHARACTER portraits with visualKind="player" so clicking the PC portrait opens settings without an actorId', async () => {
+        const renderer = readFileSync(new URL('../renderer.js', import.meta.url), 'utf8');
+        expect(renderer).toContain("wrapEntityHtml(entityName, html, (renderType === 'CHARACTER' || tag === 'CHARACTER') ? 'player' : 'actor')");
+        const { showPortraitSettingsMenu } = await import('../../../multihog/visual-settings-dialogs.js');
+        const events = {};
+        const container = {
+            closest: () => ({ dataset: { entityName: 'Hero', visualKind: 'player', actorId: '' } }),
+            classList: { add() {}, remove() {} },
+            addEventListener: (name, handler) => { events[name] = handler; },
+        };
+        globalThis.document = { addEventListener() {}, removeEventListener() {} };
+        try {
+            bindRenderedCardEvents({
+                querySelector: () => null,
+                querySelectorAll: selector => selector === '.rt-entity-portrait-container' ? [container] : [],
+                addEventListener() {},
+                contains: () => false,
+            }, '');
+            await events.click({ stopPropagation() {} });
+            expect(showPortraitSettingsMenu).toHaveBeenCalledWith('Hero', expect.any(Function), null, { actorId: '', kind: 'player' });
+        } finally {
+            delete globalThis.document;
+        }
+    });
+
     it('provides one shared page-state object for rendered-card views', () => {
         sectionPages.testPage = 3;
         expect(sectionPages.testPage).toBe(3);

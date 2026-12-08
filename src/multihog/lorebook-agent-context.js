@@ -2,15 +2,15 @@ import { isSkeletonEntry } from '../../public/scripts/extensions/multihog/src/st
 import { extractCharacterBlock } from '../../public/scripts/extensions/multihog/src/state/router-utils.js';
 import { getNpcRelationshipMax } from '../../public/scripts/extensions/multihog/src/state/relationship-math.js';
 import { isLocationMappingEnabled } from '../../public/scripts/extensions/multihog/src/state/section-enabled.js';
-import { findLatestDungeonLocation, listMappedSiteDocuments, normalizeDungeonLabel, pickActiveSiteForLocation }
+import { findLatestDungeonLocation, listMappedSiteDocuments, normalizeDungeonLabel, normalizeMapSiteKind, pickActiveSiteForLocation }
     from '../../public/scripts/extensions/multihog/dungeon-reality.js';
+import { formatEntityBody } from '../lorebooks/entity-fields.js';
 import { MultihogStateError } from './errors.js';
 
 export const visibleLorebookCatalog = catalog => catalog.filter(row => !isSkeletonEntry(row));
 
-/** All private blocks, including an interrupted trailing block, stay out of model-facing copies. */
-export function lorebookVisibleContent(content) {
-    return String(content || '').replace(/\[MAP\][\s\S]*?(?:\[\/MAP\]|$)/gi, '').replace(/\n{3,}/g, '\n\n').trim();
+export function lorebookVisibleContent(content, fields = null) {
+    return formatEntityBody(fields || [], content);
 }
 
 export function scopedActiveLoreIds(scope, catalog) {
@@ -20,7 +20,7 @@ export function scopedActiveLoreIds(scope, catalog) {
 }
 
 function entryBlock(row, settings, newly, pinned) {
-    let block = `### [${newly ? 'NEWLY ACTIVATED' : 'ACTIVE'}] ${row.entry.comment || row.id}${pinned ? ' [PINNED]' : ''}\nID: ${row.id}\nContent: ${lorebookVisibleContent(row.entry.content)}`;
+    let block = `### [${newly ? 'NEWLY ACTIVATED' : 'ACTIVE'}] ${row.path || row.entry.comment || row.id}${pinned ? ' [PINNED]' : ''}\nID: ${row.id}\nContent: ${lorebookVisibleContent(row.entry.content, row.fields)}`;
     const rel = settings.npcRelationshipBars && settings.npcRelationshipValues?.[row.id];
     if (rel) block += `\n[Current Relations: Friendship ${Number(rel.friendship) || 0}, Affection ${Number(rel.affection) || 0}; range ±${getNpcRelationshipMax(settings)}. Reference only: this Agent cannot award ongoing relationship changes.]`;
     return block;
@@ -33,8 +33,24 @@ export function composeLorebookAgentContext({ lore, catalog, scope, settings, me
     const pinned = new Set(scope.pinnedRouterKeys || []);
     const newly = new Set(scope.keywordActivatedKeys || []);
     const currentLocation = findLatestDungeonLocation(messages);
-    const sites = isLocationMappingEnabled(settings) ? rows.flatMap(row => String(row.category).toUpperCase() === 'LOC'
-        ? listMappedSiteDocuments({ [row.entry.uid]: row.entry }, row.book).map(site => ({ ...site, entryId: row.id })) : []) : [];
+    const mappedById = typeof lore.getMap === 'function'
+        ? new Map(rows.filter(row => String(row.category).toUpperCase() === 'LOC')
+            .map(row => [row.id, lore.getMap(row.id)]).filter(([, map]) => map?.document))
+        : null;
+    const sites = isLocationMappingEnabled(settings) ? rows.flatMap(row => {
+        if (String(row.category).toUpperCase() !== 'LOC') return [];
+        const stored = mappedById?.get(row.id);
+        if (stored) {
+            return [{
+                uid: row.entry.uid,
+                entryId: row.id,
+                siteRoot: stored.document.site || row.path || row.entry.comment || row.id,
+                kind: normalizeMapSiteKind(stored.document.kind),
+                document: stored.document,
+            }];
+        }
+        return listMappedSiteDocuments({ [row.entry.uid]: row.entry }, row.book).map(site => ({ ...site, entryId: row.id }));
+    }) : [];
     const currentSite = pickActiveSiteForLocation(sites, currentLocation);
     if (currentSite && sites.filter(site => normalizeDungeonLabel(site.siteRoot) === normalizeDungeonLabel(currentSite.siteRoot)).length > 1) {
         throw new MultihogStateError('More than one active scoped map has this canonical site name.', 'MAP_SITE_AMBIGUOUS', 409);
@@ -67,7 +83,7 @@ export function searchLorebookVisibleBodies(lore, catalog, query) {
     const tokens = fold(query).match(/[\p{L}\p{N}_]+/gu) || [];
     const literal = query.trim().length < 3 || /[^\p{L}\p{N}_\s-]/u.test(query);
     return lore.readEntries(candidates.map(row => row.id)).flatMap(row => {
-        const content = lorebookVisibleContent(row.entry.content);
+        const content = lorebookVisibleContent(row.entry.content, row.fields);
         const metadata = byId.get(row.id);
         const haystack = fold(`${row.id}\n${metadata.label}\n${(metadata.keys || []).join(' ')}\n${content}`);
         const words = haystack.match(/[\p{L}\p{N}_]+/gu) || [];

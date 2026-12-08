@@ -4,6 +4,8 @@ import { resolvePromptSettings } from '../../public/scripts/multihog/managed-mai
 import { loadPromptSources } from './prompt-sources.js';
 import { buildPortraitStoryContext, portraitStoryLookbackCount } from '../../public/scripts/extensions/multihog/src/state/portrait-story-lookback.js';
 import { stripCyoaChoiceBlocks, narrativeMentionsNpcName } from '../../public/scripts/extensions/multihog/src/state/present-now.js';
+import { buildLocationPath, leafLocationName } from '../lorebooks/location-tree.js';
+import { formatEntityBody, readEntryFields } from '../lorebooks/entity-fields.js';
 
 const invalid = message => { throw new MultihogStateError(message, 'INVALID_PORTRAIT_INTENT', 400); };
 export function validatePortraitIntent(intent) {
@@ -35,7 +37,8 @@ export function buildPortraitPayload(intent, values, main, { database, userRoot,
     const inspectedEntries = new Map();
     const readBody = entry => {
         inspectedEntries.set(entry.public_id, { id: entry.public_id, revision: Number(entry.revision) });
-        return database.prepare('SELECT content FROM entries WHERE public_id = ?').get(entry.public_id)?.content || '';
+        const row = database.prepare('SELECT id, content FROM entries WHERE public_id = ?').get(entry.public_id);
+        return row ? formatEntityBody(readEntryFields(database, row.id), row.content) : '';
     };
     const history = database.prepare(`SELECT payload_json FROM chat_messages WHERE chat_id = ?
         AND COALESCE(json_extract(payload_json, '$.is_system'), 0) != 1
@@ -51,22 +54,43 @@ export function buildPortraitPayload(intent, values, main, { database, userRoot,
         AND json_extract(payload_json, '$.extra.summary_data') IS NULL
         AND trim(COALESCE(NULLIF(json_extract(payload_json, '$.mes'), ''), json_extract(payload_json, '$.content'), '')) != ''
         ORDER BY ordinal DESC LIMIT 2`).all(chatId, settings.routerIncludeHidden ? 1 : 0).reverse().map(row => JSON.parse(row.payload_json));
-    const parts = [`${intent.mode === 'location' ? 'Location Path' : 'Character Name'}: ${subject.label}`,
+    const subjectEntryRow = subject.entryId
+        ? database.prepare('SELECT id, category, label, parent_id FROM entries WHERE public_id = ?').get(subject.entryId)
+        : null;
+    const subjectDisplayPath = subjectEntryRow && subject.category === 'LOC'
+        ? buildLocationPath(database, subjectEntryRow)
+        : subject.label;
+    const parts = [`${intent.mode === 'location' ? 'Location Path' : 'Character Name'}: ${subjectDisplayPath}`,
         `AUTHORITATIVE SUBJECT ${subject.entryId || subject.id}:\n${subject.content.slice(0, 32_000)}`];
     const tracker = components.tracker.value;
     if (intent.mode === 'location') {
-        const ancestors = subject.label.split('::').map(part => part.trim());
-        ancestors.pop();
-        while (ancestors.length) {
-            const label = ancestors.join(' :: ');
-            const matches = catalog.filter(row => row.category === 'LOC' && row.label.split('::').map(part => part.trim()).join(' :: ') === label);
-            if (matches.length > 1) throw new MultihogStateError('A parent location breadcrumb has multiple scoped identities.', 'AMBIGUOUS_LOCATION', 409);
-            const entry = matches[0];
+        const pushParentChain = (entry, label) => {
             const parentSubject = entry ? database.prepare(`SELECT id FROM multihog_visual_subjects
                 WHERE chat_id = ? AND source_kind = 'lore' AND source_key = ?`).get(chatId, entry.public_id) : null;
             const art = parentSubject && components.visual.value.visualReferences?.[parentSubject.id];
             if (entry || art) parts.push(`Parent Location Chain — style/theme guide only, not the target: ${label}\n${entry ? readBody(entry).slice(0, 900) : ''}${art ? '\nReference scene art exists: match its palette, materials and atmosphere, but depict a distinct place.' : ''}`);
+        };
+        if (subjectEntryRow?.parent_id != null) {
+            let parentId = Number(subjectEntryRow.parent_id);
+            const seen = new Set([Number(subjectEntryRow.id)]);
+            while (parentId != null && !seen.has(parentId)) {
+                seen.add(parentId);
+                const parentRow = database.prepare('SELECT id, public_id, category, label, parent_id, revision FROM entries WHERE id = ?').get(parentId);
+                if (!parentRow) break;
+                const matches = catalog.filter(row => row.public_id === parentRow.public_id);
+                pushParentChain(matches[0] || parentRow, buildLocationPath(database, parentRow));
+                parentId = parentRow.parent_id == null ? null : Number(parentRow.parent_id);
+            }
+        } else {
+            const ancestors = subjectDisplayPath.split('::').map(part => part.trim());
             ancestors.pop();
+            while (ancestors.length) {
+                const label = ancestors.join(' :: ');
+                const matches = catalog.filter(row => row.category === 'LOC' && row.label.split('::').map(part => part.trim()).join(' :: ') === label);
+                if (matches.length > 1) throw new MultihogStateError('A parent location breadcrumb has multiple scoped identities.', 'AMBIGUOUS_LOCATION', 409);
+                pushParentChain(matches[0], label);
+                ancestors.pop();
+            }
         }
         parts.push(`Recent Narrator Output (last 2 replies):\n${narrator.slice(-2).map(message => `${message.name || 'Narrator'}:\n${body(message)}`).join('\n\n').slice(0, 6000)}`);
         if (tracker.playerCharacter?.name) parts.push(`Player Character: ${tracker.playerCharacter.name}\n${String(tracker.playerCharacter.bio || '').slice(0, 16_000)}`);
@@ -95,8 +119,8 @@ export function buildPortraitPayload(intent, values, main, { database, userRoot,
         if (sources.persona?.description) parts.push(`User Persona (art context):\n${sources.persona.description.slice(0, 8000)}`);
     }
     const field = intent.mode === 'location' ? 'portraitLocationSystemPrompt' : intent.mode === 'npc' ? 'portraitNpcSystemPrompt' : 'portraitCharacterSystemPrompt';
-    const name = intent.mode === 'location' ? subject.label.split('::').at(-1).trim() : subject.label;
-    const system = String(settings[field] || '').replace(/\{\{name\}\}/g, () => name).replace(/\{\{path\}\}/g, () => subject.label)
+    const name = intent.mode === 'location' ? leafLocationName(subjectEntryRow?.label || subject.label) : subject.label;
+    const system = String(settings[field] || '').replace(/\{\{name\}\}/g, () => name).replace(/\{\{path\}\}/g, () => subjectDisplayPath)
         .replace(/\{\{wordtarget\}\}/g, () => String(settings.portraitPromptWordTarget || 200));
     inputRevisions.visualLoreEntries = [...inspectedEntries.values()];
     return { messages: [{ role: 'system', content: system }, { role: 'user', content: parts.join('\n\n---\n\n') }], tools: [],

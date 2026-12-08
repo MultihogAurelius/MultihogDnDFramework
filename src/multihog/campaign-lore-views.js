@@ -1,6 +1,7 @@
 import { MultihogStateError } from './errors.js';
-import { listScopedMappedDocuments } from '../../public/scripts/extensions/multihog/src/state/scoped-map-context.js';
-import { findLatestDungeonLocation } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
+import { readStoredMap } from '../lorebooks/map-store.js';
+import { formatEntityBody, readEntryFields } from '../lorebooks/entity-fields.js';
+import { findLatestDungeonLocation, normalizeDungeonLabel, normalizeMapSiteKind } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
 import { findMostRecentNarratorMessage, narrativeMentionsNpcName, stripCyoaChoiceBlocks }
     from '../../public/scripts/extensions/multihog/src/state/present-now.js';
 import { cleanMessageContent } from '../../public/scripts/extensions/multihog/memo-processor.js';
@@ -21,18 +22,29 @@ function campaignRead(repository, chatId, read) {
 /** Only attached mapped LOC bodies cross the wire, never complete book snapshots. */
 export function readCampaignMaps(repository, { chatId } = {}) {
     return campaignRead(repository, chatId, (database, scopeId) => {
-        const rows = database.prepare(`SELECT e.public_id, e.uid, e.label, e.content, b.name, b.revision
-            FROM entries e JOIN lorebooks b ON b.id = e.lorebook_id JOIN scope_books s ON s.lorebook_id = b.id
-            WHERE s.scope_id = ? AND e.category = 'LOC' AND e.content LIKE '%[MAP]%'
+        const rows = database.prepare(`SELECT e.id AS row_id, e.public_id, e.uid, e.label, b.name, b.revision
+            FROM map_sites m JOIN entries e ON e.id = m.entry_id JOIN lorebooks b ON b.id = e.lorebook_id
+            JOIN scope_books s ON s.lorebook_id = b.id
+            WHERE s.scope_id = ? AND e.category = 'LOC'
             AND coalesce(json_type(e.extra_json, '$.extensions.rpgSkeleton'), '') != 'true' ORDER BY e.id`).all(scopeId);
-        const books = Object.create(null), revisions = new Map();
+        const sites = [], seenRoots = new Set();
         for (const row of rows) {
-            books[row.name] ||= { entries: {} };
-            books[row.name].entries[row.uid] = { uid: row.uid, comment: row.label, content: row.content,
-                extensions: { multihogStableId: row.public_id, rpgCategory: 'LOC' } };
-            revisions.set(row.name, Number(row.revision));
+            const stored = readStoredMap(database, row.row_id);
+            if (!stored?.document) continue;
+            const siteRoot = stored.document.site || row.label;
+            const key = normalizeDungeonLabel(siteRoot);
+            if (seenRoots.has(key)) throw new MultihogStateError(`Ambiguous mapped site "${siteRoot}" in this campaign. Select or rename its record explicitly.`, 'AMBIGUOUS_SITE', 409);
+            seenRoots.add(key);
+            sites.push({
+                uid: String(row.uid),
+                entryId: row.public_id,
+                siteRoot,
+                kind: normalizeMapSiteKind(stored.document.kind),
+                document: stored.document,
+                bookName: row.name,
+                bookRevision: Number(row.revision),
+            });
         }
-        const sites = listScopedMappedDocuments(books).map(site => ({ ...site, bookRevision: revisions.get(site.bookName) }));
         let currentLocation = '';
         for (const row of database.prepare('SELECT payload_json FROM chat_messages WHERE chat_id = ? ORDER BY ordinal DESC').iterate(chatId)) {
             currentLocation = findLatestDungeonLocation([JSON.parse(row.payload_json)]);
@@ -62,14 +74,15 @@ export function readPresentSceneNpcs(repository, { chatId } = {}) {
         const candidates = database.prepare(`SELECT e.public_id AS id, e.label FROM entries e
             JOIN scope_books s ON s.lorebook_id = e.lorebook_id WHERE s.scope_id = ? AND e.category = 'NPC'
             AND coalesce(json_type(e.extra_json, '$.extensions.rpgSkeleton'), '') != 'true' ORDER BY e.id`).all(scopeId);
-        const body = database.prepare('SELECT content FROM entries WHERE public_id = ?');
+        const body = database.prepare('SELECT id, content FROM entries WHERE public_id = ?');
         const entries = [], seenLabels = new Set();
         for (const row of candidates) {
             const label = row.label.replace(/^\[.*?\]\s*/i, '').trim();
             const labelKey = label.replace(/\s*\(.*?\)/g, '').trim().toLowerCase();
             if (!label || seenLabels.has(labelKey) || !narrativeMentionsNpcName(text, label, { requireFullName: recent.has(row.id) })) continue;
             seenLabels.add(labelKey);
-            entries.push({ id: row.id, label, content: body.get(row.id).content.trim() });
+            const entryRow = body.get(row.id);
+            entries.push({ id: row.id, label, content: formatEntityBody(readEntryFields(database, entryRow.id), entryRow.content) });
         }
         return { entries };
     });

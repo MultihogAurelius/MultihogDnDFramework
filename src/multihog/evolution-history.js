@@ -1,7 +1,6 @@
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
-import { extractDungeonMapSection, replaceDungeonMapSection, DUNGEON_MAP_OPERATION_IDS_KEY }
-    from '../../public/scripts/extensions/multihog/dungeon-reality.js';
+import { readStoredMap } from '../lorebooks/map-store.js';
 import { MultihogStateError } from './errors.js';
 import { readHistoryBlob } from './tracker-history.js';
 
@@ -38,11 +37,11 @@ export function captureEvolutionLeaves(repository, chatId, writes, loreOperation
     }
     const maps = [];
     for (const id of new Set((loreOperations || []).map(operation => operation.id).filter(Boolean))) {
-        const row = database.prepare(`SELECT e.content, e.extra_json FROM entries e JOIN scope_books s
+        const row = database.prepare(`SELECT e.id AS row_id FROM entries e JOIN scope_books s
             ON s.lorebook_id = e.lorebook_id WHERE s.scope_id = ? AND e.public_id = ?`).get(scopeId, id);
         if (!row) throw new MultihogStateError('Evolution history map is unavailable.', 'HISTORY_MAP_UNAVAILABLE', 409);
-        maps.push({ id, map: extractDungeonMapSection(row.content),
-            operationIds: JSON.parse(row.extra_json).extensions?.[DUNGEON_MAP_OPERATION_IDS_KEY] || [] });
+        const stored = readStoredMap(database, row.row_id);
+        maps.push({ id, document: stored?.document || null, operationIds: stored?.operationIds || [] });
     }
     return { scopeId, components, maps };
 }
@@ -165,11 +164,14 @@ export function prepareEvolutionHistory(repository, { chatId, id, token, action 
         }) }));
     const operations = [], expectedBookRevisions = {};
     for (const item of payload.maps) {
-        const row = database.prepare(`SELECT e.content, b.name, b.revision FROM entries e JOIN lorebooks b
+        const row = database.prepare(`SELECT b.name, b.revision FROM entries e JOIN lorebooks b
             ON b.id = e.lorebook_id WHERE e.public_id = ?`).get(item.id);
         expectedBookRevisions[row.name] = Number(row.revision);
-        operations.push({ op: 'replace', id: item.id, content: replaceDungeonMapSection(row.content, item[incoming].map) },
-            { op: 'patch', id: item.id, extensions: { [DUNGEON_MAP_OPERATION_IDS_KEY]: item[incoming].operationIds } });
+        if (item[incoming].document) {
+            operations.push({ op: 'setMap', id: item.id, document: item[incoming].document, operationIds: item[incoming].operationIds || [] });
+        } else {
+            operations.push({ op: 'removeMap', id: item.id });
+        }
     }
     return { writes, operations, expectedBookRevisions, scopeId: payload.scopeId, variantId: payload.variantId };
 }

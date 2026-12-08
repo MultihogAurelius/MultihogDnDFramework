@@ -4,6 +4,7 @@ import path from 'node:path';
 import { beforeEach, afterEach, test, expect } from '@jest/globals';
 import { AppStateRepository } from '../src/app-state/repository.js';
 import { ChatStateRepository } from '../src/chat-state/repository.js';
+import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
 import { promptReleaseManifest } from '../src/multihog/prompt-release.js';
 import { maintainRecoveryBases } from '../src/app-state/backup.js';
@@ -23,6 +24,16 @@ function request(categories = [], chatId = chat.chatId, mutationId = crypto.rand
         fingerprint: view.release.fingerprint, mutationId, categories };
 }
 function resetRequest(preset) { const { categories, ...input } = request(); return { ...input, preset }; }
+function queueNarrator() {
+    const profile = state.saveGenerationProfile({ name: 'Local fixture', provider: 'custom',
+        config: { model: 'fixture', endpoint: 'http://127.0.0.1:8080/v1/chat/completions' },
+        expectedRevision: 0, mutationId: 'local-profile' });
+    const lore = new LorebookRepository(root, { worldsDirectory: dirs.worlds });
+    try {
+        return chats.queueGeneration({ chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            profileId: profile.id, mutationId: 'queued-turn', userMessage: { is_user: true, mes: 'Proceed.' } });
+    } finally { lore.close(); }
+}
 beforeEach(() => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), 'prompt-release-'));
     dirs = { root, chats: path.join(root, 'chats'), groupChats: path.join(root, 'group chats'), groups: path.join(root, 'groups'), worlds: path.join(root, 'worlds') };
@@ -44,6 +55,33 @@ test('keeping custom acknowledges the release without rewriting either prompt au
     const after = state.bootstrap(chat.chatId);
     expect(after.campaign).toEqual(before.campaign); expect(after.global.value.worldProgressionSystemPrompt).toBe('CUSTOM WORLD');
     expect(after.global.value.promptDefaultsRelease).toEqual(promptReleaseManifest());
+});
+
+test('Keep Custom acknowledges once even if a turn starts while the dialog is open', () => {
+    const keep = request();
+    const replace = request(['lorebook']);
+    queueNarrator();
+
+    expect(() => state.commitPromptRelease(replace)).toThrow(expect.objectContaining({ code: 'GENERATION_IN_PROGRESS' }));
+    const before = state.bootstrap(chat.chatId);
+    expect(state.commitPromptRelease(keep)).toMatchObject({ ok: true, categories: [] });
+    expect(state.bootstrap(chat.chatId).campaign).toEqual(before.campaign);
+    const context = state.claimNextJob({ kinds: ['pre-prompt-context'] });
+    state.completePrePromptContextJob({ jobId: context.id, leaseToken: context.leaseToken });
+    const snapshot = state.claimNextJob({ kinds: ['prompt-snapshot'] });
+    expect(state.completePromptSnapshotJob({ jobId: snapshot.id, leaseToken: snapshot.leaseToken }).snapshot).toHaveProperty('checksum');
+    state.close();
+    state = new MultihogRepository(root);
+    expect(state.inspectPromptRelease({ chatId: chat.chatId })).toMatchObject({ acknowledgedFingerprint: keep.fingerprint, changedCategories: [] });
+});
+
+test('Keep Custom does not hide a prior generation input change', () => {
+    queueNarrator();
+    write('global-config', { worldProgressionSystemPrompt: 'Changed since the turn was queued' });
+    expect(state.commitPromptRelease(request())).toMatchObject({ ok: true, categories: [] });
+    const context = state.claimNextJob({ kinds: ['pre-prompt-context'] });
+    expect(() => state.completePrePromptContextJob({ jobId: context.id, leaseToken: context.leaseToken }))
+        .toThrow(expect.objectContaining({ code: 'GENERATION_INPUT_REVISION_CONFLICT' }));
 });
 test('selective reset is sparse, preserves unrelated state and atomically acknowledges', () => {
     const before = state.bootstrap(chat.chatId);
@@ -103,7 +141,7 @@ test('a stale global, campaign, scheduler, release or chat revision fails withou
         expect(state.bootstrap(chat.chatId)).toEqual(before);
     }
     expect(() => state.commitPromptRelease({ ...request(), fingerprint: 'stale' })).toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
-    expect(() => state.commitPromptRelease({ ...request(), expectedChatRevision: 999 })).toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+    expect(() => state.commitPromptRelease({ ...request(['world']), expectedChatRevision: 999 })).toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
 });
 test('precommit fault rolls back resets and acknowledgement together; exact retry succeeds', () => {
     const input = request(['tracker', 'world']), before = state.bootstrap(chat.chatId);

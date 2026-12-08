@@ -387,9 +387,6 @@ describe('panel builder', () => {
         expect(source).toContain('checkAndTriggerAutoGenerations(refreshAll)');
         expect(source).toContain('rt-agent-terminal-tabs');
         expect(source).toContain('resolveTerminalSource');
-        const progress = readFileSync(new URL('../../../multihog/generation-progress-view.js', import.meta.url), 'utf8');
-        expect(progress).toContain("stop.style.display = busy ? 'flex' : 'none'");
-        expect(progress).toContain('running || isUpdaterTaskRunning() || isMapEvolutionRunning() || serverAgentBusy');
         expect(indexSource).toContain('stopMapUpdaterPass');
         expect(indexSource).toContain('stopMapEvolutionPass');
     });

@@ -6,6 +6,7 @@ import { ARGUMENT_TYPE, SlashCommandArgument, SlashCommandNamedArgument } from '
 import { readDicePolicy, readLoreCommandPolicy } from '../../multihog/narrative-policy.js';
 import { runManualDiceRoll } from '../../multihog/manual-dice.js';
 import { readLocationMappingPreferences } from '../../multihog/campaign-records-view.js';
+import { getChatIdentity, getChatViewSignal } from '../../chat-state-client.js';
 /**
  * narrative-hooks.js — Multihog D&D Framework
  * RNG engine, dice tools, swipe/relationship handlers, and narrative collector.
@@ -15,7 +16,9 @@ import { readLocationMappingPreferences } from '../../multihog/campaign-records-
  * Imported by: index.js (registration)
  */
 
-import { cleanMessageContent } from './memo-processor.js';
+import { cleanMessageContent, computeDelta, deduplicateMemo, mergeTrackerMemo, reconcileTrackerMemo } from './memo-processor.js';
+import { parseMemoBlocks } from './renderer.js';
+import { commitCampaignValues, flushStateSaves, readStateComponent } from './src/state/sqlite-state-store.js';
 import { saveSceneToLorebook, isRouterRunning } from './router.js';
 import { captureLorebookTask } from '../../multihog/lorebook-actions.js';
 import { stopUpdaterTask as stopMapUpdaterPass } from '../../chat-submission-service.js';
@@ -255,6 +258,82 @@ export function registerDiceSlashCommand() {
     }));
 
 
+    registerMemoSlashCommands();
+}
+
+function registerMemoSlashCommands() {
+    const blockArgument = SlashCommandNamedArgument.fromProps({
+        name: 'block',
+        description: 'Memo block name, such as TIME or BENCHED PARTY',
+        typeList: [ARGUMENT_TYPE.STRING],
+    });
+    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+        name: 'get-state-memo',
+        callback: (args, value) => {
+            const { state, chatId } = getChatIdentity();
+            if (state !== 'loaded' || !chatId) return '';
+            const tracker = readStateComponent('tracker', { chatId, fields: ['currentMemo'] });
+            if (tracker.scopeId !== chatId) return '';
+            const memo = String(tracker.value.currentMemo || '').trim();
+            const block = String(args.block ?? value ?? '').trim().toUpperCase();
+            if (!block) return memo;
+            const blocks = parseMemoBlocks(deduplicateMemo(memo));
+            if (!Object.hasOwn(blocks, block)) return '';
+            return args.block == null ? `[${block}]\n${blocks[block]}\n[/${block}]` : blocks[block];
+        },
+        helpString: 'Get the live Tracker memo or a tagged section. With block=, return only the section contents.',
+        returns: 'memo text',
+        namedArgumentList: [blockArgument],
+        unnamedArgumentList: [SlashCommandArgument.fromProps({
+            description: 'Optional block name to return with its tags',
+            typeList: [ARGUMENT_TYPE.STRING],
+        })],
+    }));
+
+    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+        name: 'set-state-memo',
+        callback: async (args, value) => {
+            const { state, chatId } = getChatIdentity();
+            const signal = getChatViewSignal();
+            const content = String(value ?? '').trim();
+            const block = String(args.block ?? '').trim().toUpperCase();
+            if (!content) return 'Enter a memo or block content to save.';
+            if (content.length > 8 * 1024 * 1024) throw new RangeError('The memo is too large.');
+            if (block && (/[[\]/\r\n]/.test(block) || content.toUpperCase().includes(`[/${block}]`))) {
+                throw new Error('Use a valid block name and provide its contents without the closing tag.');
+            }
+            if (state !== 'loaded' || !chatId) return 'Open a campaign before editing its memo.';
+            await flushStateSaves();
+            if (signal.aborted || getChatIdentity().chatId !== chatId) return 'The campaign changed before the memo could be updated.';
+            const tracker = readStateComponent('tracker', { chatId, fields: ['currentMemo', 'quests', 'combatDefeatedUi'] });
+            const config = readStateComponent('campaign-config', { chatId, fields: ['modules', 'syspromptModules'] });
+            if (tracker.scopeId !== chatId || config.scopeId !== chatId) throw new Error('The memo campaign is not loaded.');
+            const currentMemo = tracker.value.currentMemo || '';
+            const edited = block
+                ? mergeTrackerMemo(currentMemo, `[${block}]\n${content}\n[/${block}]`, {
+                    modules: config.value.modules, combatDefeatedUi: tracker.value.combatDefeatedUi,
+                })
+                : { memo: deduplicateMemo(content) };
+            const { memo, quests } = reconcileTrackerMemo(edited.memo, tracker.value.quests || [],
+                { questsFrustration: Boolean(config.value.syspromptModules?.questsFrustration) });
+            if (memo === currentMemo && JSON.stringify(quests) === JSON.stringify(tracker.value.quests || [])
+                && (!block || JSON.stringify(edited.combatDefeatedUi) === JSON.stringify(tracker.value.combatDefeatedUi || []))) {
+                return 'No changes were made.';
+            }
+            const changes = { currentMemo: memo, quests, lastDelta: computeDelta(currentMemo, memo) };
+            if (block) changes.combatDefeatedUi = edited.combatDefeatedUi;
+            await commitCampaignValues(changes, { chatId, component: 'tracker', expectedRevision: tracker.revision });
+            return 'State memo updated.';
+        },
+        helpString: 'Set the live Tracker memo. Use block= to update one section. Escape pipe characters in the text.',
+        returns: 'status message',
+        namedArgumentList: [blockArgument],
+        unnamedArgumentList: [SlashCommandArgument.fromProps({
+            description: 'Memo or block content',
+            isRequired: true,
+            typeList: [ARGUMENT_TYPE.STRING],
+        })],
+    }));
 }
 
 

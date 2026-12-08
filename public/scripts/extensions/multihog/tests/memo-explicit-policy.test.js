@@ -27,6 +27,14 @@ describe('explicit memo and time policies', () => {
             expect(prepare(enabled.memo, { modules: { 'benched party': true } })).toContain('[BENCHED PARTY]');
         }
     });
+    it('keeps the first legacy custom block and replaces or clears every copy when updating it', () => {
+        const memo = '[CUSTOM TAG 2]\nCurrent\n[/CUSTOM TAG 2]\n\n[TIME]Old[/TIME]\n\n[custom tag 2]Stale[/custom tag 2]';
+        expect(deduplicateMemo(memo)).toBe('[CUSTOM TAG 2]\nCurrent\n[/CUSTOM TAG 2]\n\n[TIME]Old[/TIME]');
+        expect(mergeTrackerMemo(memo, '[Custom Tag 2]New[/Custom Tag 2]').memo)
+            .toBe('[Custom Tag 2]\nNew\n[/Custom Tag 2]\n\n[TIME]Old[/TIME]');
+        expect(mergeTrackerMemo(memo, '[Custom Tag 2]CLEARED[/Custom Tag 2]').memo).toBe('[TIME]Old[/TIME]');
+        expect(mergeTrackerMemo('[TIME]\nOld\n[/TIME]', '[TIME]Old[/TIME]').memo).toBe('[TIME]\nOld\n[/TIME]');
+    });
     it('serializes quest mood only from the supplied memo time and policy', () => {
         const quest = { id: 'q', title: 'Delivery', status: 'active', giver_name: 'Sera', giver_location: 'Ward',
             accepted_time: '08:00 AM, Day 1', deadline_time: '08:00 AM, Day 3', frustration_coefficient: 1, objectives: [] };

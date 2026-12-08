@@ -15,7 +15,7 @@ vi.mock('../../../multihog/visual-reference-editor.js', () => ({ createVisualRef
 vi.mock('../../../multihog/visual-preferences.js', () => ({ createVisualPreferencesEditor: () => ({ value: { pollinationsModel: 'flux' }, commit: vi.fn() }) }));
 vi.mock('../../../secrets.js', () => ({ SECRET_KEYS: { POLLINATIONS: 'pollinations' }, secret_state: { pollinations: true }, writeSecret: vi.fn() }));
 import { checkAndTriggerAutoGenerations, forceCheckAutoGenerations, resetAutoGenerationTracking,
-    triggerBackgroundLocationGeneration, isLocationImageGenerating, generatePortraitDirect, generateWithPollinations } from '../portraits.js';
+    triggerBackgroundLocationGeneration, isLocationImageGenerating, generatePortraitDirect, generateWithPollinations, showPortraitPromptPopup } from '../portraits.js';
 
 describe('automatic art scheduling from scoped catalog identities', () => {
     let sequence = 0;
@@ -84,6 +84,27 @@ describe('automatic art scheduling from scoped catalog identities', () => {
         await generatePortraitDirect('portrait', 'Sera', { context });
         expect(services.image).toHaveBeenLastCalledWith(expect.objectContaining({ target: context.target, expectedVisualRevision: 5 }));
         expect(services.refresh).toHaveBeenCalledWith(services.chatId);
+    });
+    it('supports native image generation source without requiring a Pollinations key or showing Pollinations models', async () => {
+        vi.useFakeTimers();
+        vi.stubGlobal('document', { getElementById: () => null });
+        services.settings.portraitGeneratorSource = 'native';
+        services.image.mockResolvedValue({ output: { reference: 'managed-native' } });
+        const context = { chatId: services.chatId, expectedChatRevision: 1, expectedVisualRevision: 5,
+            target: { subjectId: 'original-subject', subjectChecksum: 'a'.repeat(64) }, source: 'native', model: '' };
+        try {
+            await expect(generatePortraitDirect('portrait', 'Sera', { context })).resolves.toBe('managed-native');
+            expect(services.image).toHaveBeenLastCalledWith(expect.objectContaining({ source: 'native', target: context.target }));
+
+            services.popup.mockResolvedValueOnce(true).mockResolvedValueOnce(true);
+            const apply = vi.fn(async () => {}), refresh = vi.fn();
+            await showPortraitPromptPopup('portrait prompt', 'Sera', apply, refresh, context);
+            expect(services.popup.mock.calls[0][3].okButton).toContain('Native');
+            expect(services.popup.mock.calls[1][0]).not.toContain('rt-poll-model-');
+            expect(services.popup.mock.calls[1][0]).toContain('native extension');
+            expect(apply).toHaveBeenCalledWith('managed-native');
+            await vi.runOnlyPendingTimersAsync();
+        } finally { vi.useRealTimers(); }
     });
     it('seeds existing IDs on reload, then schedules each new scoped subject once despite missing art or failure', async () => {
         await checkAndTriggerAutoGenerations(vi.fn());

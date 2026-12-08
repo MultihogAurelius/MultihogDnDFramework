@@ -8,7 +8,7 @@ export function ensureMultihogSchema(database) {
         CREATE TABLE IF NOT EXISTS multihog_visual_subjects (
             id TEXT PRIMARY KEY,
             chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
-            source_kind TEXT NOT NULL CHECK (source_kind IN ('player', 'lore', 'memo')),
+            source_kind TEXT NOT NULL CHECK (source_kind IN ('player', 'lore', 'memo', 'scene')),
             source_key TEXT NOT NULL,
             created_at INTEGER NOT NULL,
             UNIQUE(chat_id, source_kind, source_key)
@@ -286,4 +286,29 @@ export function ensureMultihogSchema(database) {
             created_at INTEGER NOT NULL
         ) STRICT;
     `);
+    const subjectTable = database.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'multihog_visual_subjects'").get();
+    if (subjectTable?.sql && !subjectTable.sql.includes("'scene'")) {
+        const ownTx = !database.isTransaction;
+        if (ownTx) database.exec('BEGIN IMMEDIATE');
+        try {
+            database.exec(`
+                CREATE TABLE multihog_visual_subjects_next (
+                    id TEXT PRIMARY KEY,
+                    chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+                    source_kind TEXT NOT NULL CHECK (source_kind IN ('player', 'lore', 'memo', 'scene')),
+                    source_key TEXT NOT NULL,
+                    created_at INTEGER NOT NULL,
+                    UNIQUE(chat_id, source_kind, source_key)
+                ) STRICT;
+                INSERT INTO multihog_visual_subjects_next(id, chat_id, source_kind, source_key, created_at)
+                    SELECT id, chat_id, source_kind, source_key, created_at FROM multihog_visual_subjects;
+                DROP TABLE multihog_visual_subjects;
+                ALTER TABLE multihog_visual_subjects_next RENAME TO multihog_visual_subjects;
+            `);
+            if (ownTx) database.exec('COMMIT');
+        } catch (error) {
+            if (ownTx && database.isTransaction) database.exec('ROLLBACK');
+            throw error;
+        }
+    }
 }

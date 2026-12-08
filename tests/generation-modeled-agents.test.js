@@ -128,12 +128,12 @@ describe('complete server-owned modeled-agent pipeline', () => {
         expect(multihog.getGenerationRun(job.runId).jobs.find(item => item.id === job.id).status).toBe('running');
     });
 
-    test('projection failure does not undo acknowledged lore and a retry repairs it without applying twice', () => {
+    test('scoped lore completions stay current without projecting to worlds/*.json and remain idempotent', () => {
         const { request, job } = claimLoreCompletion();
         lore.testHooks.beforeProjectionPublish = () => { throw new Error('projection publication failure'); };
         const committed = multihog.completeJob(request);
         expect(committed.jobs.find(item => item.id === job.id).status).toBe('succeeded');
-        expect(lore.getStatus()).toMatchObject({ dirtyBooks: 1, writable: false });
+        expect(lore.getStatus()).toMatchObject({ dirtyBooks: 0, writable: true });
         expect(lore.listHistory(chat.chatId)).toHaveLength(1);
         delete lore.testHooks.beforeProjectionPublish;
         multihog.completeJob(request);
@@ -265,7 +265,7 @@ describe('complete server-owned modeled-agent pipeline', () => {
         expect(multihog.claimNextJob({ kinds: ['world-progression-recheck'] })).toBeNull();
         const result = await executeLorebookAgentJob({ ...args, provider: provider() });
         expect(result.jobs.find(row => row.id === cleanup.id)).toMatchObject({ status: 'succeeded', output: { changed: true } });
-        expect(lore.readEntries([id])[0].entry.content).toContain('[CORE]Species: Human[/CORE]');
+        expect(lore.readEntries([id])[0].renderedCore).toContain('Species: Human');
         expect(lore.readEntries([id])[0].entry.content).toContain('[Day 1] Captain.');
         expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER)).toEqual(scheduler);
         const recheck = multihog.claimNextJob({ kinds: ['world-progression-recheck'] });
@@ -324,8 +324,10 @@ describe('complete server-owned modeled-agent pipeline', () => {
 
     test.each([false, true])('automatic core updates enforce Combat Profile-only identity rules (forbidden Species: %s)', async forbidden => {
         const { args, id } = loreExecutorFixture();
-        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'core-seed', operations: [{ op: 'replace', id,
-            content: '[CORE]\nSpecies: Human\nBody: Old look\nWorn Equipment: Old coat\nCombat Profile: Old stats\n[/CORE]\nOld story.' }] });
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'core-seed', operations: [
+            { op: 'setFields', id, fields: { Species: 'Human', Body: 'Old look', 'Worn Equipment': 'Old coat', 'Combat Profile': 'Old stats' } },
+            { op: 'replace', id, content: 'Old story.' },
+        ] });
         const action = { appearance: [{ id, content: 'New scar.' }], equipment: [{ id, content: 'Blue armor.' }],
             core: [{ id, field: forbidden ? 'Species' : 'Combat Profile', content: forbidden ? 'Elf' : 'New stats.' }] };
         const pending = executeLorebookAgentJob({ ...args, provider: { async *dispatch(input) {
@@ -335,14 +337,14 @@ describe('complete server-owned modeled-agent pipeline', () => {
         } } });
         if (forbidden) {
             await expect(pending).rejects.toMatchObject({ code: 'LOREBOOK_AGENT_INVALID_ACTION' });
-            expect(lore.readEntries([id])[0].entry.content).toContain('Body: Old look');
+            expect(lore.readEntries([id])[0].renderedCore).toContain('Body: Old look');
         } else {
             await pending;
-            expect(lore.readEntries([id])[0].entry.content).toContain('Body: New scar.');
-            expect(lore.readEntries([id])[0].entry.content).toContain('Worn Equipment: Blue armor.');
-            expect(lore.readEntries([id])[0].entry.content).toContain('Combat Profile: New stats.');
+            expect(lore.readEntries([id])[0].renderedCore).toContain('Body: New scar.');
+            expect(lore.readEntries([id])[0].renderedCore).toContain('Worn Equipment: Blue armor.');
+            expect(lore.readEntries([id])[0].renderedCore).toContain('Combat Profile: New stats.');
         }
-        expect(lore.readEntries([id])[0].entry.content).toContain('Species: Human');
+        expect(lore.readEntries([id])[0].renderedCore).toContain('Species: Human');
     });
 
     test('all parallel read calls receive correctly paired observations before the sole commit', async () => {
@@ -588,7 +590,9 @@ describe('complete server-owned modeled-agent pipeline', () => {
         await executeMapEvolutionJob(args);
         expect(multihog.getGenerationRun(job.runId).jobs.find(item => item.id === job.id).status).toBe('succeeded');
         expect(lore.listHistory(chat.chatId)).toHaveLength(1);
-        for (const book of ['Atlas 0', 'Atlas 1']) expect(lore.getBook(book).entries[0].content).toContain('A ration notice.');
+        for (const row of lore.catalog({ scopeId: chat.chatId })) {
+            expect(JSON.stringify(lore.getMap(row.id).document)).toContain('A ration notice.');
+        }
         expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER).value.mapEvolutionLastFiredBySite)
             .toEqual(Object.fromEntries(lore.catalog({ scopeId: chat.chatId }).map(row => [row.id, '06:00 AM, Day 2'])));
         expect(multihog.getComponent('campaign', chat.chatId, 'scheduler').value.mapEvolutionNextDueBySite).toEqual({});
@@ -644,8 +648,8 @@ describe('complete server-owned modeled-agent pipeline', () => {
             status: 'succeeded', output: expect.objectContaining({ changed: true }),
         });
         expect(lore.catalog({ scopeId: chat.chatId }).some(row => row.category === 'WORLD')).toBe(true);
-        const location = Object.values(lore.getBook('Campaign_Locations').entries)[0];
-        const map = parseDungeonMapDocument(extractDungeonMapSection(location.content), 'Old Ward').document;
+        const location = lore.catalog({ scopeId: chat.chatId }).find(row => row.label === 'Old Ward');
+        const map = lore.getMap(location.id).document;
         expect(map.areas[0].geometry).toContain('A militia ration notice hangs by the well.');
         expect(requests.some(request => request.messages.some(message => String(message.content).includes('EVOLVE THIS MAP')))).toBe(true);
     });

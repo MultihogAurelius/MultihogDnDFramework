@@ -2,11 +2,13 @@ let initialization;
 
 function installStylesheet() {
     if (document.querySelector('link[data-first-party-multihog]')) return;
-    const stylesheet = document.createElement('link');
-    stylesheet.rel = 'stylesheet';
-    stylesheet.href = '/scripts/extensions/multihog/style.css';
-    stylesheet.dataset.firstPartyMultihog = 'true';
-    document.head.appendChild(stylesheet);
+    for (const file of ['style.css', 'light-theme.css']) {
+        const stylesheet = document.createElement('link');
+        stylesheet.rel = 'stylesheet';
+        stylesheet.href = `/scripts/extensions/multihog/${file}`;
+        stylesheet.dataset.firstPartyMultihog = 'true';
+        document.head.appendChild(stylesheet);
+    }
 }
 
 /** Initialize Multihog explicitly as a first-party application subsystem. */

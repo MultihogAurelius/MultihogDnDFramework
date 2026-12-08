@@ -10,7 +10,7 @@ export function selectLorebookCleanupCandidates(rows, settings, entryIds = null)
     }
     const threshold = Math.max(1, Number(settings.routerCleanupTokenThreshold) || 300);
     const selected = rows.filter(row => entryIds ? entryIds.includes(row.id)
-        : settings.routerCleanupUseThreshold === false || Math.ceil(lorebookVisibleContent(row.content).length / 4) >= threshold);
+        : settings.routerCleanupUseThreshold === false || Math.ceil(lorebookVisibleContent(row.content, row.fields).length / 4) >= threshold);
     if (selected.length > 256) {
         throw new MultihogStateError('Select at most 256 entries for cleanup.', 'AGENT_PLAN_TOO_LARGE', 413);
     }
@@ -36,7 +36,8 @@ export function prepareLorebookCleanup({ args, candidates, catalog, lore, readId
         const row = catalog.find(row => row.id === id);
         if (!row) invalid('A cleanup entry is no longer scoped to this campaign.');
         used.add(id);
-        return { ...row, content: lore.readEntries([id])[0]?.entry.content || '' };
+        const read = lore.readEntries([id])[0];
+        return { ...row, content: read?.entry?.content || '', fields: read?.fields || [], hasMap: Boolean(read?.hasMap) };
     };
     const anchored = (rows, content) => {
         const anchors = rows.flatMap(row => row.content.match(/\[(?:Day\s+\d+|\d{1,2}\/\d{1,2}\/\d{2,4})[^\]\n]*\]/gi) || []);
@@ -62,6 +63,13 @@ export function prepareLorebookCleanup({ args, candidates, catalog, lore, readId
             if (target.category !== survivor.category) invalid('Cleanup cannot consolidate categories.');
         }
         validateLorebookConsolidation(survivor.content, targets.map(row => row.content));
+        if (targets.some(target => target.hasMap)) invalid('Cleanup consolidation cannot remove a mapped entry.');
+        const survivorFields = new Set((survivor.fields || []).map(item => `${String(item.key).toLowerCase()}=${item.value}`));
+        for (const target of targets) {
+            if ((target.fields || []).some(item => !survivorFields.has(`${String(item.key).toLowerCase()}=${item.value}`))) {
+                invalid('Cleanup consolidation cannot discard protected identity fields.');
+            }
+        }
         const content = prepareLorebookRewrite(survivor.content, item.content);
         operations.push({ op: 'consolidate', survivorId: survivor.id, targetIds: targets.map(row => row.id),
             content: anchored([survivor, ...targets], content) });

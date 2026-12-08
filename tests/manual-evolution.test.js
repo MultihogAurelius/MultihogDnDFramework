@@ -93,7 +93,7 @@ describe('durable manual Map Evolution', () => {
         expect(captures[0].messages[1].content).not.toContain('Elsewhere.');
         expect(chats.getChat(chat.chatId).revision).toBe(chat.revision);
         expect(chats.getChat(chat.chatId).messages).toHaveLength(1);
-        expect(lore.readEntries([siteId])[0].entry.content).toContain('A ration notice.');
+        expect(JSON.stringify(lore.getMap(siteId).document)).toContain('A ration notice.');
         expect(lore.listHistory(chat.chatId)).toHaveLength(1);
         expect(state.getJobsStatus({ chatId: chat.chatId }).generationReady).toBe(true);
     });
@@ -107,10 +107,9 @@ describe('durable manual Map Evolution', () => {
         expect(Object.keys(beforeClock)).toEqual([siteId]);
         field('scheduler', 'mapEvolutionIntervalHoursBySite', { [siteId]: 4 });
         field('map', 'mapEvolutionSelectedSiteIds', [siteId]);
-        const row = lore.readEntries([siteId])[0];
         lore.commitEntries({ scopeId: chat.chatId, mutationId: 'rename-map', operations: [
             { op: 'patch', id: siteId, label: 'New Ward' },
-            { op: 'replace', id: siteId, content: row.entry.content.replaceAll('Old Ward', 'New Ward') },
+            { op: 'setMap', id: siteId, document: { ...lore.getMap(siteId).document, site: 'New Ward' } },
         ] });
         close(); open();
         const captures = [];
@@ -167,12 +166,12 @@ describe('durable manual Map Evolution', () => {
         await expect(executeMapEvolutionJob(args)).rejects.toThrow('atomic simulation fault');
         delete state.testHooks.beforeCommit;
         expect(state.getComponent('campaign', chat.chatId, 'tracker')).toEqual(before);
-        expect(lore.readEntries([siteId])[0].entry.content).not.toContain('A ration notice.');
+        expect(JSON.stringify(lore.getMap(siteId).document)).not.toContain('A ration notice.');
         await executeMapEvolutionJob(args);
         const after = state.getComponent('campaign', chat.chatId, 'tracker');
         expect(after.revision).toBe(before.revision + 1);
         expect(after.value.currentMemo).toContain('02:00 PM');
-        expect(lore.readEntries([siteId])[0].entry.content).toContain('A ration notice.');
+        expect(JSON.stringify(lore.getMap(siteId).document)).toContain('A ration notice.');
         expect(state.getComponent('campaign', chat.chatId, 'scheduler').value.mapEvolutionLastFiredBySite[siteId])
             .toContain('02:00 PM');
         expect(state.getGenerationRun(queued.runId).jobs[0].output.timeLabel).toContain('02:00 PM');
@@ -213,7 +212,7 @@ describe('durable manual Map Evolution', () => {
         state.testHooks.beforeCommit = () => { throw new Error('undo fault'); };
         expect(() => state.changeEvolutionHistory(undo, lore)).toThrow('undo fault');
         delete state.testHooks.beforeCommit;
-        expect(lore.readEntries([siteId])[0].entry.content).toContain('A ration notice.');
+        expect(JSON.stringify(lore.getMap(siteId).document)).toContain('A ration notice.');
         expect(state.listEvolutionHistory(chat.chatId).history[0].undone).toBe(false);
         const undone = state.changeEvolutionHistory(undo, lore);
         expect(state.changeEvolutionHistory(undo, lore)).toEqual(undone);
@@ -227,7 +226,7 @@ describe('durable manual Map Evolution', () => {
         close(); open();
         expect(state.listEvolutionHistory(chat.chatId).history[0].undone).toBe(true);
         state.changeEvolutionHistory(envelope('redo', 'redo-evolution'), lore);
-        expect(lore.readEntries([siteId])[0].entry.content).toContain('A ration notice.');
+        expect(JSON.stringify(lore.getMap(siteId).document)).toContain('A ration notice.');
         expect(state.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toContain('02:00 PM');
         expect(chats.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
     });
@@ -245,7 +244,7 @@ describe('durable manual Map Evolution', () => {
         state.changeEvolutionHistory({ chatId: chat.chatId, ...view.history[0], expectedRevisions: view.expectedRevisions,
             action: 'undo', mutationId: 'undo-group' }, lore);
         expect(state.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toContain('06:00 AM');
-        expect(lore.readEntries([siteId])[0].entry.content).not.toContain('A ration notice.');
+        expect(JSON.stringify(lore.getMap(siteId).document)).not.toContain('A ration notice.');
         view = state.listEvolutionHistory(chat.chatId);
         state.changeEvolutionHistory({ chatId: chat.chatId, ...view.history[0], expectedRevisions: view.expectedRevisions,
             action: 'redo', mutationId: 'redo-group' }, lore);
@@ -299,7 +298,7 @@ describe('durable manual Map Evolution', () => {
         field('tracker', 'currentMemo', `${original}\nHand edit`);
         input.expectedRevisions = state.listEvolutionHistory(chat.chatId).expectedRevisions;
         expect(() => state.changeEvolutionHistory(input, lore)).toThrow(expect.objectContaining({ code: 'HISTORY_CONFLICT' }));
-        expect(lore.readEntries([siteId])[0].entry.content).toContain('A ration notice.');
+        expect(JSON.stringify(lore.getMap(siteId).document)).toContain('A ration notice.');
         field('tracker', 'currentMemo', original);
         state.database.prepare('UPDATE multihog_evolution_history SET compressed_payload = ? WHERE id = ?')
             .run(Buffer.from('corrupt history'), input.id);
@@ -325,7 +324,7 @@ describe('durable manual Map Evolution', () => {
         } };
         await expect(executeMapEvolutionJob(args)).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
         expect(lore.readEntries([siteId])[0].entry.content).toContain('User annotation.');
-        expect(lore.readEntries([siteId])[0].entry.content).not.toContain('A ration notice.');
+        expect(JSON.stringify(lore.getMap(siteId).document)).not.toContain('A ration notice.');
         expect(state.getComponent('campaign', chat.chatId, 'scheduler')).toEqual(clock);
         expect(state.getGenerationRun(queued.runId).jobs[0].status).toBe('running');
     });
@@ -339,7 +338,7 @@ describe('durable manual Map Evolution', () => {
         recoverUserStateDatabase(directories); open();
         expect(state.getGenerationRun(queued.runId).status).toBe('finalized');
         expect(chats.queueEvolutionTask(request({ advanceMinutes: 480 })).runId).toBe(queued.runId);
-        expect(lore.readEntries([siteId])[0].entry.content).toContain('A ration notice.');
+        expect(JSON.stringify(lore.getMap(siteId).document)).toContain('A ration notice.');
         expect(state.getComponent('campaign', chat.chatId, 'scheduler').value.mapEvolutionLastFiredBySite[siteId]).toContain('02:00 PM');
         expect(state.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toContain('02:00 PM');
         const history = state.listEvolutionHistory(chat.chatId);
@@ -347,7 +346,7 @@ describe('durable manual Map Evolution', () => {
         state.changeEvolutionHistory({ chatId: chat.chatId, ...history.history[0], expectedRevisions: history.expectedRevisions,
             action: 'undo', mutationId: 'recovered-undo' }, lore);
         expect(state.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toContain('06:00 AM');
-        expect(lore.readEntries([siteId])[0].entry.content).not.toContain('A ration notice.');
+        expect(JSON.stringify(lore.getMap(siteId).document)).not.toContain('A ration notice.');
         expect(chats.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
         expect(chats.database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
     });
@@ -359,12 +358,12 @@ describe('durable manual Map Evolution', () => {
             provider: { async *dispatch(input) {
                 calls++;
                 if (calls === 2) expect(input.messages[1].content).toContain('CORRECTION PASS 1');
-                expect(lore.readEntries([siteId])[0].entry.content).not.toContain('A ration notice.');
+                expect(JSON.stringify(lore.getMap(siteId).document)).not.toContain('A ration notice.');
                 yield { type: 'delta', text: calls === 1 ? 'Invalid JSON.' : JSON.stringify(transaction) };
             } } }).waitForIdle();
         expect(calls).toBe(2);
         expect(state.getGenerationRun(queued.runId).status).toBe('finalized');
-        expect(lore.readEntries([siteId])[0].entry.content).toContain('A ration notice.');
+        expect(JSON.stringify(lore.getMap(siteId).document)).toContain('A ration notice.');
     });
 
     test('the player bubble is enforced by validation, not merely by prompt instructions', async () => {
@@ -377,7 +376,7 @@ describe('durable manual Map Evolution', () => {
         const job = state.claimNextJob({ kinds: ['map-evolution'] });
         await expect(executeMapEvolutionJob({ repository: state, chats, lore, directories, job,
             readSecret: () => 'fixture-secret', provider: provider() })).rejects.toMatchObject({ code: 'PLAYER_BUBBLE_FROZEN' });
-        expect(lore.readEntries([siteId])[0].entry.content).not.toContain('A ration notice.');
+        expect(JSON.stringify(lore.getMap(siteId).document)).not.toContain('A ration notice.');
         expect(state.getComponent('campaign', chat.chatId, 'scheduler').value.mapEvolutionLastFiredBySite).toBeUndefined();
     });
 
@@ -413,6 +412,6 @@ describe('durable manual Map Evolution', () => {
             expect.objectContaining(openThread), expect.objectContaining({ compressed: true, summary: 'Patrols settled.' }),
         ]));
         expect(memory.mapEvolutionWorldReportApplications[siteId]['world-pressure-1'].status).toBe('materialized');
-        expect(lore.readEntries([siteId])[0].entry.content).toContain('A ration notice.');
+        expect(JSON.stringify(lore.getMap(siteId).document)).toContain('A ration notice.');
     });
 });

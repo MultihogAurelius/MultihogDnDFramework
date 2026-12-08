@@ -182,8 +182,10 @@ describe('durable manual Lorebook Agent foundation', () => {
     function seedCore() {
         field('tracker', 'playerCharacter', { name: 'Player card name is not its identity', bio: 'Species: Human\nBody : Old look\nWorn Equipment: Old coat\nPersonality: Resolute',
             customUnknown: { keep: true } });
-        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'core-fixture', operations: [{ op: 'replace', id,
-            content: '[CORE]\nSpecies: Human\nBody: Old look\nWorn Equipment: Old coat\nPersonality: Reserved\nCombat Profile: Old stats\n[/CORE]\nOld story.\n[MAP]\nObjective canon.\n[/MAP]' }] });
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'core-fixture', operations: [
+            { op: 'setFields', id, fields: { Species: 'Human', Body: 'Old look', 'Worn Equipment': 'Old coat', Personality: 'Reserved', 'Combat Profile': 'Old stats' } },
+            { op: 'replace', id, content: 'Old story.' },
+        ] });
     }
 
     function coreProvider(action, before = () => {}) { return { async *dispatch() {
@@ -221,10 +223,9 @@ describe('durable manual Lorebook Agent foundation', () => {
         expect(plan.candidates).toEqual([{ id, revision: expect.any(Number) }]);
         expect(plan.narrative).toBe('');
         expect(JSON.stringify(plan)).not.toContain('Old story.');
-        const content = lore.readEntries([id])[0].entry.content;
-        expect(content).toContain('Species: Human');
-        expect(content).toContain('[MAP]\nObjective canon.\n[/MAP]');
-        expect(content).toContain('Compressed narrative.');
+        const read = lore.readEntries([id])[0];
+        expect(read.renderedCore).toContain('Species: Human');
+        expect(read.entry.content).toContain('Compressed narrative.');
         expect(state.getComponent('campaign', chat.chatId, 'scheduler')).toEqual(scheduler);
         expect(state.getComponent('campaign', chat.chatId, 'tracker')).toEqual(tracker);
         expect(result.jobs[0].output.affectedIds).toEqual([id]);
@@ -364,6 +365,20 @@ describe('durable manual Lorebook Agent foundation', () => {
         return { queued, result };
     }
 
+    test('a category book name already used by another campaign gets a separate destination', async () => {
+        field('campaign-config', 'routerCampaignPrefix', 'Harbor');
+        const foreignScope = 'other-campaign';
+        lore.replaceBook('Harbor_Locations', { entries: {} }, { scopeId: foreignScope });
+        const before = lore.getBook('Harbor_Locations');
+
+        const { result } = await executeManualAction({ record: [{ category: 'LOC', label: 'Larch Pier', content: 'A working dock.' }] });
+
+        expect(result.status).toBe('finalized');
+        expect(lore.getBook('Harbor_Locations')).toEqual(before);
+        expect(lore.listScopeBooks(foreignScope)).toEqual(['Harbor_Locations']);
+        expect(lore.catalog({ scopeId: chat.chatId })).toContainEqual(expect.objectContaining({ book: 'Harbor_Locations (2)', category: 'LOC' }));
+    });
+
     function auditStory() {
         field('global-config', 'routerSystemPromptTemplate', 'Audit committed history.');
         field('global-config', 'routerAgentSharedContextTemplate', 'Preserve all lore facts.');
@@ -486,14 +501,13 @@ describe('durable manual Lorebook Agent foundation', () => {
             equipment: [{ id, content: 'Blue armor.' }, { id: 'PC', content: 'New cloak.' }],
             core: [{ id, field: 'Species', content: 'Elf' }, { id, field: 'Personality', content: 'Confident' }],
         });
-        const content = lore.readEntries([id])[0].entry.content;
-        expect(content).toContain('Species: Elf');
-        expect(content).toContain('Body: Scar over brow; $& is literal.');
-        expect(content).toContain('Worn Equipment: Blue armor.');
-        expect(content).toContain('Personality: Confident');
-        expect(content).toContain('Combat Profile: Old stats');
-        expect(content).toContain('New story.');
-        expect(content).toContain('[MAP]\nObjective canon.\n[/MAP]');
+        const read = lore.readEntries([id])[0];
+        expect(read.renderedCore).toContain('Species: Elf');
+        expect(read.renderedCore).toContain('Body: Scar over brow; $& is literal.');
+        expect(read.renderedCore).toContain('Worn Equipment: Blue armor.');
+        expect(read.renderedCore).toContain('Personality: Confident');
+        expect(read.renderedCore).toContain('Combat Profile: Old stats');
+        expect(read.entry.content).toContain('New story.');
         const pc = state.getComponent('campaign', chat.chatId, 'tracker').value.playerCharacter;
         expect(pc.bio).toContain('Body: Windburned face; $& literal.');
         expect(pc.bio).toContain('Worn Equipment: New cloak.');
@@ -529,7 +543,7 @@ describe('durable manual Lorebook Agent foundation', () => {
         await expect(executeManualAction({ appearance: [{ id, content: 'New NPC look' }, { id: 'PC', content: 'Stale PC look' }] },
             () => field('tracker', 'playerCharacter', { name: 'Hand edited card', bio: 'Body: User edit.' })))
             .rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
-        expect(lore.readEntries([id])[0].entry.content).toContain('Body: Old look');
+        expect(lore.readEntries([id])[0].renderedCore).toContain('Body: Old look');
         expect(state.getComponent('campaign', chat.chatId, 'tracker').value.playerCharacter.bio).toBe('Body: User edit.');
     });
 
@@ -545,7 +559,7 @@ describe('durable manual Lorebook Agent foundation', () => {
                 expect(fields).toEqual(['Oath']);
                 yield { type: 'tool_call', name: 'commit', arguments: JSON.stringify({ core: [{ id, field: 'Oath', content: 'Protect the river.' }] }) };
             } } });
-        expect(lore.readEntries([id])[0].entry.content).toContain('Oath: Protect the river.');
+        expect(lore.readEntries([id])[0].renderedCore).toContain('Oath: Protect the river.');
         expect(state.getGenerationRun(queued.runId).status).toBe('finalized');
     });
 
@@ -586,7 +600,7 @@ describe('durable manual Lorebook Agent foundation', () => {
     test('new NPC relationships are allocated, clamped and acknowledged under actual compact IDs', async () => {
         field('campaign-config', 'npcRelationshipBars', true);
         const { result, queued } = await executeManualAction({
-            record: [{ category: 'NPC', label: 'Mira', keys: ['Mira'], content: '[CORE]\nBody: River pilot.\n[/CORE]' },
+            record: [{ category: 'NPC', label: 'Mira', keys: ['Mira'], fields: { Body: 'River pilot.' }, content: '' },
                 { category: 'NPC', label: 'Bren', keys: ['Bren'], content: 'Mira’s rival.' }],
             rel: [{ id: '$record:0', field: 'friendship', delta: 999 }, { id: '$record:0', field: 'affection', delta: -15 },
                 { id: '$record:1', field: 'friendship', delta: -30 }],
@@ -768,9 +782,14 @@ describe('durable manual Lorebook Agent foundation', () => {
         });
     });
 
-    test('read and grep observations omit MAP data while the committed original remains unchanged', async () => {
-        const content = 'Public café.\n[MAP]private-coordinate[/MAP]';
-        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'map-observation', operations: [{ op: 'replace', id, content }] });
+    test('read and grep observations exclude relational MAP data while keeping chronicle intact', async () => {
+        const content = 'Public café.';
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'map-observation', operations: [
+            { op: 'replace', id, content },
+            { op: 'create', book: 'Human readable places', category: 'LOC', label: 'Secret Camp', content: 'Quiet clearing.',
+                map: { document: { version: 3, site: 'Secret Camp', kind: 'DUNGEON',
+                    areas: [{ id: 'den', name: 'private-coordinate', knowledge: 'UNREVEALED', geometry: ['private-coordinate vault'], connections: [] }], assets: [] } } },
+        ] });
         chats.queueLorebookTask(request());
         const job = state.claimNextJob({ kinds: ['lorebook-agent'] });
         let round = 0;
@@ -785,6 +804,7 @@ describe('durable manual Lorebook Agent foundation', () => {
                     expect(observations).toHaveLength(3);
                     expect(observations[0].content).toContain('Public café.');
                     expect(observations[1].content).not.toContain(id);
+                    expect(observations[1].content).not.toContain('Secret Camp');
                     expect(observations[2].content).toContain(id);
                     expect(JSON.stringify(observations)).not.toMatch(/private-coordinate|\[MAP\]/);
                     yield { type: 'tool_call', name: 'commit', arguments: '{}' };
@@ -878,11 +898,11 @@ describe('durable manual Lorebook Agent foundation', () => {
         expect(lore.verifySearchIndex()).toBe(true);
     });
 
-    test.each(['rewrite', 'consolidate'])('generic %s preserves CORE and objective MAP blocks even if omitted or replaced', async verb => {
-        const core = '[CORE]\nSpecies: Human\nBody: Tall, dark hair.\n[/CORE]';
-        const map = '[MAP]\n{"version":3,"site":"Sera camp","areas":[],"assets":[]}\n[/MAP]';
-        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'seed-protected-content',
-            operations: [{ op: 'replace', id, content: `${core}\nOld story.\n${map}` }] });
+    test.each(['rewrite', 'consolidate'])('generic %s preserves entity_fields and rejects embedded CORE/MAP markers', async verb => {
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'seed-protected-content', operations: [
+            { op: 'setFields', id, fields: { Species: 'Human', Body: 'Tall, dark hair.' } },
+            { op: 'replace', id, content: 'Old story.' },
+        ] });
         let targetId;
         if (verb === 'consolidate') {
             const duplicate = lore.commitEntries({ scopeId: chat.chatId, mutationId: 'protected-duplicate',
@@ -893,20 +913,15 @@ describe('durable manual Lorebook Agent foundation', () => {
         const job = state.claimNextJob({ kinds: ['lorebook-agent'] });
         const args = { repository: state, chats, lore, job, directories, readSecret: () => 'fixture-secret',
             provider: { async *dispatch() {
-                const content = verb === 'rewrite' ? 'Condensed story.'
-                    : '[CORE]Wrong identity[/CORE]\n[CORE]Second wrong identity[/CORE]\nCondensed story.\n[MAP]Wrong map[/MAP]\n[MAP]Second wrong map[/MAP]';
                 yield { type: 'tool_call', name: 'commit', arguments: JSON.stringify({ [verb]: [verb === 'rewrite'
-                    ? { id, content } : { survivor: id, targets: [targetId], content }] }) };
+                    ? { id, content: 'Condensed story.' }
+                    : { survivor: id, targets: [targetId], content: 'Condensed story.' }] }) };
             } } };
         await executeLorebookAgentJob(args);
-        const content = lore.readEntries([id])[0].entry.content;
-        expect(content).toContain(core);
-        expect(content).toContain(map);
-        expect(content).toContain('Condensed story.');
-        expect(content).not.toContain('Wrong');
-        expect(content).not.toContain('wrong');
-        expect(content.match(/\[CORE\]/g)).toHaveLength(1);
-        expect(content.match(/\[MAP\]/g)).toHaveLength(1);
+        const read = lore.readEntries([id])[0];
+        expect(read.renderedCore).toContain('Species: Human');
+        expect(read.renderedCore).toContain('Body: Tall, dark hair.');
+        expect(read.entry.content).toBe('Condensed story.');
         expect(state.getGenerationRun(queued.runId).status).toBe('finalized');
     });
 });

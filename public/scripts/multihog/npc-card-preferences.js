@@ -1,5 +1,5 @@
 import { DEFAULT_MODULES } from '../extensions/multihog/src/state/default-modules.js';
-import { buildNpcInstruction, buildLocInstruction, buildFacInstruction } from '../extensions/multihog/src/state/module-instructions.js';
+import { buildNpcInstruction, buildLocInstruction, buildFacInstruction, upgradeNpcCreationGuidance } from '../extensions/multihog/src/state/module-instructions.js';
 
 export const NPC_CARD_DEFAULTS = Object.freeze({ npcMajorWords: 225, npcMinorWords: 135, npcAddAsIsMode: 'ai_review',
     ignoreNpcImportLimits: true, npcRelationshipToast: true, npcPortraits: true, npcRelationshipBars: false,
@@ -37,7 +37,8 @@ export function resolveNpcCategoryInstruction(settings, instruction) {
 }
 export function resolveLoreCategoryInstruction(tag, settings, instruction) {
     const key = String(tag).toLowerCase();
-    if (instruction && instruction !== DEFAULT_MODULES[key]?.instruction) return instruction;
+    const upgraded = key === 'npc' ? upgradeNpcCreationGuidance(instruction) : instruction;
+    if (upgraded && upgraded !== DEFAULT_MODULES[key]?.instruction) return upgraded;
     if (key === 'npc') return buildNpcInstruction(settings.npcMajorWords, settings.npcMinorWords, false, settings);
     if (key === 'loc') return buildLocInstruction(settings);
     if (key === 'fac') return buildFacInstruction(settings);

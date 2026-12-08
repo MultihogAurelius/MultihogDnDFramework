@@ -85,7 +85,7 @@ describe('durable manual Map Updater', () => {
         expect(capture[0].messages[1].content).not.toContain('SETTLEMENT BUILDING NOT ON MAP');
         expect(chats.getChat(chat.chatId).revision).toBe(chat.revision);
         expect(chats.getChat(chat.chatId).messages).toHaveLength(1);
-        expect(lore.readEntries([siteId])[0].entry.content).toContain('A posted notice.');
+        expect(JSON.stringify(lore.getMap(siteId).document)).toContain('A posted notice.');
         expect(lore.listHistory(chat.chatId)).toHaveLength(1);
         expect(state.getComponent('campaign', chat.chatId, 'scheduler')).toEqual(scheduler);
         const afterMap = state.getComponent('campaign', chat.chatId, 'map');
@@ -118,16 +118,15 @@ describe('durable manual Map Updater', () => {
                 payload: { ...message, mes: '(Location: Old Ward :: Square)' } }] }) };
         const queued = chats.queueUpdaterTask(request({ siteId: null }));
         expect(state.getGenerationRun(queued.runId).promptSnapshot.manualUpdater.siteId).toBe(siteId);
-        const row = lore.readEntries([siteId])[0];
         lore.commitEntries({ scopeId: chat.chatId, mutationId: 'rename-map', operations: [
             { op: 'patch', id: siteId, label: 'New Ward' },
-            { op: 'replace', id: siteId, content: row.entry.content.replaceAll('Old Ward', 'New Ward') },
+            { op: 'setMap', id: siteId, document: { ...lore.getMap(siteId).document, site: 'New Ward' } },
         ] });
         const capture = [];
         await worker(capture).waitForIdle();
         expect(state.getGenerationRun(queued.runId).status).toBe('finalized');
         expect(capture[0].messages[1].content).toContain('Exact site root: New Ward');
-        expect(lore.readEntries([siteId])[0].entry.content).toContain('A posted notice.');
+        expect(JSON.stringify(lore.getMap(siteId).document)).toContain('A posted notice.');
     });
 
     test('foreign, missing, non-ID, oversized and stale-profile requests create no jobs', () => {
@@ -150,7 +149,7 @@ describe('durable manual Map Updater', () => {
         const queued = chats.queueUpdaterTask(request());
         await worker().waitForIdle();
         expect(state.getGenerationRun(queued.runId).status).toBe('finalized');
-        expect(lore.readEntries([siteId])[0].entry.content).toContain('A posted notice.');
+        expect(JSON.stringify(lore.getMap(siteId).document)).toContain('A posted notice.');
     });
 
     test('failure before commit rolls back lore, history, effects and acknowledgement, and retry succeeds once', async () => {
@@ -176,7 +175,7 @@ describe('durable manual Map Updater', () => {
             yield { type: 'delta', text: JSON.stringify(transaction) };
         } }))).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
         expect(lore.readEntries([siteId])[0].entry.content).toContain('Keep this note.');
-        expect(lore.readEntries([siteId])[0].entry.content).not.toContain('A posted notice.');
+        expect(JSON.stringify(lore.getMap(siteId).document)).not.toContain('A posted notice.');
         expect(state.getComponent('campaign', chat.chatId, 'scheduler').revision).toBe(0);
     });
 
@@ -189,7 +188,7 @@ describe('durable manual Map Updater', () => {
         recoverUserStateDatabase(directories); open();
         expect(state.getGenerationRun(queued.runId).status).toBe('finalized');
         expect(chats.queueUpdaterTask(request({ instruction: 'Add the notice.' })).runId).toBe(queued.runId);
-        expect(lore.readEntries([siteId])[0].entry.content).toContain('A posted notice.');
+        expect(JSON.stringify(lore.getMap(siteId).document)).toContain('A posted notice.');
         expect(lore.listHistory(chat.chatId)).toHaveLength(1);
         expect(chats.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
         expect(chats.database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);

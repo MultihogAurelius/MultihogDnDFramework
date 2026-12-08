@@ -5,6 +5,7 @@ vi.mock('../../../openai.js', () => ({ get oai_settings() { return native.comple
 import {
     CHAT_COMPLETION_API,
     RECOMMENDED_OUTPUT_LENGTH,
+    applyRecommendedApiSettings,
     buildOverlayHtml,
     describeMainApi,
     getApiSetupStatuses,
@@ -50,6 +51,7 @@ describe('API setup checklist', () => {
             function_calling: true,
             max_context_unlocked: true,
             openai_max_tokens: RECOMMENDED_OUTPUT_LENGTH,
+            openai_max_context: RECOMMENDED_OUTPUT_LENGTH + 16384,
         };
         expect(isFunctionCallingEnabled(ready)).toBe(true);
         expect(isMaxContextUnlocked(ready)).toBe(true);
@@ -64,7 +66,17 @@ describe('API setup checklist', () => {
         expect(isMaxContextUnlocked(stale)).toBe(false);
         expect(isOutputLengthRecommended(stale)).toBe(false);
         expect(isOutputLengthRecommended({ openai_max_tokens: 99999 })).toBe(false);
-        expect(isOutputLengthRecommended({ openai_max_tokens: 128000 })).toBe(true);
+        expect(isOutputLengthRecommended({ openai_max_tokens: 128000, openai_max_context: 144383 })).toBe(false);
+        expect(isOutputLengthRecommended({ openai_max_tokens: 128000, openai_max_context: 144384 })).toBe(true);
+    });
+
+    it('sets enough context for the recommended output and preserves a larger context window', () => {
+        native.completion = { openai_max_context: 8192, openai_max_tokens: 4096 };
+        expect(applyRecommendedApiSettings().outputLength).toBe(true);
+        expect(native.completion.openai_max_context).toBe(RECOMMENDED_OUTPUT_LENGTH + 16384);
+        native.completion.openai_max_context = 200000;
+        expect(applyRecommendedApiSettings().outputLength).toBe(true);
+        expect(native.completion.openai_max_context).toBe(200000);
     });
 
     it('collects all four live statuses independently', () => {
@@ -106,7 +118,7 @@ describe('API setup checklist', () => {
         expect(html).toContain('Maximum context size is unlimited');
         expect(html).toContain('There is no reason to limit this today, and in fact there are reasons not to.');
         expect(html).toContain('Imposing an artificial context limit does nothing but destroy your cache hits, which means you pay more.');
-        expect(html).toContain('Output length is set to 100,000');
+        expect(html).toContain('Output length is at least 100,000 with 16,384 tokens left for prompts and history');
         expect(html).toContain('truncating the JSON and giving a schema/syntax error.');
         expect(html).toContain('The result is that my extension throws an error and looks broken. However, this is just another bad default.');
         expect(html).toContain('href="https://github.com/Lodactio/Extension-Summaryception"');

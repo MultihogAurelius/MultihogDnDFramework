@@ -2,6 +2,8 @@ import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { inspectPromptRelease, commitPromptRelease, resetPromptDefaults } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { PROMPT_DEFAULTS_CATEGORIES } from '../extensions/multihog/src/state/factory-and-diff.js';
 
+const DEFINITIVE_REJECTIONS = new Set(['GENERATION_IN_PROGRESS', 'COMPANION_IN_PROGRESS', 'CAMPAIGN_REQUIRED', 'REVISION_CONFLICT']);
+
 function verify(view, chatId) {
     if (view?.chatId !== chatId || typeof view.release?.fingerprint !== 'string' || !view.release.fingerprint
         || typeof view.release.version !== 'string' || !Array.isArray(view.changedCategories)
@@ -36,7 +38,10 @@ export function createPromptResetController({ identity = getChatIdentity, signal
                 || result.release?.fingerprint !== pending.fingerprint
                 || Object.entries(pending.expectedRevisions).some(([key, revision]) => !Number.isSafeInteger(result.revisions?.[key]) || result.revisions[key] < revision)) throw new Error('Invalid prompt reset acknowledgement.');
             pending = null; return result;
-        })().finally(() => { running = null; activePreset = null; });
+        })().catch(error => {
+            if (DEFINITIVE_REJECTIONS.has(error?.code)) pending = null;
+            throw error;
+        }).finally(() => { running = null; activePreset = null; });
         return running;
     }
     return { reset, isCurrent, get pending() { return Boolean(pending); } };
@@ -48,7 +53,9 @@ export function createPromptReleaseController({ identity = getChatIdentity, sign
     async function execute({ startup = false } = {}) {
         if (running) return running;
         const target = identity(), chatId = target.state === 'loaded' ? target.chatId : '', fence = signal();
-        const current = () => !fence.aborted && (identity().state === 'loaded' ? identity().chatId : '') === chatId;
+        // A review opened without a campaign is account-wide. Startup can invalidate or replace
+        // the chat view while the dialog is open, even if no campaign was ever selected.
+        const current = () => !chatId || (!fence.aborted && identity().state === 'loaded' && identity().chatId === chatId);
         running = (async () => {
             if (pending && !pending.current()) throw new Error('Reload the original prompt-release context before retrying.');
             if (!pending) {
@@ -59,8 +66,9 @@ export function createPromptReleaseController({ identity = getChatIdentity, sign
                 let selection = { categories: [] };
                 if (changed) {
                     selection = view.autoUpdate ? { categories: [...PROMPT_DEFAULTS_CATEGORIES] } : await choose(structuredClone(view));
-                    if (!selection || !current()) return { cancelled: true };
+                    if (!selection) return { cancelled: true };
                     if (selection.saveCartridge) {
+                        if (!current()) return { detached: true };
                         if (!await saveCartridge(view.release.version) || !current()) return { cancelled: true };
                         view = verify(await inspect({ chatId }), chatId); if (!current()) return { detached: true };
                         selection.categories = [...PROMPT_DEFAULTS_CATEGORIES];
@@ -68,9 +76,19 @@ export function createPromptReleaseController({ identity = getChatIdentity, sign
                 }
                 if (!Array.isArray(selection.categories) || new Set(selection.categories).size !== selection.categories.length
                     || selection.categories.some(category => !PROMPT_DEFAULTS_CATEGORIES.includes(category))) throw new Error('Select valid prompt categories.');
-                pending = { current, request: { chatId, expectedChatRevision: view.chatRevision, expectedRevisions: view.expectedRevisions,
-                    fingerprint: view.release.fingerprint, mutationId: mutationId(), categories: [...selection.categories],
-                    ...(selection.autoUpdate === undefined ? {} : { autoUpdate: selection.autoUpdate }) } };
+                const requestChatId = selection.categories.length ? chatId : '';
+                if (requestChatId && !current()) return { detached: true };
+                pending = {
+                    current: requestChatId ? current : () => true,
+                    reviewed: Boolean(changed && !view.autoUpdate),
+                    request: {
+                        chatId: requestChatId,
+                        expectedChatRevision: requestChatId ? view.chatRevision : null,
+                        expectedRevisions: requestChatId ? view.expectedRevisions : { 'global-config': view.expectedRevisions['global-config'] },
+                        fingerprint: view.release.fingerprint, mutationId: mutationId(), categories: [...selection.categories],
+                        ...(selection.autoUpdate === undefined ? {} : { autoUpdate: selection.autoUpdate }),
+                    },
+                };
             }
             const result = await commit(structuredClone(pending.request));
             if (!pending.current() || result?.detached) return { detached: true };
@@ -79,8 +97,12 @@ export function createPromptReleaseController({ identity = getChatIdentity, sign
                 || result.release?.fingerprint !== input.fingerprint || JSON.stringify(result.categories) !== JSON.stringify(input.categories)
                 || Object.entries(input.expectedRevisions).some(([key, revision]) => !Number.isSafeInteger(result.revisions?.[key]) || result.revisions[key] < revision)
                 || (input.autoUpdate !== undefined && result.autoUpdate !== input.autoUpdate)) throw new Error('Invalid prompt-release acknowledgement.');
-            pending = null; onPending(false); await onSaved(result, { startup }); return result;
-        })().finally(() => { running = null; });
+            const { reviewed } = pending;
+            pending = null; onPending(false); await onSaved(result, { startup, reviewed }); return result;
+        })().catch(error => {
+            if (DEFINITIVE_REJECTIONS.has(error?.code)) pending = null;
+            throw error;
+        }).finally(() => { running = null; });
         return running;
     }
     return { startup: () => execute({ startup: true }), review: () => execute(), get pending() { return Boolean(pending); } };

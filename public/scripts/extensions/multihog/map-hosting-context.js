@@ -32,10 +32,10 @@ function resolveHostChain(record, sites) {
         if (!key || seen.has(key)) throw attachmentFailure(`The mapped host chain contains a cycle at "${key || '(unnamed site)'}".`);
         seen.add(key);
         chain.push(cursor);
-        const document = parseDungeonMapDocument(cursor.mapChunks?.[0], cursor.siteRoot).document;
+        const document = cursor.document || parseDungeonMapDocument(cursor.mapChunks?.[0], cursor.siteRoot).document;
         const parentSite = String(document.hostSite || '').trim();
         if (!parentSite) break;
-        const matches = Object.values(sites || {}).filter(candidate => candidate?.mapChunks?.length
+        const matches = Object.values(sites || {}).filter(candidate => (candidate?.document || candidate?.mapChunks?.length)
             && dungeonSiteRootsMatch(candidate.siteRoot, parentSite));
         if (matches.length !== 1) {
             throw attachmentFailure(`Could not resolve the direct parent map "${parentSite}" required by "${cursor.siteRoot}".`);
@@ -71,7 +71,7 @@ export function resolveHostedCreationContext(current, currentLocation, args) {
         if (attachTo) throw attachmentFailure('attachTo is valid only when creating a DUNGEON or INTERIOR child map. SETTLEMENT maps cannot be nested.');
         return null;
     }
-    const records = Object.values(current.sites || {}).filter(record => record?.mapChunks?.length);
+    const records = Object.values(current.sites || {}).filter(record => record?.document || record?.mapChunks?.length);
     let active = null;
     if (attachTo) {
         if (!attachTo.site || !attachTo.cell) {
@@ -88,7 +88,7 @@ export function resolveHostedCreationContext(current, currentLocation, args) {
         active = resolveActiveDungeonSite({ version: 3, sites: current.sites || {} }, currentLocation);
         if (!active) return null;
     }
-    const hostDocument = parseDungeonMapDocument(active.mapChunks[0], active.siteRoot).document;
+    const hostDocument = active.document || parseDungeonMapDocument(active.mapChunks[0], active.siteRoot).document;
     const chain = resolveHostChain(active, current.sites || {});
     if (chain.some(record => dungeonSiteRootsMatch(record.siteRoot, args.site))) {
         throw attachmentFailure(`"${args.site}" is already in the selected host's ancestry and cannot be attached beneath itself.`);

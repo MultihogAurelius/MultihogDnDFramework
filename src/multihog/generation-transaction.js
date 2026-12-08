@@ -1,6 +1,8 @@
 import crypto from 'node:crypto';
 
 import { getRegisteredRecoveryLog } from '../user-state/recovery-log-registry.js';
+import { MAP_TABLES } from '../lorebooks/map-store.js';
+import { ENTITY_FIELDS_TABLES } from '../lorebooks/entity-fields.js';
 import { MultihogMutationReuseError, MultihogStateError } from './errors.js';
 
 const TABLES = Object.freeze([
@@ -14,7 +16,7 @@ const TABLES = Object.freeze([
     'multihog_stale_waivers', 'multihog_variant_effect_blobs', 'multihog_variant_effect_sets', 'multihog_lifecycle_events',
     'chat_stream_drafts',
     'campaign_history', 'campaign_redo', 'history_blobs',
-    'entries', 'entry_keywords', 'lorebooks', 'scope_state', 'scope_books', 'lore_change_sets',
+    'entries', 'entry_keywords', 'lorebooks', 'scope_state', 'scope_books', 'lore_change_sets', ...MAP_TABLES, ...ENTITY_FIELDS_TABLES,
     'mutation_receipts', 'projection_tombstones',
     'multihog_generation_receipts', 'user_commit_ledger',
 ]);

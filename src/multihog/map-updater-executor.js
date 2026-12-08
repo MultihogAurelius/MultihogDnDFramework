@@ -301,7 +301,7 @@ function watermarkWrites(scheduler, map, chatLength, { stamp = true, mapOps = []
 
 async function runOccupancyPass({
     lore, job, run, provider, secrets, settings, messages,
-    loadedContext, trigger = 'normal', deferWatermark = false, manual = null,
+    loadedContext, reportProgress, trigger = 'normal', deferWatermark = false, manual = null,
 }) {
     if (loadedContext.skipped) return loadedContext;
     const loaded = { context: loadedContext, currentLocation: loadedContext.currentLocation };
@@ -333,6 +333,7 @@ async function runOccupancyPass({
     let lastIssues = [];
     let lastOutput = '';
     for (let attempt = 0; attempt <= MAX_CORRECTION_ATTEMPTS; attempt++) {
+        reportProgress(attempt ? 'updater-correction' : exitPass ? 'updater-exit' : 'updater-review');
         lastOutput = await collectText(provider, {
             purpose: MAP_UPDATER_JOB_KIND, runId: run.id, jobId: job.id,
             profile, secrets, messages: [
@@ -454,12 +455,14 @@ export async function executeMapUpdaterJob({
     const expectedScopeRevision = lore.getScopeState(settings.lorebookScopeId || run.chatId).revision;
     const componentChecks = [[MULTIHOG_COMPONENTS.TRACKER, tracker], [MULTIHOG_COMPONENTS.SCHEDULER, scheduler],
         [MULTIHOG_COMPONENTS.MAP, map]].map(([component, inspected]) => ({ component, expectedRevision: inspected.revision }));
+    const reportProgress = stage => repository.recordGenerationActivity({ job, source: MAP_UPDATER_JOB_KIND, stage });
 
     try {
         if (manual) {
             const result = await runOccupancyPass({ lore, job, run: agentRun, provider, secrets, settings, messages,
-                loadedContext: currentContext, manual });
+                loadedContext: currentContext, manual, reportProgress });
             const operations = result.loreOperations || [];
+            if (operations.length) reportProgress('updater-save');
             return repository.completeJob({ jobId: job.id, leaseToken: job.leaseToken,
                 componentChecks, loreChecks: { expectedScopeRevision, expectedBookRevisions },
                 componentWrites: result.threads?.length ? [{ component: MULTIHOG_COMPONENTS.MAP, expectedRevision: map.revision,
@@ -474,7 +477,7 @@ export async function executeMapUpdaterJob({
         if (pendingExitRoot && !resumedPendingSite) {
             exitResult = await runOccupancyPass({
                 lore, job, run: agentRun, provider, secrets, settings, messages,
-                loadedContext: exitContext, trigger: 'site_exit', deferWatermark: occupancyDue,
+                loadedContext: exitContext, trigger: 'site_exit', deferWatermark: occupancyDue, reportProgress,
             });
             mapOps.push({ type: 'set', path: 'mapUpdaterPendingExitRoot', value: '' });
             if (currentRoot) mapOps.push({ type: 'set', path: 'mapUpdaterLastSiteRoot', value: currentRoot });
@@ -486,7 +489,7 @@ export async function executeMapUpdaterJob({
         if (occupancyDue) {
             occupancy = await runOccupancyPass({
                 lore, job, run: agentRun, provider, secrets, settings, messages,
-                loadedContext: currentContext,
+                loadedContext: currentContext, reportProgress,
             });
             if (occupancy.siteRoot) mapOps.push({ type: 'set', path: 'mapUpdaterLastSiteRoot', value: occupancy.siteRoot });
         }
@@ -505,11 +508,12 @@ export async function executeMapUpdaterJob({
         const componentWrites = watermarkWrites(scheduler, map, chatLength, { stamp, mapOps });
         const loreWrite = operations.length ? { operations, expectedScopeRevision,
             expectedBookRevisions: Object.assign({}, ...passes.map(pass => pass.expectedBookRevisions || {})) } : null;
+        if (loreWrite) reportProgress('updater-save');
         return repository.completeJob({
             jobId: job.id, leaseToken: job.leaseToken, componentWrites, loreWrite, loreRepository: lore,
             componentChecks, loreChecks: { expectedScopeRevision, expectedBookRevisions },
             output: {
-                changed: occupancy?.ok === true && occupancy?.noop === false,
+                changed: operations.length > 0,
                 ok: occupancy ? occupancy.ok !== false : exitResult?.ok !== false,
                 noop: occupancy?.noop === true,
                 skipped: skipped || null,

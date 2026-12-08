@@ -12,6 +12,8 @@ import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import { pruneVariantEffectData } from './effect-retention.js';
 import { renameBookList, renameEntryBookReferences } from '../lorebooks/book-references.js';
+import { readEntrySnapshot, restoreEntrySnapshot } from '../lorebooks/entry-snapshot.js';
+import { orderSnapshotsForRestore } from '../lorebooks/location-tree.js';
 
 import { LORE_SCOPE_STATE_KEYS } from '../../public/scripts/multihog/schema-registry.js';
 import { ChatStateError } from '../chat-state/errors.js';
@@ -70,10 +72,6 @@ function assignPath(target, path, fieldLeaf) {
     }
     if (!fieldLeaf?.present) delete cursor[parts.at(-1)];
     else cursor[parts.at(-1)] = clone(fieldLeaf.value);
-}
-
-function normalizeLabel(value) {
-    return String(value ?? '').normalize('NFKC').trim().toLocaleLowerCase();
 }
 
 function readEffectRow(database, variantId) {
@@ -284,21 +282,13 @@ function entryIdentity(snapshot) {
         publicId: snapshot.publicId,
         book: snapshot.book,
         category: snapshot.category,
+        role: snapshot.role || 'lore',
         label: snapshot.label,
+        parentPublicId: snapshot.parentPublicId ?? null,
         content: snapshot.content,
         keywords: (snapshot.keywords || []).map(keyword => [keyword.kind, keyword.ordinal, keyword.value]),
-    };
-}
-
-function readEntrySnapshot(database, publicId) {
-    const row = database.prepare('SELECT e.*, b.name AS book FROM entries e JOIN lorebooks b ON b.id = e.lorebook_id WHERE e.public_id = ? COLLATE NOCASE').get(publicId);
-    if (!row) return null;
-    const keywords = database.prepare(`SELECT kind, ordinal, value, normalized_value AS normalizedValue
-        FROM entry_keywords WHERE entry_id = ? ORDER BY kind, ordinal`).all(row.id);
-    return {
-        id: Number(row.id), publicId: row.public_id, idPrefix: row.id_prefix, book: row.book,
-        uid: Number(row.uid), category: row.category, label: row.label, content: row.content,
-        extraJson: row.extra_json, revision: Number(row.revision), createdAt: Number(row.created_at), keywords,
+        fields: snapshot.fields || [],
+        map: snapshot.map ?? null,
     };
 }
 
@@ -408,19 +398,13 @@ function applyEntry(database, scopeId, publicId, snapshot, now) {
     }
     if (!snapshot) return true;
     const book = ensureBook(database, snapshot.book, now);
-    database.prepare(`INSERT INTO entries(id, public_id, id_prefix, lorebook_id, uid, category, label, normalized_label,
-        content, search_keywords, extra_json, revision, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?)`).run(
-        snapshot.id, snapshot.publicId, snapshot.idPrefix, book.id, snapshot.uid, snapshot.category,
-        snapshot.label, normalizeLabel(snapshot.label), snapshot.content || '', snapshot.extraJson || '{}',
-        Math.max(1, Number(snapshot.revision) || 1), snapshot.createdAt || now, now,
-    );
-    const insertKeyword = database.prepare(`INSERT INTO entry_keywords(entry_id, kind, ordinal, value, normalized_value)
-        VALUES (?, ?, ?, ?, ?)`);
-    for (const keyword of snapshot.keywords || []) {
-        insertKeyword.run(snapshot.id, keyword.kind, keyword.ordinal, keyword.value,
-            keyword.normalizedValue || normalizeLabel(keyword.value));
-    }
+    restoreEntrySnapshot(database, {
+        bookId: book.id,
+        snapshot,
+        revision: Math.max(1, Number(snapshot.revision) || 1),
+        createdAt: snapshot.createdAt || now,
+        updatedAt: now,
+    });
     if (scopeId) {
         database.prepare(`INSERT INTO scope_books(scope_id, lorebook_id, created_at) VALUES (?, ?, ?)
             ON CONFLICT(scope_id, lorebook_id) DO NOTHING`).run(scopeId, book.id, now);
@@ -532,11 +516,18 @@ export function applyVariantDerivedState(database, { chatId, outgoingVariantId, 
                 revision = scope_state.revision + 1, updated_at = excluded.updated_at`).run(scopeId, stateJson, now);
             loreChanged = true;
         }
-        for (const id of entryIds) {
+        const entryTargetPairs = [...entryIds].map(id => {
             const outgoingField = outgoingLore?.entries?.[id];
             const incomingField = incomingLore?.entries?.[id];
-            const target = incomingField ? incomingField.after : outgoingField.before;
-            if (applyEntry(database, scopeId, id, target, now)) loreChanged = true;
+            return { id, target: incomingField ? incomingField.after : outgoingField.before };
+        });
+        const deletes = entryTargetPairs.filter(item => !item.target);
+        const writes = orderSnapshotsForRestore(entryTargetPairs.filter(item => item.target).map(item => item.target));
+        for (const item of deletes) {
+            if (applyEntry(database, scopeId, item.id, null, now)) loreChanged = true;
+        }
+        for (const target of writes) {
+            if (applyEntry(database, scopeId, target.publicId, target, now)) loreChanged = true;
         }
     }
     for (const [component, value] of componentTargets) {

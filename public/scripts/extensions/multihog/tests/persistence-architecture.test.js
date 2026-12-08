@@ -478,7 +478,7 @@ describe('SQLite-only persistence architecture', () => {
         expect(appearance).not.toContain('saveSettings(');
         const general = readFileSync(new URL('../../../multihog/general-configuration-contract.js', import.meta.url), 'utf8');
         expect(general).toContain("'panelLayoutMode', 'choice-button'");
-        expect(appearance).toContain('await selectTrackerTheme(newTheme)');
+        expect(appearance).toContain('await selectTrackerTheme(themeSelect.value)');
         expect(appearance).toContain('await saveThemeToLibrary(trimmedName, view, overwrite)');
         expect(appearance).not.toContain('settings.savedThemes');
         expect(appearance).not.toContain('settings.trackerTheme');

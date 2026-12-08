@@ -44,17 +44,25 @@ describe('committed Lorebook Agent context', () => {
         expect(scope).toEqual(before);
     });
 
-    test.each([
-        'Visible.\n[MAP]private coordinates[/MAP]\nStill visible.',
-        'Visible.\n[map]private coordinates[/map]\nStill visible.',
-        'Visible.\n[MAP]private coordinates',
-        'Visible.\n[MAP]private coordinates[/MAP]\n[MAP]more private coordinates[/MAP]',
-    ])('private map content never enters active memory: %s', content => {
-        const result = composeLorebookAgentContext({ lore: repository({ 'NPC:1': content }), catalog,
-            scope: { activeRouterKeys: ['NPC:1'] }, settings: {}, messages: [] });
-        expect(result.activeMemory).toContain('Visible.');
-        expect(result.activeMemory).not.toMatch(/private|\[\/?MAP\]/i);
-        expect(lorebookVisibleContent(content)).not.toContain('coordinates');
+    test('structured entity fields format into visible active memory without private map leakage', () => {
+        const result = composeLorebookAgentContext({
+            lore: {
+                readEntries: jest.fn(ids => ids.map(id => ({
+                    id,
+                    category: 'NPC',
+                    entry: { uid: 1, comment: 'Sera', content: 'Chronicle entry.' },
+                    fields: [{ key: 'Species', value: 'Human' }, { key: 'Personality', value: 'Guarded' }],
+                }))),
+            },
+            catalog,
+            scope: { activeRouterKeys: ['NPC:1'] },
+            settings: {},
+            messages: [],
+        });
+        expect(result.activeMemory).toContain('Species: Human');
+        expect(result.activeMemory).toContain('Chronicle entry.');
+        expect(lorebookVisibleContent('Chronicle entry.', [{ key: 'Species', value: 'Human' }]))
+            .toBe('Species: Human\n\nChronicle entry.');
     });
 
     test('current PC mechanics, quests and time are read every pass without persistence seed stamps', () => {
@@ -73,7 +81,10 @@ describe('committed Lorebook Agent context', () => {
     test.each([false, true])('only an enabled current mapped root is excluded from the cap (enabled: %s)', enabled => {
         const map = { version: 3, site: 'Old Ward', kind: 'SETTLEMENT',
             areas: [{ id: 'square', name: 'Square', knowledge: 'KNOWN', geometry: ['Quiet.'], connections: [] }], assets: [] };
-        const lore = repository({ 'LOC:2': `Public ward.\n[MAP]\n${JSON.stringify(map)}\n[/MAP]` });
+        const lore = {
+            ...repository({ 'LOC:2': 'Public ward.' }),
+            getMap: jest.fn(id => (id === 'LOC:2' ? { document: map } : null)),
+        };
         const result = composeLorebookAgentContext({ lore, catalog,
             scope: { activeRouterKeys: ['NPC:1', 'LOC:2'] }, settings: { enabled },
             messages: [{ is_user: false, mes: 'The party enters.\n\n(Location: Malarkey :: Old Ward :: Square)' }] });
@@ -84,17 +95,23 @@ describe('committed Lorebook Agent context', () => {
         expect(result.activeMemory).toContain('Public ward.');
     });
 
-    test('explicit body searches cannot match or disclose private map text or out-of-scope rows', () => {
-        const lore = repository({ 'LOC:2': 'A café beside the river.\n[MAP]hidden-coordinate[/MAP]' });
-        lore.searchEntries = jest.fn(() => [{ id: 'LOC:2' }, { id: 'NPC:999' }]);
+    test('explicit body searches include structured fields and exclude out-of-scope rows and relational maps', () => {
+        const lore = {
+            readEntries: jest.fn(ids => ids.map(id => ({
+                id,
+                fields: [{ key: 'Overview', value: 'Historic river crossing.' }],
+                entry: { uid: 2, comment: 'Old Ward', content: 'A café beside the river.' },
+            }))),
+            searchEntries: jest.fn(() => [{ id: 'LOC:2' }, { id: 'NPC:999' }]),
+        };
         const visible = visibleLorebookCatalog(catalog);
         expect(searchLorebookVisibleBodies(lore, visible, 'hidden-coordinate')).toEqual([]);
         expect(searchLorebookVisibleBodies(lore, visible, 'caf')).toEqual([
-            { id: 'LOC:2', label: 'Old Ward', excerpt: 'A café beside the river.' },
+            { id: 'LOC:2', label: 'Old Ward', excerpt: 'Historic river crossing.\n\nA café beside the river.' },
         ]);
         expect(lore.searchEntries).toHaveBeenLastCalledWith('caf', { bookNames: ['People', 'Places'], limit: 100 });
         expect(lore.readEntries).toHaveBeenLastCalledWith(['LOC:2']);
         expect(searchLorebookVisibleBodies(lore, visible, 'café')).toHaveLength(1);
-        expect(searchLorebookVisibleBodies(lore, visible, 'café beside')).toHaveLength(1);
+        expect(searchLorebookVisibleBodies(lore, visible, 'crossing')).toHaveLength(1);
     });
 });

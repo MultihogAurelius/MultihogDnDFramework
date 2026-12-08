@@ -1,5 +1,4 @@
 import { ChatStateError } from '../chat-state/errors.js';
-import { extractDungeonMapSection, parseDungeonMapDocument } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
 import { extractCurrentTimeStr, parseInWorldTime, replaceMemoCurrentTime } from '../../public/scripts/extensions/multihog/memo-processor.js';
 import { formatCampaignTime } from './campaign-time.js';
 
@@ -27,12 +26,8 @@ export function composeManualEvolutionPlan(database, chatId, intent) {
     const config = database.prepare(`SELECT payload FROM multihog_components
         WHERE scope_type = 'campaign' AND scope_id = ? AND component_name = 'campaign-config'`).get(chatId);
     const scopeId = String((config ? JSON.parse(config.payload).lorebookScopeId : '') || chatId);
-    const mapped = database.prepare(`SELECT e.public_id, e.label, e.content FROM entries e
-        JOIN scope_books s ON s.lorebook_id = e.lorebook_id WHERE s.scope_id = ?`).all(scopeId)
-        .filter(row => {
-            const section = extractDungeonMapSection(row.content);
-            return section && parseDungeonMapDocument(section, row.label).document;
-        });
+    const mapped = database.prepare(`SELECT e.public_id FROM map_sites m JOIN entries e ON e.id = m.entry_id
+        JOIN scope_books s ON s.lorebook_id = e.lorebook_id WHERE s.scope_id = ?`).all(scopeId);
     const available = new Set(mapped.map(row => row.public_id));
     if (intent.siteIds?.some(id => !available.has(id))) {
         throw new ChatStateError('A requested map is missing or outside this campaign.', 'MAP_SCOPE_CONFLICT', 409);

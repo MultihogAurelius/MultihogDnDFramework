@@ -318,6 +318,8 @@ import {
 } from './scripts/generation-client.js';
 import { resolveNativeUtilityProfile } from './scripts/native-generation-profile.js';
 import { createGenerationSession } from './scripts/multihog/generation-session.js';
+import { createGenerationDraftDisplay } from './scripts/multihog/generation-draft-display.js';
+import { readStateComponent } from './scripts/extensions/multihog/src/state/sqlite-state-store.js';
 import { createTrackerTaskController } from './scripts/multihog/tracker-task-controller.js';
 import { createManualTaskController } from './scripts/multihog/manual-task-controller.js';
 import { renderGenerationStatus } from './scripts/multihog/generation-session-view.js';
@@ -1857,8 +1859,11 @@ function reportServerGenerationFailure(error) {
     toastr.error(error?.code ? `${message} (${error.code})` : message, t`Generation failed`);
 }
 
+const generationDraftDisplay = createGenerationDraftDisplay();
 const generationSession = createGenerationSession({
     requestOptions: () => ({ headers: getRequestHeaders() }),
+    showReplySaved: () => appStateClient.startupReady
+        && readStateComponent('global-config', { fields: ['showReplySavedBanner'] }).value.showReplySavedBanner === true,
     view: {
         onBusy(busy, run) {
             is_send_press = busy;
@@ -1875,8 +1880,8 @@ const generationSession = createGenerationSession({
             }
         },
         onStatus(status, run) {
-            activeServerRunId = run?.id && (run.mode === 'manual' || !run.selectedVariantId)
-                && !['finalized', 'failed', 'aborted'].includes(run.status) ? run.id : null;
+            if (!run || status.kind === 'connection-error') generationDraftDisplay.reset();
+            activeServerRunId = run?.id && !['finalized', 'failed', 'aborted'].includes(run.status) ? run.id : null;
             if (activeServerRunId && is_send_press) showStopButton();
             renderGenerationStatus(document.getElementById('generation-session-status'), status, actOnGenerationSession);
         },
@@ -1889,10 +1894,12 @@ const generationSession = createGenerationSession({
                 $('#file_form').trigger('reset');
             }
             if (!chat.some(message => message.message_id === queued.userMessageId)) {
-                const userMessage = {
-                    name: name1, is_user: true, is_system: false, mes: String(options.text ?? ''),
-                    send_date: Date.now(), extra: { ...options.attachments, source: options.source }, message_id: queued.userMessageId,
-                };
+                const userMessage = queued.userMessage
+                    ? structuredClone(queued.userMessage)
+                    : {
+                        name: name1, is_user: true, is_system: false, mes: String(options.text ?? ''),
+                        send_date: Date.now(), extra: { ...options.attachments, source: options.source }, message_id: queued.userMessageId,
+                    };
                 chat.push(userMessage);
                 addOneMessage(userMessage);
             }
@@ -1900,11 +1907,13 @@ const generationSession = createGenerationSession({
         onSnapshot(run, { renderMessage }) {
             syncFirstPartyServerRun(run);
             if (!renderMessage) return;
-            const displayed = chat.some(message => message.message_id === run.assistantMessageId);
+            const previous = chat.find(message => message.message_id === run.assistantMessageId);
+            const initialText = run.mode === 'continue' && !previous?.extra?.streaming ? String(previous?.mes ?? '') : '';
             applyRunSnapshotToMessages(chat, run);
             const index = chat.findIndex(message => message.message_id === run.assistantMessageId);
             if (index < 0) return;
             if (isTerminalGenerationStatus(run.status) && !run.selectedVariantId && !run.assistantMessage) {
+                generationDraftDisplay.reset();
                 // Discard the display draft locally. SQLite already owns the outcome.
                 chat.splice(index, 1);
                 chatElement.find(`.mes[mesid="${index}"]`).remove();
@@ -1915,7 +1924,24 @@ const generationSession = createGenerationSession({
                 return;
             }
             const render = { generationUpdate: true, streaming: !run.selectedVariantId && !isTerminalGenerationStatus(run.status) };
-            if (displayed) updateMessageBlock(index, chat[index], render);
+            if (render.streaming && run.draft?.payload) {
+                const view = getChatViewSignal();
+                const message = chat[index];
+                const text = String(message.extra?.display_text ?? message.mes ?? '');
+                generationDraftDisplay.show(run.id, text, initialText, visible => {
+                    if (view.aborted || chat[index]?.message_id !== run.assistantMessageId) return;
+                    const frame = message.extra?.display_text == null ? { ...message, mes: visible }
+                        : { ...message, extra: { ...message.extra, display_text: visible } };
+                    if (chatElement.find(`.mes[mesid="${index}"]`).length) {
+                        const { scrollHeight, clientHeight, scrollTop } = chatElement[0];
+                        updateMessageBlock(index, frame, render);
+                        if (scrollHeight - clientHeight - scrollTop < 10) scrollChatToBottom();
+                    } else addOneMessage(frame, { ...render, forceId: index });
+                });
+                return;
+            }
+            generationDraftDisplay.reset();
+            if (previous) updateMessageBlock(index, chat[index], render);
             else addOneMessage(chat[index], render);
             if (run.selectedVariantId || (isTerminalGenerationStatus(run.status) && ['swipe', 'continue'].includes(run.mode))) {
                 void updateSwipeCounter(index, { message: chat[index] });
@@ -1937,6 +1963,15 @@ const generationSession = createGenerationSession({
 });
 
 async function actOnGenerationSession(action) {
+    if (action === 'reconnect') {
+        const progress = toastr.info(t`Reloading the chat and checking the turn status…`, t`Reconnecting`, { timeOut: 0, extendedTimeOut: 0 });
+        try {
+            if (await generationSession.act(action)) toastr.success(t`Chat and turn status reloaded.`);
+        } finally {
+            if (progress) toastr.clear(progress);
+        }
+        return;
+    }
     await generationSession.act(action, {
         confirm: async () => await Popup.show.confirm(t`Continue with stale state?`,
             t`The named failed agents will be waived for this turn only. Memo, lore, or maps may be out of date. This choice is recorded.`) === POPUP_RESULT.AFFIRMATIVE,
@@ -5386,7 +5421,8 @@ function flushWIInjections() {
  */
 function unblockGeneration(type) {
     // A quiet request can finish while the server still owns a foreground turn.
-    if (type === 'quiet' && (activeServerRunId || activeImpersonation)) {
+    const serverOwnsForeground = activeServerRunId && (!generationSession.run?.selectedVariantId || generationSession.run?.mode === 'manual');
+    if (type === 'quiet' && (serverOwnsForeground || activeImpersonation)) {
         return;
     }
 
@@ -9620,7 +9656,7 @@ export async function swipe(event, direction, { source, repeated, message = chat
         }
 
         //Clamp Id between swipes.
-        let clampedId = clamp(chat[mesId].swipe_id, 0, Math.max(0, chat[mesId].swipes.length - 1));
+        let clampedId = clamp(Number(chat[mesId]?.swipe_id ?? 0), 0, Math.max(0, (chat[mesId]?.swipes?.length ?? 1) - 1));
 
         await updateSwipeCounter(mesId);
         //Fallback.
@@ -9642,7 +9678,7 @@ export async function swipe(event, direction, { source, repeated, message = chat
         }
 
         //If the id is not within bounds, Swipe back.
-        if (chat[mesId]?.swipe_id !== clampedId || revert) {
+        if (Number(chat[mesId]?.swipe_id ?? 0) !== clampedId || revert) {
             // Prevent recursion.
             if (source != SWIPE_SOURCE.BACK) {
                 source = SWIPE_SOURCE.BACK;

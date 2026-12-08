@@ -58,7 +58,7 @@ describe('committed panel appearance rendering', () => {
         agent = element(['rpg-tracker-agent-panel', 'rt-detached-panel', 'rt-theme-native']);
         slot = { innerHTML: '' }; editor = null;
         vi.stubGlobal('HTMLElement', Object);
-        vi.stubGlobal('document', { body: {},
+        vi.stubGlobal('document', { body: element(),
             getElementById: id => ({ 'rpg-tracker-panel': panel, 'rpg-tracker-agent': agent,
                 'rt-daynight-badge-slot': slot, 'rpg-tracker-memo': editor })[id],
             querySelectorAll: selector => selector === '.rpg-tracker-panel' ? [panel, agent] : [agent],
@@ -90,6 +90,20 @@ describe('committed panel appearance rendering', () => {
         expect(slot.innerHTML).toBe('');
         expect(panel.names.has('rt-daynight-active')).toBe(false);
         expect(store.read.mock.calls.every(([component]) => component === 'global-config')).toBe(true);
+    });
+
+    it('restores a saved Light theme and brightness without loading a campaign', () => {
+        settings.trackerTheme = 'rt-theme-light';
+        settings.lightThemeBrightness = 83;
+        store.active.mockReturnValue(null);
+        applyTrackerThemeToDom();
+        expect(document.body.names.has('rt-theme-light-active')).toBe(true);
+        expect(document.body.properties.get('--rt-light-brightness')).toBe('83%');
+        expect(panel.names.has('rt-theme-light')).toBe(true);
+        expect(agent.names.has('rt-theme-light')).toBe(true);
+        applyTrackerThemeToDom('rt-theme-native');
+        expect(document.body.names.has('rt-theme-light-active')).toBe(false);
+        expect(panel.names.has('rt-theme-light')).toBe(false);
     });
 
     it('swaps night backdrops even when decorative tint is disabled and clears empty backgrounds', () => {

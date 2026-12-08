@@ -119,7 +119,7 @@ describe('committed Companion prompt context', () => {
             { id: 'vault', name: 'Secret Vault', knowledge: 'UNREVEALED', geometry: ['Hidden gold shelves.'], connections: [] },
         ], assets: [{ id: 'trap', kind: 'TRAP', name: 'Secret Glyph Trap', location: 'vault', state: 'ACTIVE', knowledge: 'UNREVEALED', detail: 'Hidden explosion.' }] });
         lore.commitEntries({ scopeId: chat.chatId, mutationId: 'map', operations: [
-            { op: 'create', book: 'Locations', category: 'LOC', label: 'Abbey', content: `[CORE]\nPublic abbey history.\n[/CORE]\n[MAP]\n${map}\n[/MAP]`, keys: ['Abbey'] },
+            { op: 'create', book: 'Locations', category: 'LOC', label: 'Abbey', fields: { Overview: 'Public abbey history.' }, content: '', keys: ['Abbey'], map: { document: JSON.parse(map) } },
         ] });
         configure({ lookback: 2, injectMap: true, injectLore: true, injectMemo: true });
         const system = queued().messages[0].content;

@@ -147,7 +147,7 @@ describe('revisioned lore history HTTP intents', () => {
             expect(repository.getBook(bookName)).not.toBeNull();
         }
     });
-    test('idempotent retries reconcile failed projection replacement and deletion without applying history twice', async () => {
+    test('idempotent retries on scoped books skip worlds/*.json projections without applying history twice', async () => {
         for (const failure of ['publish', 'delete']) {
             const scopeId = failure === 'publish' ? 'scope-a' : 'projection-delete';
             if (failure === 'delete') repository.commitEntries({ scopeId, mutationId: 'create-delete-projection', operations: [
@@ -157,7 +157,7 @@ describe('revisioned lore history HTTP intents', () => {
             repository.testHooks[hook] = () => { throw new Error(`Injected ${failure} failure`); };
             const body = { scopeId, expectedRevision: repository.inspectHistory(scopeId).revision, mutationId: `retry-${failure}` };
             const result = await post('undo', body);
-            expect(result).toMatchObject({ status: 200, body: { changed: true, projection: 'dirty' } });
+            expect(result).toMatchObject({ status: 200, body: { changed: true, projection: 'current' } });
             const state = repository.inspectHistory(scopeId);
             delete repository.testHooks[hook];
             expect(await post('undo', body)).toMatchObject({ status: 200, body: { idempotent: true,

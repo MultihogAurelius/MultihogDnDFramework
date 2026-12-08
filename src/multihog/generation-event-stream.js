@@ -28,6 +28,11 @@ export function publicGenerationRun(run, chatIdentity = null) {
         assistantMessage: snapshot.assistantMessage || null,
         error: snapshot.error || null,
         jobs: snapshot.jobs || [],
+        ...(snapshot.activity?.length ? {
+            activity: snapshot.activity.map(({ sequence, timestamp, jobId, attempt, source, stage }) => ({
+                sequence, timestamp, jobId, attempt, source, stage,
+            })),
+        } : {}),
         inputRevisions: snapshot.inputRevisions || {},
         providerAccounting: publicProviderAccounting(snapshot.providerAccounting),
         ...(snapshot.promptSnapshot?.accounting ? {

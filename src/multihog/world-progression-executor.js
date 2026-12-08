@@ -53,14 +53,15 @@ function watermarkWrite(scheduler, periodLabel, selectedLocations) {
 
 function locationContext(lore, catalog, settings) {
     const rows = catalog.filter(row => !isWorldReportEntry(row));
-    const bodies = new Map(lore.readEntries(rows.map(row => row.id)).map(row => [row.id, row.entry]));
+    const entriesById = new Map(lore.readEntries(rows.map(row => row.id)).map(row => [row.id, row]));
     const books = Object.create(null);
     for (const row of rows) {
-        const entry = bodies.get(row.id);
+        const read = entriesById.get(row.id);
+        const entry = read?.entry;
         if (!entry) continue;
         // Book titles are display labels; row metadata determines the role.
         books[row.book] ??= { entries: {} };
-        books[row.book].entries[row.id] = { ...entry, content: lorebookVisibleContent(entry.content),
+        books[row.book].entries[row.id] = { ...entry, comment: row.path || entry.comment, content: lorebookVisibleContent(entry.content, read.fields),
             extensions: { ...entry.extensions, rpgCategory: row.category } };
     }
     return buildWorldProgressionLocationDossiers(books, { exclusionList: settings.worldProgressionExclusionList });

@@ -2,8 +2,7 @@ import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import { memoHistoryValue } from './memo-actors.js';
 
-import { extractDungeonMapSection, replaceDungeonMapSection, stripDungeonMapSection, DUNGEON_MAP_OPERATION_IDS_KEY }
-    from '../../public/scripts/extensions/multihog/dungeon-reality.js';
+import { deleteStoredMap, readStoredMap, writeStoredMap } from '../lorebooks/map-store.js';
 import { MultihogStateError } from './errors.js';
 import { pruneHistoryWithinTransaction } from '../user-state/history-retention.js';
 
@@ -32,14 +31,15 @@ export function captureTrackerMaps(database, chatId) {
     const config = database.prepare(`SELECT payload FROM multihog_components WHERE scope_type = 'campaign'
         AND scope_id = ? AND component_name = 'campaign-config'`).get(chatId);
     const scopeId = JSON.parse(config?.payload || '{}').lorebookScopeId || chatId;
-    const maps = database.prepare(`SELECT e.public_id, e.label, e.content, e.extra_json, b.name
-        FROM entries e JOIN scope_books s ON s.lorebook_id = e.lorebook_id
+    const maps = database.prepare(`SELECT e.id AS row_id, e.public_id, e.label, b.name
+        FROM map_sites m JOIN entries e ON e.id = m.entry_id JOIN scope_books s ON s.lorebook_id = e.lorebook_id
         JOIN lorebooks b ON b.id = e.lorebook_id WHERE s.scope_id = ? ORDER BY e.id`).all(scopeId)
-        .map(row => ({ row, map: extractDungeonMapSection(row.content) })).filter(item => item.map)
-        .map(({ row, map }) => ({ uid: row.public_id, publicId: row.public_id, comment: row.label,
-            bookName: row.name, map,
-            operationIds: JSON.parse(row.extra_json).extensions?.[DUNGEON_MAP_OPERATION_IDS_KEY] || [] }));
-    return { version: 1, scopeId, bookName: '', maps };
+        .map(row => {
+            const stored = readStoredMap(database, row.row_id);
+            return stored ? { uid: row.public_id, publicId: row.public_id, comment: row.label,
+                bookName: row.name, document: stored.document, operationIds: stored.operationIds } : null;
+        }).filter(Boolean);
+    return { version: 2, scopeId, bookName: '', maps };
 }
 
 export function historyRows(database, chatId, redo = false) {
@@ -74,7 +74,7 @@ export function storeHistoryPair(database, memo, maps, now) {
 /** Selective map restore: immutable IDs, current scope, preserve all non-map fields. */
 export function restoreTrackerMaps(database, chatId, snapshot, now) {
     const live = captureTrackerMaps(database, chatId);
-    if (snapshot?.version !== 1 || snapshot.scopeId !== live.scopeId || !Array.isArray(snapshot.maps)) {
+    if (![1, 2].includes(snapshot?.version) || snapshot.scopeId !== live.scopeId || !Array.isArray(snapshot.maps)) {
         throw new MultihogStateError('This map history is unavailable for the campaign.', 'HISTORY_MAP_UNAVAILABLE', 409);
     }
     const target = new Map(snapshot.maps.map(map => [map.publicId, map]));
@@ -86,14 +86,15 @@ export function restoreTrackerMaps(database, chatId, snapshot, now) {
             WHERE e.public_id = ? AND s.scope_id = ?`).get(id, live.scopeId);
         if (!row) throw new MultihogStateError('A historical map entry no longer exists in this scope.', 'HISTORY_MAP_UNAVAILABLE', 409);
         const item = target.get(id);
-        const content = item ? replaceDungeonMapSection(row.content, item.map) : stripDungeonMapSection(row.content);
-        const extra = JSON.parse(row.extra_json);
-        const oldIds = extra.extensions?.[DUNGEON_MAP_OPERATION_IDS_KEY] || [];
+        const current = readStoredMap(database, row.id);
+        const nextDocument = item ? (item.document || item.map) : null;
         const nextIds = item?.operationIds || [];
-        if (content === row.content && JSON.stringify(oldIds) === JSON.stringify(nextIds)) continue;
-        extra.extensions = { ...extra.extensions, [DUNGEON_MAP_OPERATION_IDS_KEY]: nextIds };
-        database.prepare(`UPDATE entries SET content = ?, extra_json = ?, revision = revision + 1, updated_at = ? WHERE id = ?`)
-            .run(content, JSON.stringify(extra), now, row.id);
+        if ((!current && !nextDocument) || (current && nextDocument
+            && JSON.stringify(current.document) === JSON.stringify(nextDocument)
+            && JSON.stringify(current.operationIds) === JSON.stringify(nextIds))) continue;
+        if (nextDocument) writeStoredMap(database, row.id, nextDocument, nextIds);
+        else deleteStoredMap(database, row.id);
+        database.prepare(`UPDATE entries SET revision = revision + 1, updated_at = ? WHERE id = ?`).run(now, row.id);
         books.add(Number(row.lorebook_id));
         affectedIds.push(id);
     }

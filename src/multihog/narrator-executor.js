@@ -192,12 +192,13 @@ export async function executeNarratorJob({
         };
         const pendingTools = [];
         let assistantContent = '';
+        let finishReason;
         try {
             for await (const event of provider.dispatch(request)) {
                 if (repository.getGenerationRun(run.id).status === 'aborted') return { status: 'aborted' };
                 if (event.type === 'delta' && event.text) {
                     assistantContent += event.text;
-                    streamed = true;
+                    streamed ||= /\S/.test(event.text);
                     payload = { ...payload, mes: `${payload.mes || ''}${event.text}` };
                     pendingBytes += Buffer.byteLength(String(event.text));
                     await flushPending();
@@ -217,6 +218,8 @@ export async function executeNarratorJob({
                     }
                 } else if (event.type === 'tool_call' && event.name) {
                     pendingTools.push(event);
+                } else if (event.type === 'done') {
+                    finishReason = event.finishReason;
                 }
             }
         } catch (error) {
@@ -231,7 +234,13 @@ export async function executeNarratorJob({
         }
         await flushPending(true);
 
-        if (!pendingTools.length) break;
+        if (!pendingTools.length) {
+            if (!streamed && finishReason === 'length') {
+                throw new MultihogStateError('The Narrator reached its output token limit before writing a reply. Increase the response limit or lower reasoning effort, then start a new turn.',
+                    'NARRATOR_OUTPUT_LIMIT', 422);
+            }
+            break;
+        }
         if (round === MAX_TOOL_ROUNDS) {
             throw new MultihogStateError('Narrator exceeded its tool-turn limit.', 'NARRATOR_TOOL_LIMIT', 502);
         }
@@ -249,13 +258,24 @@ export async function executeNarratorJob({
                     toolCall: { id: call.id, name: call.name, arguments: parseToolArguments(call.arguments) },
                 });
             }
-            const returned = await handler.execute(parseToolArguments(call.arguments), {
-                run, job, chats, repository, lore, provider, directories, readSecret, signal, toolCall: call,
-            });
-            signal?.throwIfAborted();
-            const result = commitNarratorTool(repository, { job, call, lore, renderResult: () => returned });
-            signal?.throwIfAborted();
-            messages = appendToolMessages(messages, call, result);
+            const source = call.name === 'CreateAreaMap' ? 'map-architect'
+                : DICE_TOOL_NAMES.includes(call.name) ? 'dice' : 'narrator-tool';
+            const reportProgress = stage => repository.recordGenerationActivity({ job, source, stage });
+            reportProgress('tool-start');
+            try {
+                const returned = await handler.execute(parseToolArguments(call.arguments), {
+                    run, job, chats, repository, lore, provider, directories, readSecret, signal, toolCall: call, reportProgress,
+                });
+                signal?.throwIfAborted();
+                const result = commitNarratorTool(repository, { job, call, lore, renderResult: () => returned });
+                signal?.throwIfAborted();
+                const mapFailed = source === 'map-architect' && /^\[MAP_ARCHITECT_(?:ATTACHMENT_)?ERROR\b/.test(result);
+                reportProgress(mapFailed ? 'tool-failed' : 'tool-finished');
+                messages = appendToolMessages(messages, call, result);
+            } catch (error) {
+                if (!signal?.aborted) reportProgress('tool-failed');
+                throw error;
+            }
         }
     }
 

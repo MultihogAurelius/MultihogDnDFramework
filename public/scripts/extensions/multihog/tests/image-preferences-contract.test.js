@@ -21,11 +21,13 @@ it('NPC visibility owns its auto flag and mutually exclusive location modes reje
     expect(imagePreferenceChange({}, { key: 'portraitAutoGenerateSceneView', value: false })).toEqual({ portraitAutoGenerateSceneView: false, portraitRegenerateVisitedLocations: false });
 });
 it('validates explicit boolean, enum and integer choices without silently coercing them', () => {
+    expect(imagePreferenceChange({}, { key: 'portraitGeneratorSource', value: 'native' })).toEqual({ portraitGeneratorSource: 'native' });
+    expect(imagePreferenceChange({}, { key: 'portraitGeneratorSource', value: 'pollinations' })).toEqual({ portraitGeneratorSource: 'pollinations' });
     for (const intent of [{ key: 'enablePortraits', value: 'true' }, { key: 'portraitStoryLookback', value: 101 },
-        { key: 'portraitRealtimeEveryNOutputs', value: 0 }, { key: 'portraitGeneratorSource', value: 'native' },
+        { key: 'portraitRealtimeEveryNOutputs', value: 0 }, { key: 'portraitGeneratorSource', value: 'unknown' },
         { key: 'portraitRealtimeTriggerMode', value: 'unknown' }, { key: 'currentMemo', value: '' }]) {
         expect(() => imagePreferenceChange({}, intent)).toThrow();
     }
     expect(invalidImagePreferences({ portraitStoryLookback: -1 }, ['portraitStoryLookback'])).toBeTruthy();
-    expect(invalidImagePreferences({ portraitGeneratorSource: 'native' }, ['debugMode'])).toBeNull();
+    expect(invalidImagePreferences({ portraitGeneratorSource: 'unknown' }, ['debugMode'])).toBeNull();
 });

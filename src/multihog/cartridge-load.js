@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { getFactoryCartridgePayload, CARTRIDGE_PAYLOAD_GROUPS } from '../../public/scripts/extensions/multihog/src/state/factory-and-diff.js';
 import { CYOA_VISUAL_CONFIG_KEYS, captureChatSetupRecord, syncChatSetupCatalogs } from '../../public/scripts/extensions/multihog/src/state/chat-setup.js';
 import { credentialConfigPaths } from '../../public/scripts/multihog/configuration-policy.js';
@@ -8,6 +9,32 @@ import { resolveCatalogSettings } from '../../public/scripts/multihog/managed-ma
 
 const fail = message => { throw new MultihogStateError(message, 'INVALID_CARTRIDGE_LOAD', 400); };
 const catalogs = { customFields: 'trackerModuleDatabase', customSyspromptLibrary: 'syspromptSnippetDatabase', gameSystems: 'gameSystemDatabase' };
+
+function legacyCatalogUuid(field, id) {
+    if (typeof id !== 'string' || !/^\d{13}$/.test(id)) return id;
+    // The old editors used Date.now() strings. Keep their identity stable across loads.
+    const bytes = createHash('sha256').update(`multihog:cartridge-catalog:${field}:${id}`).digest();
+    bytes[6] = (bytes[6] & 0x0f) | 0x80;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = bytes.subarray(0, 16).toString('hex');
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+function normalizeLegacyCatalogIds(settings) {
+    for (const field of Object.keys(catalogs)) {
+        for (const row of Array.isArray(settings[field]) ? settings[field] : []) {
+            if (!row || typeof row !== 'object') continue;
+            row.id = legacyCatalogUuid(field, row.id);
+            if (field === 'gameSystems' && row.syspromptLibraryId) {
+                row.syspromptLibraryId = legacyCatalogUuid('customSyspromptLibrary', row.syspromptLibraryId);
+            }
+        }
+    }
+    if (Array.isArray(settings.syspromptSectionOrder)) {
+        settings.syspromptSectionOrder = settings.syspromptSectionOrder.map(key =>
+            typeof key === 'string' && key.startsWith('lib:') ? `lib:${legacyCatalogUuid('customSyspromptLibrary', key.slice(4))}` : key);
+    }
+}
 
 export function validateCartridgeLoad(input) {
     const keys = ['chatId', 'expectedChatRevision', 'expectedGlobalRevision', 'expectedCampaignRevision', 'mutationId', 'cartridgeId', 'groups'];
@@ -26,6 +53,7 @@ export function applyCartridgeLoad(settings, stored, groups) {
     const keys = [...new Set(groups.flatMap(id => CARTRIDGE_PAYLOAD_GROUPS.find(group => group.id === id).keys))];
     const before = structuredClone(settings);
     const expanded = resolveCatalogSettings(payload);
+    normalizeLegacyCatalogIds(expanded);
     for (const key of keys) {
         const value = Object.hasOwn(payload, key) ? payload[key] : factory[key];
         const expected = factory[key];

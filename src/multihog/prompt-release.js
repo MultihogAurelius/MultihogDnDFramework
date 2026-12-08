@@ -69,8 +69,11 @@ export function validatePromptRelease(input) {
 /** Only selected prompt leaves and compact release metadata are changed. */
 export function preparePromptRelease(repository, input, { resetPreset = null } = {}) {
     const inspection = inspectPromptRelease(repository, { chatId: input.chatId });
-    if (inspection.release.fingerprint !== input.fingerprint || inspection.chatRevision !== (input.expectedChatRevision ?? null)
-        || Object.entries(inspection.expectedRevisions).some(([key, value]) => input.expectedRevisions[key] !== value)) fail('The reviewed release or configuration changed. Reopen the prompt update.', 'REVISION_CONFLICT', 409);
+    const acknowledgementOnly = !resetPreset && input.categories.length === 0;
+    const revisionsToCheck = acknowledgementOnly ? ['global-config'] : Object.keys(inspection.expectedRevisions);
+    if (inspection.release.fingerprint !== input.fingerprint
+        || (!acknowledgementOnly && inspection.chatRevision !== (input.expectedChatRevision ?? null))
+        || revisionsToCheck.some(key => input.expectedRevisions[key] !== inspection.expectedRevisions[key])) fail('The reviewed release or configuration changed. Reopen the prompt update.', 'REVISION_CONFLICT', 409);
     const global = repository.getStoredComponent('global', 'current', 'global-config');
     const campaign = input.chatId ? repository.getStoredComponent('campaign', input.chatId, 'campaign-config') : { value: {}, revision: 0 };
     const factory = buildDefaultSettings(), settings = {};
@@ -113,5 +116,5 @@ export function preparePromptRelease(repository, input, { resetPreset = null } =
         if (operations.length) writes.push({ scope: component === 'global-config' ? 'global' : 'campaign', scopeId: component === 'global-config' ? 'current' : input.chatId,
             component, expectedRevision: stored.revision, operations });
     }
-    return { writes, release: inspection.release };
+    return { writes, release: inspection.release, revisions: inspection.expectedRevisions };
 }

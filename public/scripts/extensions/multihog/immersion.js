@@ -104,7 +104,9 @@ export async function buildImmersionSceneState() {
 
     const storagePath = resolvedPath || (rawLocationText ? normalizeLocationPath(rawLocationText) : '');
 
-    const locationImage = locationId ? resolveLocationImageWithMeta(storagePath, locationId).src : '';
+    const locationImage = locationId
+        ? resolveLocationImageWithMeta(storagePath, locationId).src
+        : (storagePath ? resolveLocationImageWithMeta(storagePath, null).src : '');
     const locationBreadcrumb = resolvedPath ? formatLocationBreadcrumb(resolvedPath) : '';
     const locationLeaf = resolvedPath ? resolvedPath.split(' :: ').pop() : rawLocationText;
 
@@ -179,12 +181,14 @@ export function renderImmersionViewHtml(scene) {
     const breadcrumbHtml = resolvedPath && locationBreadcrumb
         ? `<div class="rt-immersion-breadcrumb">${escapeHtml(locationBreadcrumb)}</div>`
         : (rawLocationText
-            ? `<div class="rt-immersion-breadcrumb rt-immersion-breadcrumb-unresolved" title="No matching lore path">${escapeHtml(rawLocationText)}</div>`
+            ? `<div class="rt-immersion-breadcrumb rt-immersion-breadcrumb-unresolved" title="Scene location (not yet in Locations lorebook)">${escapeHtml(rawLocationText)}</div>`
             : '');
 
-    const locDataAttrs = scene.storagePath
-        ? `data-loc-path="${escapeHtml(scene.storagePath)}"`
-        : `data-loc-raw="${escapeHtml(rawLocationText || '')}"`;
+    const locDataAttrs = scene.locationId && scene.resolvedPath
+        ? `data-loc-path="${escapeHtml(scene.resolvedPath)}"`
+        : (scene.storagePath
+            ? `data-loc-raw="${escapeHtml(scene.storagePath)}"`
+            : '');
 
     const npcTiles = npcs.length > 0
         ? npcs.map(npc => {

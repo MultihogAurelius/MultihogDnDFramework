@@ -2,6 +2,7 @@ import { changeLoreHistory } from './lore-history-intent.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 
 import { createLorebookBackup, restoreLorebookBackup } from '../src/lorebooks/backup.js';
 import { LorebookMutationReuseError, LorebookRevisionConflictError } from '../src/lorebooks/errors.js';
@@ -434,7 +435,7 @@ describe('SQLite lorebook repository', () => {
         expect(repository.searchEntries('Edited', { scopeId: 'other-scope' })).toMatchObject([{ id, book: 'Zeta' }]);
         expect(repository.getScopeState('rename-scope').value).toMatchObject({ activeRouterKeys: [id], campaignBooks: ['Zeta'] });
         expect(fs.existsSync(path.join(root, 'worlds', 'Before.json'))).toBe(false);
-        expect(JSON.parse(fs.readFileSync(path.join(root, 'worlds', 'Zeta.json'), 'utf8'))).toEqual(renamed.data);
+        expect(fs.existsSync(path.join(root, 'worlds', 'Zeta.json'))).toBe(false);
         changeLoreHistory(repository, 'undo', 'rename-scope');
         expect(repository.readEntries([id])[0]).toMatchObject({ book: 'Zeta', entry: { content: 'Original Before text.' } });
         changeLoreHistory(repository, 'redo', 'rename-scope');
@@ -469,6 +470,19 @@ describe('SQLite lorebook repository', () => {
         expect(fs.readdirSync(path.join(root, 'worlds'))).toEqual([]);
     });
 
+    test('retires worlds/*.json projections for scoped books while keeping unscoped World Info projected', () => {
+        repository.replaceBook('Native_Unscoped', bookWithEntry('Wren', 'Native World Info.'));
+        expect(fs.existsSync(path.join(root, 'worlds', 'Native_Unscoped.json'))).toBe(true);
+        repository.replaceBook('Campaign_Scoped', bookWithEntry('Sera', 'Campaign entry.'), { scopeId: 'campaign-1' });
+        expect(fs.existsSync(path.join(root, 'worlds', 'Campaign_Scoped.json'))).toBe(false);
+        expect(repository.getStatus().dirtyBooks).toBe(0);
+        // Attaching an existing unscoped book to a campaign scope retires its worlds/*.json projection.
+        repository.attachBookToScope('campaign-1', 'Native_Unscoped');
+        expect(fs.existsSync(path.join(root, 'worlds', 'Native_Unscoped.json'))).toBe(false);
+        expect(repository.getBook('Native_Unscoped', { unscopedOnly: true })).toBeNull();
+        expect(repository.getBook('Native_Unscoped')).not.toBeNull();
+    });
+
     test('uses a tombstone until a deleted projection is removed', () => {
         repository.replaceBook('Delete Me', { entries: {} });
         repository.testHooks.beforeProjectionDelete = () => { throw new Error('injected delete failure'); };
@@ -495,5 +509,64 @@ describe('SQLite lorebook repository', () => {
         repository = new LorebookRepository(root, { importExisting: false });
         expect(repository.getBook('Before')).toBeTruthy();
         expect(repository.getBook('After')).toBeNull();
+    });
+
+    test('upgrades a pre-v4 SQLite database lacking parent_id, search_fields, role and map tables', () => {
+        repository.close();
+        repository = null;
+        const legacyRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'multihog-legacy-v3-'));
+        try {
+            const dbPath = path.join(legacyRoot, 'user-state.sqlite3');
+            const db = new DatabaseSync(dbPath);
+            db.exec(`
+                CREATE TABLE lorebook_metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
+                CREATE TABLE lorebooks (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                    metadata_json TEXT NOT NULL,
+                    revision INTEGER NOT NULL DEFAULT 1,
+                    projection_dirty INTEGER NOT NULL DEFAULT 0,
+                    projected_revision INTEGER NOT NULL DEFAULT 1,
+                    projection_checksum TEXT,
+                    created_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL
+                ) STRICT;
+                CREATE TABLE entries (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    public_id TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                    id_prefix TEXT NOT NULL,
+                    lorebook_id INTEGER NOT NULL REFERENCES lorebooks(id) ON DELETE CASCADE,
+                    uid INTEGER NOT NULL,
+                    category TEXT NOT NULL,
+                    label TEXT NOT NULL,
+                    normalized_label TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    search_keywords TEXT NOT NULL DEFAULT '',
+                    extra_json TEXT NOT NULL,
+                    revision INTEGER NOT NULL DEFAULT 1,
+                    created_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL,
+                    UNIQUE (lorebook_id, uid)
+                ) STRICT;
+                CREATE VIRTUAL TABLE entry_fts USING fts5(public_id, label, content, search_keywords, content=entries, content_rowid=id);
+                INSERT INTO lorebooks(id, name, metadata_json, created_at, updated_at) VALUES (1, 'LegacyBook', '{}', 1, 1);
+                INSERT INTO entries(id, public_id, id_prefix, lorebook_id, uid, category, label, normalized_label, content, extra_json, created_at, updated_at)
+                VALUES (1, 'NPC:1', 'NPC', 1, 0, 'NPC', 'Sera', 'sera', '[CORE]\nSpecies: Human\n[/CORE]\nArrived.', '{"extensions":{"rpgCategory":"NPC","multihogStableId":"NPC:1"}}', 1, 1);
+            `);
+            db.close();
+            const upgraded = new LorebookRepository(legacyRoot, { importExisting: false });
+            try {
+                expect(upgraded.listBooks().map(book => book.name)).toEqual(['LegacyBook']);
+                const [row] = upgraded.readEntries(['NPC:1']);
+                expect(row.fields).toEqual([{ key: 'Species', value: 'Human' }]);
+                expect(row.entry.content).toBe('Arrived.');
+                expect(upgraded.searchEntries('Human', { bookNames: ['LegacyBook'] })).toHaveLength(1);
+                expect(upgraded.verifySearchIndex()).toBe(true);
+            } finally {
+                upgraded.close();
+            }
+        } finally {
+            fs.rmSync(legacyRoot, { recursive: true, force: true });
+        }
     });
 });

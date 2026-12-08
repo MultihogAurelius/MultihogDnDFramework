@@ -8,9 +8,9 @@ import { GENERATION_AGENT_KINDS } from './generation-profile-selection.js';
 import { COMPANION_CONTRACT } from './companion-run.js';
 import { isCyoaEnabled, isLorebookAgentRuntimeActive, isLocationMappingEnabled } from '../../public/scripts/extensions/multihog/src/state/section-enabled.js';
 import { cleanToolCallMessage, memoForGmContext } from '../../public/scripts/extensions/multihog/memo-processor.js';
-import { extractDungeonMapSection, findLatestDungeonLocation, formatDungeonMapForPlayer,
-    locationContainsSiteRoot, normalizeDungeonLabel, parseDungeonMapDocument,
-    stripDungeonMapSection } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
+import { readStoredMap } from '../lorebooks/map-store.js';
+import { findLatestDungeonLocation, formatDungeonMapForPlayer,
+    locationContainsSiteRoot, normalizeDungeonLabel } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
 
 const documentation = new URL('../../public/scripts/extensions/multihog/docs/multihogDnDdoc.md', import.meta.url);
 const checksum = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -63,21 +63,21 @@ export function buildCompanionPayload(intent, values, _main, { database, chatId,
     const state = JSON.parse(scope?.state_json || '{}');
     const activeIds = new Set(['activeRouterKeys', 'keywordActivatedKeys', 'activeWorldKeys', 'pinnedRouterKeys']
         .flatMap(key => Array.isArray(state[key]) ? state[key] : []));
-    const entries = database.prepare(`SELECT e.public_id, e.label, e.content, e.revision FROM entries e
+    const entries = database.prepare(`SELECT e.id AS row_id, e.public_id, e.label, e.content, e.revision FROM entries e
         JOIN scope_books s ON s.lorebook_id = e.lorebook_id WHERE s.scope_id = ? ORDER BY e.id`).all(scopeId);
     const active = preferences.injectLore === false ? [] : entries.filter(entry => activeIds.has(entry.public_id));
     const lore = active.map(entry => {
-        const visible = stripDungeonMapSection(entry.content).trim();
+        const visible = String(entry.content || '').trim();
         return visible ? `### ${entry.public_id} | ${entry.label}\n${visible}` : '';
     }).filter(Boolean).join('\n\n');
 
     const location = findLatestDungeonLocation(messages);
     const maps = preferences.injectMap === false ? [] : entries.flatMap(entry => {
-        const body = extractDungeonMapSection(entry.content);
-        if (!body) return [];
-        const document = parseDungeonMapDocument(body, entry.label).document;
-        const root = document?.site || entry.label;
-        return document && location && locationContainsSiteRoot(location, root) ? [{ entry, document, root }] : [];
+        const stored = readStoredMap(database, entry.row_id);
+        const document = stored?.document;
+        if (!document) return [];
+        const root = document.site || entry.label;
+        return location && locationContainsSiteRoot(location, root) ? [{ entry, document, root }] : [];
     }).sort((a, b) => normalizeDungeonLabel(b.root).length - normalizeDungeonLabel(a.root).length);
     if (maps[0] && maps.slice(1).some(map => normalizeDungeonLabel(map.root) === normalizeDungeonLabel(maps[0].root))) {
         throw new MultihogStateError('More than one scoped map has this canonical site name.', 'MAP_SITE_AMBIGUOUS', 409);

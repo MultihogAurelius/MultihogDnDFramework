@@ -131,8 +131,8 @@ function findExistingArchitectSite(sites, requestedSite, hostContext = null) {
     const canonical = records.find(record => dungeonSiteRootsMatch(record?.siteRoot, hostContext.peerSite));
     if (canonical) return canonical;
     return records.find(record => {
-        if (!record?.mapChunks?.length || !dungeonSiteRootsMatch(record.siteRoot, requestedSite)) return false;
-        const document = parseDungeonMapDocument(record.mapChunks[0], record.siteRoot).document;
+        const document = record?.document || (record?.mapChunks?.length ? parseDungeonMapDocument(record.mapChunks[0], record.siteRoot).document : null);
+        if (!document || !dungeonSiteRootsMatch(record.siteRoot, requestedSite)) return false;
         return !document.hostSite || document.hostSite === hostContext.hostSite;
     });
 }
@@ -275,7 +275,7 @@ function conciseIssues(issues) {
 }
 
 function existingResult(siteRecord) {
-    const document = parseDungeonMapDocument(siteRecord.mapChunks[0], siteRecord.siteRoot).document;
+    const document = siteRecord.document || parseDungeonMapDocument(siteRecord.mapChunks[0], siteRecord.siteRoot).document;
     return `[MAP_ARCHITECT_RESULT — PRIVATE]\nA map for ${siteRecord.siteRoot} was already attached. Reuse it; do not create or replace it.\n\n${formatDungeonMapForNarrator(document)}\n\nKeep unseen facts private and continue narration from the player-observable entrance.\n[/MAP_ARCHITECT_RESULT]`;
 }
 
@@ -339,6 +339,7 @@ export async function executeCreateAreaMapTool(rawArgs, context = {}) {
 /** Manual creation uses the same workflow, but errors hold its required barrier. */
 export async function executeManualArchitectJob(context) {
     const { repository, lore, job } = context;
+    const reportProgress = stage => repository.recordGenerationActivity({ job, source: 'map-architect', stage });
     const run = getJobGenerationRun(repository, job);
     const plan = run.promptSnapshot?.manualArchitect;
     if (!plan || !lore) throw new MultihogStateError('The queued Map Architect intent is unavailable.', 'MAP_ARCHITECT_PLAN_REQUIRED', 409);
@@ -378,10 +379,11 @@ export async function executeManualArchitectJob(context) {
             const lookback = args.lookback ?? lookbackTurns(settings);
             const story = recentStory(context.chats.getChat(run.chatId).messages, lookback, { sites: loaded.sites });
             renewLease(context);
+            reportProgress('brief');
             args = await inferArchitectBrief({ ...context, run }, { plan, story, references, lookback });
             verify();
         }
-        return await runCreateAreaMap(args, { ...context, run, completeMap: complete, referenceContext: references, manualCreation: true });
+        return await runCreateAreaMap(args, { ...context, run, reportProgress, completeMap: complete, referenceContext: references, manualCreation: true });
     } catch (error) {
         context.signal?.throwIfAborted();
         if (error instanceof MultihogStateError) throw error;
@@ -433,14 +435,15 @@ async function runCreateAreaMap(rawArgs, context) {
         ? 'UNREVEALED' : 'VISITED';
     const existing = findExistingArchitectSite(loaded.sites, args.site, hostContext);
     const includeManifest = resolveArchitectInclusions(include, loaded.sites, { kind: args.kind, existing, hostContext });
-    if (existing?.mapChunks?.length) {
+    const existingDoc = existing?.document || (existing?.mapChunks?.length ? parseDungeonMapDocument(existing.mapChunks[0], existing.siteRoot).document : null);
+    if (existingDoc) {
+        context.reportProgress?.('reuse');
         if (hostContext) {
-            const existingDocument = parseDungeonMapDocument(existing.mapChunks[0], existing.siteRoot).document;
             const plan = prepareArchitectMap({
                 lore,
                 prefix: settings.routerCampaignPrefix,
                 siteRoot: args.site,
-                mapDocument: existingDocument,
+                mapDocument: existingDoc,
                 locationCore: args.briefDescription,
                 locationKeys: rawArgs.locationKeys,
                 hostContext,
@@ -451,7 +454,7 @@ async function runCreateAreaMap(rawArgs, context) {
             return commitPreparedMap(context, plan, args, hostContext);
         }
         if (context.completeMap) return context.completeMap({ entryId: existing.entryId, created: false, existing: true,
-            document: parseDungeonMapDocument(existing.mapChunks[0], existing.siteRoot).document });
+            document: existingDoc });
         return existingResult(existing);
     }
 
@@ -478,6 +481,7 @@ async function runCreateAreaMap(rawArgs, context) {
     let topologyIssues = [];
     for (let attempt = 0; attempt <= MAX_CORRECTION_ATTEMPTS; attempt++) {
         renewLease(context);
+        context.reportProgress?.(attempt ? 'topology-correction' : 'topology');
         let output = '';
         try {
             output = await collectModelText(provider, {
@@ -527,6 +531,7 @@ async function runCreateAreaMap(rawArgs, context) {
     let placementIssues = [];
     for (let attempt = 0; attempt <= MAX_CORRECTION_ATTEMPTS; attempt++) {
         renewLease(context);
+        context.reportProgress?.(attempt ? 'placement-correction' : 'placement');
         let output = '';
         try {
             output = await collectModelText(provider, {
@@ -562,6 +567,7 @@ async function runCreateAreaMap(rawArgs, context) {
     if (!completedMap) {
         throw mapArchitectFailure(`The architect produced valid topology but could not place valid contents after ${MAX_CORRECTION_ATTEMPTS + 1} attempts. Nothing was saved. Problems: ${conciseIssues(placementIssues)}`);
     }
+    context.reportProgress?.('save');
     const plan = prepareArchitectMap({
         lore,
         prefix: settings.routerCampaignPrefix,

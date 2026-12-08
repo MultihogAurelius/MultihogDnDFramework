@@ -156,7 +156,7 @@ export async function readCampaignLoreManifest(options = {}) {
             label: row.entry.comment || row.entry.key?.[0] || id,
             keys: row.entry.key || [], content: row.entry.content,
             is_active: active.has(id), is_pinned: pinned.has(id),
-            has_dungeon_map: Boolean(getDungeonMapAttachment(row.entry)),
+            has_dungeon_map: Boolean(row.hasMap ?? getDungeonMapAttachment(row.entry)),
             [MANIFEST_TARGET]: Object.freeze({ ...reader.context, id, revision: catalog.scopeState.revision,
                 entryRevision: editTargets.get(id).revision, bookId: editTargets.get(id).bookId, bookRevision: editTargets.get(id).bookRevision }) };
     });

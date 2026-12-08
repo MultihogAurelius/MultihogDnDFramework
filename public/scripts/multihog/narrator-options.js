@@ -18,7 +18,7 @@ const nativeDefinitions = [
     ['#rpg_quests_deadlines', 'questsDeadlines'], ['#rpg_quests_frustration', 'questsFrustration'], ['#rpg_quests_show_archive', 'questsShowArchive'],
 ];
 const mappingTag = 'dungeon_reality_and_hidden_mapping';
-const mappingTitle = 'Alpha: builds persistent district-scale settlements and room-scale dungeons or significant interiors. Settlement buildings remain assets unless CreateAreaMap explicitly promotes them. Expect sharp edges.';
+const mappingTitle = 'Builds persistent district-scale settlements and room-scale dungeons or significant interiors. Settlement buildings remain assets unless CreateAreaMap explicitly promotes them.';
 export function readNarratorOptions({ read = readStateComponent, identity = getChatIdentity } = {}) {
     const chat = identity(); if (chat.state !== 'loaded' || !chat.chatId) return { available: false, values: {} };
     const campaign = read('campaign-config', { chatId: chat.chatId, fields: ['syspromptModules', 'setup', 'npcRelationshipBars'] });

@@ -33,6 +33,14 @@ function fixture(overrides = {}) {
 }
 
 describe('foreground generation session', () => {
+    test('shows the map tool phase in chat while the Narrator waits', () => {
+        const run = { ...running(), jobs: [{ id: 'narrator', status: 'running', attempts: 2 }],
+            activity: [{ jobId: 'narrator', attempt: 2, source: 'map-architect', stage: 'placement' }] };
+        expect(describeGenerationSession({ run })).toMatchObject({ icon: 'fa-screwdriver-wrench',
+            text: 'Map Architect · Populating the map…' });
+        run.jobs[0].attempts = 3;
+        expect(describeGenerationSession({ run }).text).toBe('Narrator is generating…');
+    });
     test('reload discovers a draft without starting or duplicating a user message', async () => {
         const f = fixture({ discover: jest.fn(async () => running()) });
         await f.session.open();
@@ -50,6 +58,21 @@ describe('foreground generation session', () => {
         expect(f.view.onSnapshot.mock.calls.map(call => call[1].renderMessage)).toEqual([false, false]);
         expect(f.view.onBusy).not.toHaveBeenCalled();
         f.session.detach();
+    });
+
+    test('saved reply progress is hidden by default and opt-in without hiding failures', async () => {
+        const run = { ...committed(), jobs: [{ kind: 'state-tracker', required: true, status: 'running' }] };
+        const hidden = fixture({ discover: async () => run });
+        await hidden.session.open();
+        expect(hidden.view.onStatus).toHaveBeenLastCalledWith({ kind: 'idle', actions: [] }, run);
+        hidden.streams[0].push(blocked()); await tick();
+        expect(hidden.view.onStatus).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'blocked', actions: ['retry', 'continue-stale'] }), blocked());
+        hidden.session.detach();
+
+        const visible = fixture({ discover: async () => run, showReplySaved: () => true });
+        await visible.session.open();
+        expect(visible.view.onStatus).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'working', text: 'Reply saved. Processing turn: state-tracker' }), run);
+        visible.session.detach();
     });
 
     test('submission unlocks on durable reply, still observes the required jobs, and preserves hand edits', async () => {
@@ -79,6 +102,44 @@ describe('foreground generation session', () => {
         expect(f.view.onQueued).not.toHaveBeenCalled();
         expect(f.view.onStatus).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'blocked' }), blocked());
         f.session.detach();
+    });
+
+    test('a manual Tracker request shows the known blocker and keeps following it', async () => {
+        const run = { ...committed(), jobs: [{ kind: 'lorebook-agent', required: true, status: 'running' }] };
+        const f = fixture({ discover: async () => run, startTracker: jest.fn() });
+        await f.session.open();
+
+        await expect(f.session.submitTracker({})).rejects.toMatchObject({ code: 'GENERATION_IN_PROGRESS' });
+        expect(f.transport.startTracker).not.toHaveBeenCalled();
+        expect(f.streams[0].close).not.toHaveBeenCalled();
+        expect(f.view.onStatus).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'working',
+            text: 'State Tracker couldn’t start. The previous reply is saved. Lorebook Agent is still running.' }), run);
+
+        f.streams[0].push({ ...run, status: 'finalized' });
+        await tick();
+        expect(f.view.onStatus).toHaveBeenLastCalledWith({ kind: 'idle', actions: [] }, expect.objectContaining({ status: 'finalized' }));
+        f.session.detach();
+    });
+
+    test('a Tracker 409 from a newly discovered barrier shows recovery actions instead of Reconnect', async () => {
+        const run = { ...blocked(), jobs: [{ kind: 'lorebook-agent', required: true, status: 'failed',
+            error: { message: 'Provider sent invalid completion data.' } }] };
+        const error = Object.assign(new Error('Unresolved generation'), { code: 'GENERATION_IN_PROGRESS' });
+        const f = fixture({ startTracker: jest.fn(async () => { throw error; }), discover: async () => run });
+
+        await expect(f.session.submitTracker({})).rejects.toMatchObject({ code: 'GENERATION_IN_PROGRESS' });
+        expect(f.transport.startTracker).toHaveBeenCalledTimes(1);
+        expect(f.view.onStatus).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'blocked',
+            actions: ['retry', 'continue-stale'], failures: [{ kind: 'Lorebook Agent', message: 'Provider sent invalid completion data.' }] }), run);
+        f.session.detach();
+    });
+
+    test('an automatic retry remains visible with optional saved-reply progress turned off', () => {
+        const run = { ...committed(), jobs: [{ kind: 'lorebook-agent', required: true, status: 'waiting_retry',
+            error: { message: 'Provider sent invalid completion data.' } }] };
+
+        expect(describeGenerationSession({ run })).toMatchObject({ kind: 'working',
+            text: 'The previous reply is saved. Waiting to retry Lorebook Agent.', actions: ['stop'], stopLabel: 'Stop remaining work' });
     });
 
     test('late HTTP drafts cannot rewind a newer SSE checkpoint or unselect a committed reply', async () => {
@@ -176,6 +237,17 @@ describe('foreground generation session', () => {
         f.session.detach();
     });
 
+    test('a manual task that finishes before Stop is acknowledged is reported as completed', async () => {
+        const run = { ...running(), mode: 'manual', agentKind: 'lorebook-agent' };
+        const finalized = { ...run, status: 'finalized' };
+        const f = fixture({ discover: async () => run, abort: async () => ({ aborted: false }), read: async () => finalized });
+        await f.session.open();
+
+        expect(await f.session.act('stop')).toBe(false);
+        expect(f.view.onStatus).toHaveBeenLastCalledWith({ kind: 'idle', actions: [] }, finalized);
+        f.session.detach();
+    });
+
     test('Stop before the first snapshot uses the queue acknowledgement revision and prevents a concurrent submission', async () => {
         const acknowledged = deferred(), viewer = stream();
         const f = fixture({ start: jest.fn(async () => ({ ...viewer, runId: 'run-A', chatId: 'A', revision: 7,
@@ -213,6 +285,21 @@ describe('foreground generation session', () => {
         f.session.detach();
     });
 
+    test('Reconnect shows progress and blocks a second click while checking turn status', async () => {
+        const pending = deferred();
+        const discover = jest.fn().mockRejectedValueOnce(new Error('Offline')).mockReturnValueOnce(pending.promise);
+        const f = fixture({ discover });
+        await f.session.open();
+
+        const reconnecting = f.session.act('reconnect');
+        expect(f.view.onStatus).toHaveBeenCalledWith(expect.objectContaining({ text: 'Reconnecting to turn status…', disabled: true }), null);
+        expect(await f.session.act('reconnect')).toBe(false);
+        pending.resolve(null);
+        expect(await reconnecting).toBe(true);
+        expect(f.view.onStatus).toHaveBeenLastCalledWith({ kind: 'idle', actions: [] }, null);
+        f.session.detach();
+    });
+
     test('Narrator and prompt failures cannot be waived; browser tool waits are explicit', () => {
         const run = { ...blocked(), jobs: [{ id: 'narrator', kind: 'narrator', required: true, status: 'failed' }] };
         expect(describeGenerationSession({ run }).actions).toEqual(['retry']);
@@ -220,16 +307,52 @@ describe('foreground generation session', () => {
             .toMatchObject({ kind: 'client-tool', actions: ['stop'] });
     });
 
-    test('rebuild status summarizes repeated jobs and cannot waive a missing context', () => {
+    test('rebuild status summarizes repeated jobs, offers Stop, and cannot waive a missing context', () => {
         const run = { ...committed(), mode: 'rebuild', jobs: [
             { id: 'one', kind: 'state-tracker', required: true, status: 'queued' },
             { id: 'two', kind: 'state-tracker', required: true, status: 'queued' },
         ] };
-        expect(describeGenerationSession({ run }).text).toBe('Rebuilding campaign state: 2 required jobs remain (state-tracker).');
+        expect(describeGenerationSession({ run })).toMatchObject({
+            text: 'Rebuilding campaign state: 2 required jobs remain (state-tracker).',
+            actions: ['stop'],
+            stopLabel: 'Stop rebuild',
+        });
         const failed = { ...run, status: 'barrier_failed', jobs: [
             { id: 'context', kind: 'derived-rebuild-context', required: true, status: 'failed' },
         ] };
-        expect(describeGenerationSession({ run: failed })).toMatchObject({ text: 'Campaign rebuild failed; the next generation is blocked.', actions: ['retry'] });
+        expect(describeGenerationSession({ run: failed })).toMatchObject({
+            text: 'Campaign rebuild failed; the next generation is blocked.',
+            actions: ['retry', 'stop'],
+            stopLabel: 'Stop rebuild',
+        });
+    });
+
+    test('stopping a committed post-turn run requests post-turn cancellation and stopping a rebuild never redraws messages', async () => {
+        const postTurn = { ...committed(), jobs: [{ id: 'tracker', kind: 'state-tracker', required: true, status: 'running' }] };
+        const f = fixture({
+            discover: async () => postTurn,
+            read: async () => ({ ...postTurn, status: 'aborted' }),
+        });
+        await f.session.open();
+        expect(await f.session.act('stop')).toBe(true);
+        expect(f.transport.abort).toHaveBeenCalledWith('run-A', {
+            expectedRevision: 3, mutationId: expect.any(String), cancelPostTurn: true,
+        });
+        expect(f.view.onSnapshot.mock.calls.every(([, options]) => options.renderMessage === false)).toBe(true);
+        f.session.detach();
+
+        const rebuild = { ...committed(), mode: 'rebuild', jobs: [{ id: 'tracker', kind: 'state-tracker', required: true, status: 'running' }] };
+        const r = fixture({
+            discover: async () => rebuild,
+            read: async () => ({ ...rebuild, status: 'aborted' }),
+        });
+        await r.session.open();
+        expect(await r.session.act('stop')).toBe(true);
+        expect(r.transport.abort).toHaveBeenCalledWith('run-A', {
+            expectedRevision: 3, mutationId: expect.any(String),
+        });
+        expect(r.view.onSnapshot.mock.calls.every(([, options]) => options.renderMessage === false)).toBe(true);
+        r.session.detach();
     });
 
     test('manual tasks are not presented as Narrator replies even when bound to a selected variant', () => {

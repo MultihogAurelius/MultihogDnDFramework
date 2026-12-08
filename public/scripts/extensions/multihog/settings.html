@@ -67,6 +67,7 @@
                         <label style="font-size: 0.82em; opacity: 0.75; margin-top: 4px;">Visual Theme</label>
                         <select id="rpg_tracker_theme_select" class="text_pole">
                             <option value="rt-theme-native">Match ST UI</option>
+                            <option value="rt-theme-light">Light</option>
                             <option value="rt-theme-hacker">Hacker</option>
                             <option value="rt-theme-fantasy">Fantasy</option>
                             <option value="rt-theme-hologram">Hologram</option>
@@ -74,6 +75,11 @@
                             <option value="rt-theme-cherry">Cherry Blossom</option>
                             <option value="rt-theme-custom">✨ Custom (AI Wizard)</option>
                         </select>
+                        <div id="rpg_tracker_light_brightness_row">
+                            <label for="rpg_tracker_light_brightness">Light theme brightness</label>
+                            <output for="rpg_tracker_light_brightness" id="rpg_tracker_light_brightness_value">100%</output>
+                            <input type="range" id="rpg_tracker_light_brightness" min="75" max="100" step="1" value="100" disabled>
+                        </div>
                         <label class="checkbox_label" style="margin-top: 4px;">
                             <input id="rpg_tracker_daynight_cycle" type="checkbox" />
                             <span>Day/Night Cycle</span>
@@ -221,15 +227,16 @@
                             <div style="display: flex; align-items: center; gap: 8px; padding-left: 4px; margin-top: 4px;">
                                 <label style="font-size: 0.82em; opacity: 0.75; white-space: nowrap;">Generator Source
                                     <i class="fa-solid fa-circle-question interactable"
-                                        title="First-party image generation runs as a durable server job. Third-party image extensions remain separate and are not invoked by Multihog."></i>
+                                        title="Choose Pollinations.ai or SillyTavern's native Image Generation extension (uses whichever backend is configured in SillyTavern's Image Generation settings). Both run as durable server jobs."></i>
                                 </label>
                                 <select id="rpg_portrait_generator_source" class="text_pole" style="font-size: 0.82em; padding: 2px 4px; height: 24px; flex: 1;">
-                                    <option value="native" disabled>Native extension (unsupported)</option>
+                                    <option value="native">Native Image Generation extension</option>
                                     <option value="pollinations">Pollinations.ai</option>
                                 </select>
                                 <button id="multihog_image_jobs" type="button" class="menu_button">Image jobs</button>
                             </div>
 
+                            <div id="rpg_tracker_native_group" style="display: none; margin-bottom: 6px; padding-left: 4px;"><small style="opacity:0.65;">Uses the backend (ComfyUI, SD WebUI, NovelAI, OpenAI, Google, etc.) and dimensions configured in SillyTavern's native Image Generation extension settings.</small></div>
                             <div id="rpg_tracker_pollinations_group" style="display: none; margin-bottom: 6px; padding-left: 4px;">
                                 <label style="font-size: 0.82em; opacity: 0.75; display: block; margin-bottom: 3px;">Pollinations API Key
                                     <i class="fa-solid fa-circle-question interactable"
@@ -302,6 +309,10 @@
                                     Scene art in the Lorebook Agent — location tree thumbnails, wide detail images, and Visuals/Map. Off by default.
                                 </div>
                                 <div id="rpg_loc_images_standard_group" class="rt-loc-settings-section">
+                                    <label class="checkbox_label">
+                                        <input id="rpg_tracker_portrait_auto_apply_location_background" type="checkbox" />
+                                        <span>Use the current location image as the chat background</span>
+                                    </label>
                                     <div id="rpg_loc_images_standard_core">
                                         <label class="checkbox_label">
                                             <input id="rpg_tracker_location_images" type="checkbox" />
@@ -459,8 +470,12 @@
                                     <span>Debug Mode</span>
                                 </label>
                                 <small style="display: block; margin: 2px 0 8px; opacity: 0.65; font-size: 0.78em; line-height: 1.25;">
-                                    To inspect Tracker / Map Architect / Map Evolution prompts and replies, open the wand menu and choose <b>Multihog Context Debugger</b>.
+                                    To inspect retained Narrator prompts and replies, open the wand menu and choose <b>Multihog Context Debugger</b>.
                                 </small>
+                                <label class="checkbox_label">
+                                    <input id="rpg_tracker_debug_reply_saved" type="checkbox" />
+                                    <span>Show “Reply saved” progress banner</span>
+                                </label>
                                 <label class="checkbox_label">
                                     <input id="rpg_tracker_auto_reset_prompts" type="checkbox" />
                                     <span>Auto-Update Prompts on Upgrade</span>
@@ -653,7 +668,7 @@
                                 <label class="checkbox_label"><input type="checkbox" id="rpg_sysprompt_mod_random_events" /><span>🌍 Random Event Rolls</span></label>
                                 <label class="checkbox_label"><input type="checkbox" id="rpg_sysprompt_mod_resting" /><span>💤 Resting Restrictions (=&gt;9h between rests)</span></label>
                                 <label class="checkbox_label"><input type="checkbox" id="rpg_sysprompt_mod_party_bench" /><span>⛺ Benched Party</span></label>
-                                <label class="checkbox_label" title="Alpha: builds district-scale settlements and room-scale dungeons or significant interiors. Settlement buildings remain assets unless CreateAreaMap explicitly promotes them. Expect sharp edges."><input type="checkbox" id="rpg_sysprompt_mod_dungeon_reality_and_hidden_mapping" /><span>🗺️ Persistent Maps (Alpha)</span></label>
+                                <label class="checkbox_label" title="Builds district-scale settlements and room-scale dungeons or significant interiors. Settlement buildings remain assets unless CreateAreaMap explicitly promotes them."><input type="checkbox" id="rpg_sysprompt_mod_dungeon_reality_and_hidden_mapping" /><span>🗺️ Persistent Maps</span></label>
                                 <div style="display:flex;align-items:center;gap:4px;">
                                 <label class="checkbox_label" style="flex:1;" title="Injects CYOA choice instructions (and active pacing tags) into the user-message context every turn, just above the RNG queue — not into Main system prompt. Prior CYOA/pacing copies are stripped first."><input type="checkbox" id="rpg_sysprompt_mod_cyoa_mode" /><span>🧭 CYOA Mode (action choices every turn)</span></label>
                                 <button id="rpg_cyoa_settings_btn" class="menu_button interactable" style="padding:1px 7px;font-size:11px;flex-shrink:0;" title="CYOA Settings"><i class="fa-solid fa-gear"></i></button>
@@ -864,7 +879,7 @@
                     </div>
                     <button id="rpg_tracker_manage_display_groups" class="menu_button interactable rt-tag-library-button" aria-label="Open Display Groups manager" title="Configure global, display-only module bundles. This never changes prompts, memo blocks, activation, scope, or Wizard Game Systems.">
                         <span class="rt-tag-library-icon" aria-hidden="true"><i class="fa-solid fa-layer-group"></i></span>
-                        <span class="rt-tag-library-copy"><span>Display Groups <small style="color:#ffc45c;">BETA</small></span><small>Shared display-only headers</small></span>
+                        <span class="rt-tag-library-copy"><span>Display Groups</span><small>Shared display-only headers</small></span>
                         <span class="rt-tag-library-sparkle" aria-hidden="true">&#10022;</span>
                     </button>
 
@@ -1352,7 +1367,7 @@
                             <div class="inline-drawer-content">
                                 <div class="flex-container flexFlowColumn gap-1">
                                     <div style="font-size: 0.8em; opacity: 0.72; line-height: 1.4;">
-                                        Separate from occupancy. Advances mapped sites off-screen on in-world time. During an ordinary interval, site-exit, or manual pass, each map also interprets any relevant unconsumed World Report prose. Reports never trigger an immediate map fan-out. Uses the Map Evolution connection. Prefer a fast model — Evolution can tick several sites in one turn.
+                                        Separate from occupancy. Advances mapped sites off-screen on in-world time. During an ordinary interval, site-exit, or manual pass, each map also interprets any relevant unconsumed World Report prose. Reports never trigger an immediate map fan-out. Uses the Map Evolution connection.
                                     </div>
                                     <label class="checkbox_label">
                                         <input id="rpg_map_evolution_enabled" type="checkbox" checked />

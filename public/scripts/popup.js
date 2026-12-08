@@ -99,7 +99,7 @@ const showPopupHelper = {
      * Asynchronously displays an input popup with the given header and text, and returns the user's input.
      *
      * @param {string?} header - The header text for the popup.
-     * @param {string?} [text] - The main text for the popup.
+     * @param {string|HTMLElement|null} [text] - The main content for the popup.
      * @param {string} [defaultValue=''] - The default value for the input field.
      * @param {PopupOptions} [popupOptions={}] - Options for the popup.
      * @return {Promise<string?>} A Promise that resolves with the user's input.
@@ -118,7 +118,7 @@ const showPopupHelper = {
      * Asynchronously displays a confirmation popup with the given header and text, returning the clicked result button value.
      *
      * @param {string?} header - The header text for the popup.
-     * @param {string?} [text] - The main text for the popup.
+     * @param {string|HTMLElement|null} [text] - The main content for the popup.
      * @param {PopupOptions} [popupOptions={}] - Options for the popup.
      * @return {Promise<POPUP_RESULT?>} A Promise that resolves with the result of the user's interaction.
      */
@@ -133,7 +133,7 @@ const showPopupHelper = {
      * Asynchronously displays a text popup with the given header and text, returning the clicked result button value.
      *
      * @param {string?} header - The header text for the popup.
-     * @param {string?} text - The main text for the popup.
+     * @param {string|HTMLElement|null} text - The main content for the popup.
      * @param {PopupOptions} [popupOptions={}] - Options for the popup.
      * @return {Promise<POPUP_RESULT?>} A Promise that resolves with the result of the user's interaction.
      */
@@ -891,11 +891,18 @@ export class PopupUtils {
      * Builds popup content with header and text below
      *
      * @param {string?} header - The header to be added to the text
-     * @param {string?} text - The main text content
+     * @param {string|HTMLElement|null} text - The main content
      */
     static BuildTextWithHeader(header, text) {
         if (!header) {
             return text;
+        }
+        if (text instanceof HTMLElement) {
+            const content = document.createElement('div');
+            const heading = document.createElement('h3');
+            heading.innerHTML = header;
+            content.append(heading, text);
+            return content;
         }
         return `<h3>${header}</h3>
             ${text ?? ''}`; // Convert no text to empty string

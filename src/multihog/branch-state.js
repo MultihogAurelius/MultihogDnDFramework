@@ -3,6 +3,9 @@ import sanitize from 'sanitize-filename';
 import { isDeepStrictEqual } from 'node:util';
 import { ChatStateError } from '../chat-state/errors.js';
 import { reserveLoreEntryIds } from '../lorebooks/entry-ids.js';
+import { orderSnapshotsForRestore } from '../lorebooks/location-tree.js';
+import { readEntryFields, roleForExtra, writeEntryFields } from '../lorebooks/entity-fields.js';
+import { readStoredMap, writeStoredMap } from '../lorebooks/map-store.js';
 import { applyVariantDerivedState, readVariantEffect, writeBranchVariantEffect, variantEffectNeedsRebuild } from './variant-effects.js';
 import { rebuildProfile } from './derived-rebuild.js';
 import { pruneVariantEffectData } from './effect-retention.js';
@@ -65,10 +68,21 @@ export function captureBranchBaseline(database, { chatId, boundary, boundaryVari
             .map(row => ({ name: row.component_name, value: JSON.parse(row.payload) }));
         const scopeId = String(components.find(row => row.name === 'campaign-config')?.value.lorebookScopeId || chatId);
         const scope = database.prepare('SELECT state_json FROM scope_state WHERE scope_id = ?').get(scopeId);
-        const books = database.prepare(`SELECT b.* FROM lorebooks b JOIN scope_books s ON s.lorebook_id = b.id
+        const idToPublicId = new Map();
+        const rawBooks = database.prepare(`SELECT b.* FROM lorebooks b JOIN scope_books s ON s.lorebook_id = b.id
             WHERE s.scope_id = ? ORDER BY b.id`).all(scopeId).map(book => ({ ...book,
-            entries: database.prepare('SELECT * FROM entries WHERE lorebook_id = ? ORDER BY uid').all(book.id)
-                .map(entry => ({ ...entry, keywords: database.prepare('SELECT * FROM entry_keywords WHERE entry_id = ? ORDER BY kind, ordinal').all(entry.id) })) }));
+            entries: database.prepare('SELECT * FROM entries WHERE lorebook_id = ? ORDER BY uid').all(book.id) }));
+        for (const book of rawBooks) for (const entry of book.entries) idToPublicId.set(Number(entry.id), entry.public_id);
+        const books = rawBooks.map(book => ({
+            ...book,
+            entries: book.entries.map(entry => ({
+                ...entry,
+                parentPublicId: entry.parent_id == null ? null : (idToPublicId.get(Number(entry.parent_id)) || null),
+                fields: readEntryFields(database, entry.id),
+                map: readStoredMap(database, entry.id),
+                keywords: database.prepare('SELECT * FROM entry_keywords WHERE entry_id = ? ORDER BY kind, ordinal').all(entry.id),
+            })),
+        }));
         const effects = database.prepare(`SELECT m.message_id, v.id AS variant_id, v.payload_json, v.source_run_id, slot.swipe_id,
             CASE WHEN m.ordinal = ? AND ? IS NOT NULL THEN v.id = ? ELSE s.variant_id = v.id END AS selected,
             e.invalidated_at FROM chat_messages m
@@ -159,15 +173,31 @@ export function cloneBranchState(database, { baseline, targetChatId, name, mutat
         const bookId = Number(result.lastInsertRowid);
         sourceBookIds[book.id] = bookId;
         database.prepare('INSERT INTO scope_books(scope_id, lorebook_id, created_at) VALUES (?, ?, ?)').run(targetChatId, bookId, now);
-        for (const entry of book.entries) {
-            const publicId = entryMap[entry.public_id];
-            const extra = remap(JSON.parse(entry.extra_json));
-            database.prepare(`INSERT INTO entries(id, public_id, id_prefix, lorebook_id, uid, category, label,
-                normalized_label, content, extra_json, revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`)
-                .run(numericMap[entry.public_id], publicId, entry.id_prefix, bookId, entry.uid, entry.category,
-                    entry.label, entry.normalized_label, remap(entry.content), JSON.stringify(extra), now, now);
-            for (const keyword of entry.keywords) database.prepare(`INSERT INTO entry_keywords(entry_id, kind, ordinal, value, normalized_value)
-                VALUES (?, ?, ?, ?, ?)`).run(numericMap[entry.public_id], keyword.kind, keyword.ordinal, keyword.value, keyword.normalized_value);
+    }
+    const allClonedEntries = orderSnapshotsForRestore(baseline.books.flatMap(book => book.entries.map(entry => ({
+        ...entry,
+        publicId: entry.public_id,
+        bookId: sourceBookIds[book.id],
+    }))));
+    for (const entry of allClonedEntries) {
+        const publicId = entryMap[entry.public_id];
+        const extra = remap(JSON.parse(entry.extra_json));
+        const nextParentId = entry.parentPublicId ? numericMap[entry.parentPublicId] ?? null : null;
+        const role = entry.role || roleForExtra(extra);
+        database.prepare(`INSERT INTO entries(id, public_id, id_prefix, lorebook_id, uid, category, role, label,
+            normalized_label, parent_id, content, extra_json, revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`)
+            .run(numericMap[entry.public_id], publicId, entry.id_prefix, entry.bookId, entry.uid, entry.category, role,
+                entry.label, entry.normalized_label, nextParentId, remap(entry.content), JSON.stringify(extra), now, now);
+        for (const keyword of entry.keywords) database.prepare(`INSERT INTO entry_keywords(entry_id, kind, ordinal, value, normalized_value)
+            VALUES (?, ?, ?, ?, ?)`).run(numericMap[entry.public_id], keyword.kind, keyword.ordinal, keyword.value, keyword.normalized_value);
+        if (Array.isArray(entry.fields) && entry.fields.length) {
+            writeEntryFields(database, numericMap[entry.public_id], entry.fields.map(item => ({ key: item.key, value: remap(item.value) })));
+        }
+        if (entry.map) {
+            const hosting = entry.map.hostEntryPublicId
+                ? { hostEntryId: numericMap[entry.map.hostEntryPublicId] ?? null, hostAreaId: entry.map.hostAreaId || null }
+                : null;
+            writeStoredMap(database, numericMap[entry.public_id], remap(entry.map.document), entry.map.operationIds, hosting);
         }
     }
     database.prepare('INSERT INTO scope_state(scope_id, state_json, revision, updated_at) VALUES (?, ?, 1, ?)')
@@ -202,6 +232,10 @@ export function cloneBranchState(database, { baseline, targetChatId, name, mutat
             for (const side of ['before', 'after']) if (field[side]) {
                 nextField[side].id = numericMap[oldId];
                 nextField[side].publicId = entryMap[oldId];
+                if (field[side].parentPublicId) nextField[side].parentId = numericMap[field[side].parentPublicId] ?? nextField[side].parentId;
+                if (field[side].map?.hostEntryPublicId) {
+                    nextField[side].map.hostEntryId = numericMap[field[side].map.hostEntryPublicId] ?? nextField[side].map.hostEntryId;
+                }
             }
         }
         writeBranchVariantEffect(database, { chatId: targetChatId, variantId, effect, now });

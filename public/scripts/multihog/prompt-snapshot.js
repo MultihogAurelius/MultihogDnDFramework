@@ -17,11 +17,12 @@ import {
 import { buildNarrativeModeTags, hasInjectableNarrativePacing } from '../extensions/multihog/src/state/narrative-pacing.js';
 import {
     isCyoaEnabled,
-    isEffectiveSectionEnabled,
     isLocationMappingEnabled,
     isLorebookAgentRuntimeActive,
 } from '../extensions/multihog/src/state/section-enabled.js';
 import { MULTIHOG_COMPONENTS } from './schema-registry.js';
+import { resolvePromptSettings } from './managed-main.js';
+import { RNG_DEFAULTS } from './rng-configuration-contract.js';
 
 export const RNG_QUEUE_LEN = 12;
 export const RNG_QUEUE_VERSION = 'v7.0';
@@ -49,8 +50,18 @@ function componentValue(snapshot, name) {
     return asObject(asObject(snapshot.components?.[name]).value);
 }
 
+function resolveCyoa(settings) {
+    const resolved = resolvePromptSettings({ enabled: settings.enabled, syspromptModules: settings.syspromptModules,
+        cyoaConfig: settings.cyoaConfig, syspromptSnippetDatabase: settings.syspromptSnippetDatabase, setup: settings.setup });
+    if (!Object.hasOwn(settings, 'syspromptSnippetDatabase') && settings.customSyspromptLibrary) {
+        resolved.customSyspromptLibrary = settings.customSyspromptLibrary;
+    }
+    return resolved;
+}
+
 export function mergeSnapshotSettings(snapshot) {
     const settings = {
+        ...RNG_DEFAULTS,
         ...componentValue(snapshot, MULTIHOG_COMPONENTS.GLOBAL_CONFIG),
         ...componentValue(snapshot, MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG),
         ...componentValue(snapshot, MULTIHOG_COMPONENTS.TRACKER),
@@ -221,7 +232,10 @@ function formatLore(snapshot, settings) {
 
 function formatMaps(snapshot, settings) {
     if (!isLocationMappingEnabled(settings)) return '';
-    const sites = asObject(asObject(settings.dungeonReality).sites);
+    const sites = {
+        ...asObject(asObject(settings.dungeonReality).sites),
+        ...asObject(asObject(snapshot.lore).maps),
+    };
     const chat = chatPayloads(snapshot);
     const currentLocation = findLatestDungeonLocation(chat);
     const parts = [buildMappedSitesInjection(sites)];
@@ -297,9 +311,10 @@ export function composePromptContributions(snapshot, options = {}) {
         add('player-character', formatPlayerCharacter(settings.playerCharacter));
         add('npc-relations', formatRelations(settings, source));
     }
-    if (enabled || isCyoaEnabled(settings) || hasInjectableNarrativePacing(settings.narrativePacing)) {
+    if (enabled || hasInjectableNarrativePacing(settings.narrativePacing)) {
         add('narrative-pacing', buildNarrativeModeTags(settings.narrativePacing));
-        if (isCyoaEnabled(settings)) add('cyoa', buildCyoaModeBlock(settings.cyoaConfig || {}));
+        const cyoa = resolveCyoa(settings);
+        if (isCyoaEnabled(cyoa)) add('cyoa', buildCyoaModeBlock(cyoa.cyoaConfig));
     }
     const rng = {};
     if (enabled && settings.rngEnabled && (!settings.diceFunctionTool || isCombatActive(memo))) {
@@ -381,7 +396,7 @@ export function composeNarratorMessages(promptSnapshot, options = {}) {
     if (system.length) messages.push({ role: 'system', content: joinContents(system) });
     const settings = mergeSnapshotSettings(snapshot);
     const rawHistory = chatMessages(snapshot, options.resolveMedia);
-    const history = isEffectiveSectionEnabled('CYOA_mode', settings) && settings.cyoaConfig?.stripOldChoicesFromPrompt !== false
+    const history = userCore.some(item => item.kind === 'cyoa') && settings.cyoaConfig?.stripOldChoicesFromPrompt !== false
         ? stripSupersededChoicesFromChatPrompt(rawHistory) : rawHistory;
     const userIndex = lastUserIndex(history);
     if (userCore.length && userIndex >= 0) {

@@ -124,12 +124,12 @@ describe('server-owned utility generation', () => {
 
     function npcEditorFixture() {
         const seeded = lore.commitEntries({ scopeId: chat.chatId, mutationId: 'npc-editor-seed', operations: [{ op: 'create', book: 'Campaign NPCs', category: 'NPC',
-            entry: { uid: 0, comment: 'Sera', key: ['Sera', 'Captain'], keysecondary: ['ship'], content: '[CORE]Brave captain.[/CORE]',
+            fields: { Overview: 'Brave captain.' }, entry: { uid: 0, comment: 'Sera', key: ['Sera', 'Captain'], keysecondary: ['ship'], content: '',
                 extensions: { rpgCategory: 'NPC', unrelated: { keep: true } }, unknown: 'preserve' } }] });
         const read = { chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken, entryId: seeded.created[0].id };
         const snapshot = chats.readNpcEditorEntry(read);
         return { read, snapshot, commit: { ...read, expectedEntryRevision: snapshot.entry.revision, expectedBookRevision: snapshot.entry.bookRevision,
-            expectedScopeRevision: snapshot.scopeRevision, content: '[CORE]Patient captain.[/CORE]', mutationId: 'npc-editor-save' } };
+            expectedScopeRevision: snapshot.scopeRevision, content: 'Patient chronicle.', fields: { Overview: 'Patient captain.' }, mutationId: 'npc-editor-save' } };
     }
 
     test('NPC edits freeze compact scoped entry context and return validated previews without lore writes', async () => {
@@ -142,17 +142,17 @@ describe('server-owned utility generation', () => {
         expect(frozen.messages[1].content).toContain('Brave captain.');
         expect(frozen.inputRevisions.npcEntry).toMatchObject({ id: entry.id, revision: entry.revision });
         expect(() => multihog.queueUtilityRun({ ...input, mutationId: 'forged-npc', intent: { ...input.intent, content: 'Forged browser body' } })).toThrow(expect.objectContaining({ code: 'INVALID_NPC_EDIT_INTENT' }));
-        const provider = { async *dispatch() { yield { type: 'delta', text: '[CORE]Patient captain.[/CORE]' }; yield { type: 'done' }; } };
+        const provider = { async *dispatch() { yield { type: 'delta', text: 'Patient captain.' }; yield { type: 'done' }; } };
         const coordinator = new GenerationCoordinator(multihog, { chats, directories, provider, readSecret: () => 'secret-value', pollIntervalMs: 1_000_000 });
         coordinator.runOnce(); await coordinator.waitForIdle();
-        expect(multihog.getUtilityRun(queued.runId)).toMatchObject({ status: 'succeeded', output: { bio: '[CORE]Patient captain.[/CORE]' } });
-        expect(lore.readEntries([entry.id])[0].entry.content).toBe('[CORE]Brave captain.[/CORE]');
+        expect(multihog.getUtilityRun(queued.runId)).toMatchObject({ status: 'succeeded', output: { bio: 'Patient captain.' } });
+        expect(lore.readEntries([entry.id])[0].renderedCore).toBe('Brave captain.');
     });
 
     function npcCreationRequest(bookName = 'New NPCs') {
         const destination = chats.readNpcCreationTarget({ chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken, bookName });
         return { chatId: chat.chatId, expectedChatRevision: chat.revision, destination, mutationId: 'npc-create',
-            draft: { name: 'Captain Sera', content: '[CORE]Brave captain.[/CORE]', keywords: ['Sera', 'Captain Sera'] } };
+            draft: { name: 'Captain Sera', fields: { Overview: 'Brave captain.' }, content: '', keywords: ['Sera', 'Captain Sera'] } };
     }
 
     function npcGenerationRequest(mode = 'freeform', overrides = {}) {
@@ -304,7 +304,7 @@ describe('server-owned utility generation', () => {
 
     test('invalid NPC creation and a failed component write leave no partial book, activation, history or receipt', () => {
         const input = npcCreationRequest();
-        expect(() => multihog.createNpcEntry({ ...input, draft: { ...input.draft, content: '' } }, lore)).toThrow(expect.objectContaining({ code: 'INVALID_NPC_DRAFT' }));
+        expect(() => multihog.createNpcEntry({ ...input, draft: { ...input.draft, fields: {}, content: '' } }, lore)).toThrow(expect.objectContaining({ code: 'INVALID_NPC_DRAFT' }));
         multihog.database.exec(`CREATE TRIGGER fail_npc_tracker BEFORE INSERT ON multihog_components
             WHEN NEW.component_name = 'tracker' BEGIN SELECT RAISE(ABORT, 'Injected NPC tracker failure'); END;`);
         expect(() => multihog.createNpcEntry(input, lore)).toThrow('Injected NPC tracker failure');

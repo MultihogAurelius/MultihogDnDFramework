@@ -26,11 +26,12 @@ beforeEach(() => {
 afterEach(() => { close(); fs.rmSync(root, { recursive: true, force: true }); });
 test('image preference validation rejects invalid mixed updates without changing other flags', () => {
     const before = state.bootstrap(chat.chatId);
-    for (const values of [{ enablePortraits: 'true' }, { portraitStoryLookback: 101 }, { portraitRealtimeEveryNOutputs: 0 }, { portraitGeneratorSource: 'native' }]) {
+    for (const values of [{ enablePortraits: 'true' }, { portraitStoryLookback: 101 }, { portraitRealtimeEveryNOutputs: 0 }, { portraitGeneratorSource: 'unknown' }]) {
         expect(() => state.commitComponent(input('global-config', { portraitAutoGeneratePlayer: true, ...values })))
             .toThrow(expect.objectContaining({ code: 'INVALID_IMAGE_PREFERENCES' }));
         expect(state.bootstrap(chat.chatId)).toEqual(before);
     }
+    expect(state.commitComponent(input('global-config', { portraitGeneratorSource: 'native' })).value.portraitGeneratorSource).toBe('native');
 });
 test('the coupled scene-art shutdown survives lost acknowledgement and corruption recovery atomically', async () => {
     state.commitComponent(input('global-config', imagePreferenceChange({}, { key: 'portraitAutoGenerateSceneView', value: true })));

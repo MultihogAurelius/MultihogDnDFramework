@@ -9,12 +9,18 @@ export function eligibleLorebookCoreFields(settings, manual) {
 
 const invalid = message => { throw new MultihogStateError(message, 'LOREBOOK_AGENT_INVALID_ACTION', 502); };
 
-function validateFieldValue(content, original, settings) {
-    const headers = new Set([...DEFAULT_NPC_SECTIONS, ...DEFAULT_PC_SECTIONS, ...(settings.npcCoreSections || [])]
-        .map(section => section?.name).filter(name => typeof name === 'string' && name));
-    for (const line of original.split('\n')) {
-        const header = line.trim().match(/^([A-Z][A-Za-z0-9 \/&]+?)\s*:/);
-        if (header) headers.add(header[1].trim());
+function validateFieldValue(content, existingFields, settings) {
+    const headers = new Set([
+        ...DEFAULT_NPC_SECTIONS.map(section => section?.name),
+        ...DEFAULT_PC_SECTIONS.map(section => section?.name),
+        ...(settings.npcCoreSections || []).map(section => section?.name),
+        ...(Array.isArray(existingFields) ? existingFields.map(item => item?.key) : []),
+    ].filter(name => typeof name === 'string' && name));
+    if (!Array.isArray(existingFields)) {
+        for (const line of String(existingFields || '').split('\n')) {
+            const header = line.trim().match(/^([A-Z][A-Za-z0-9 \/&]+?)\s*:/);
+            if (header) headers.add(header[1].trim());
+        }
     }
     const pattern = [...headers].map(header => header.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
     if (pattern && new RegExp(`\\b(?:${pattern})\\s*:`, 'i').test(content)) {
@@ -22,7 +28,10 @@ function validateFieldValue(content, original, settings) {
     }
 }
 
-/** Prepare only explicit fields against the inspected campaign. No persistence or name-based identity. */
+/**
+ * Prepare parameterized field updates (`setFields`) against `entry_fields` for
+ * NPC entries, while keeping the State Tracker's PC card on `patchLabeledSection`.
+ */
 export function prepareLorebookCoreUpdates({ lore, catalog, args, settings, operations, tracker, manual }) {
     const fields = eligibleLorebookCoreFields(settings, manual);
     const updates = [
@@ -32,7 +41,8 @@ export function prepareLorebookCoreUpdates({ lore, catalog, args, settings, oper
     ];
     const removed = new Set(operations.flatMap(op => op.op === 'delete' ? [op.id]
         : op.op === 'consolidate' ? op.targetIds || [] : []));
-    const contents = new Map();
+    const patchById = new Map();
+    const fieldsById = new Map();
     const affected = new Set();
     let pcBio = tracker.value.playerCharacter?.bio || '';
     let pcChanged = false;
@@ -60,32 +70,18 @@ export function prepareLorebookCoreUpdates({ lore, catalog, args, settings, oper
             if (!canonical) invalid('This core field is not eligible for the current pass.');
             item.field = canonical;
         }
-        if (!contents.has(item.id)) {
-            let content = String(lore.readEntries([item.id])[0]?.entry.content || '');
-            for (const operation of operations) {
-                if (operation.id === item.id && operation.op === 'replace') content = operation.content;
-                if (operation.survivorId === item.id && operation.op === 'consolidate') content = operation.content;
-                if (operation.id === item.id && operation.op === 'append') {
-                    const addition = operation.content.trim();
-                    content = content.trimEnd();
-                    if (addition && !content.includes(addition)) content = content ? `${content}\n${addition}` : addition;
-                }
-            }
-            contents.set(item.id, content);
+        if (!fieldsById.has(item.id)) {
+            fieldsById.set(item.id, lore.readEntries([item.id])[0]?.fields || []);
         }
-        const content = contents.get(item.id);
-        const core = content.match(/\[CORE\]([\s\S]*?)\[\/CORE\]/i);
-        if (!core || (content.match(/\[CORE\]/gi) || []).length !== 1) invalid('An NPC core update requires exactly one CORE block.');
-        validateFieldValue(item.content, core[1], settings);
-        const patched = patchLabeledSection(core[1], item.field, item.content, {
-            extraHeaders: (settings.npcCoreSections?.length ? settings.npcCoreSections : DEFAULT_NPC_SECTIONS).map(section => section.name),
-        });
-        if (!patched.ok) invalid(`Could not patch the NPC core field: ${patched.error}`);
-        contents.set(item.id, content.replace(core[0], () => `[CORE]${patched.text}[/CORE]`));
+        const existingFields = fieldsById.get(item.id);
+        validateFieldValue(item.content, existingFields, settings);
+        const patch = patchById.get(item.id) || {};
+        patch[item.field] = item.content.trim();
+        patchById.set(item.id, patch);
         affected.add(item.id);
     }
     return {
-        loreOperations: [...contents].map(([id, content]) => ({ op: 'replace', id, content })),
+        loreOperations: [...patchById].map(([id, patch]) => ({ op: 'setFields', id, patch })),
         trackerOperations: pcChanged ? [{ type: 'set', path: 'playerCharacter.bio', value: pcBio }] : [],
         affectedCoreIds: [...affected],
     };

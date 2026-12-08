@@ -7,6 +7,7 @@ import { executeMapUpdaterJob, MAP_UPDATER_LEASE_MS } from './map-updater-execut
 import { executeMapEvolutionJob, MAP_EVOLUTION_LEASE_MS } from './map-evolution-executor.js';
 import { executeLorebookAgentJob, LOREBOOK_AGENT_LEASE_MS } from './lorebook-agent-executor.js';
 import { redactSecrets, resolveGenerationSecrets } from './provider-dispatch.js';
+import { generationProfileFor } from './generation-profile-selection.js';
 import { executeStateTrackerJob, STATE_TRACKER_LEASE_MS } from './state-tracker-executor.js';
 import { executeUtilityGeneration, UTILITY_GENERATION_LEASE_MS } from './utility-generation-executor.js';
 import { executeImageJob } from './image-job-executor.js';
@@ -38,6 +39,7 @@ export class GenerationCoordinator {
         this.tools = { CreateAreaMap: createCreateAreaMapTool(), ...options.tools };
         this.readSecret = options.readSecret;
         this.imageFetch = options.imageFetch;
+        this.invokeNativeEndpoint = options.invokeNativeEndpoint;
         this.testHooks = options.testHooks || {};
         this.pollIntervalMs = Math.max(25, Number(options.pollIntervalMs) || 100);
         this.timer = null;
@@ -55,9 +57,18 @@ export class GenerationCoordinator {
         if (!(error instanceof MultihogStateError)) {
             return 'Generation failed unexpectedly; details withheld to protect credentials.';
         }
+        if (error.code === 'PROVIDER_SECRET_MISSING') {
+            return 'The selected connection is missing a required API key. Check its saved credential in Connections.';
+        }
+        if (['PROVIDER_SECRET_UNAVAILABLE', 'PROVIDER_SECRET_READER_REQUIRED'].includes(error.code)) {
+            return 'The server could not read the selected connection’s credentials.';
+        }
         try {
             const run = this.repository.getGenerationRun(job.runId);
-            const secrets = resolveGenerationSecrets(this.directories, run.profile?.secretRefs, {
+            const kind = job.kind === 'lorebook-cleanup' ? LOREBOOK_AGENT_JOB_KIND
+                : job.kind === 'world-progression-recheck' ? 'world-progression' : job.kind;
+            const profile = generationProfileFor(run, kind);
+            const secrets = resolveGenerationSecrets(this.directories, profile.secretRefs, {
                 readSecret: this.readSecret,
             });
             return redactSecrets(String(error?.message || error), secrets);
@@ -132,7 +143,9 @@ export class GenerationCoordinator {
                 completed++;
             }
         }
-        if (completed < limit && this.canExecuteNarrator && !this.inFlight.size) {
+        // A slow agent in another campaign must not occupy the Narrator slot.
+        // The per-chat turn barrier still controls which Narrator jobs can be queued.
+        if (completed < limit && this.canExecuteNarrator && ![...this.inFlight.values()].some(job => job.type === NARRATOR_JOB_KIND)) {
             const job = this.repository.claimNextJob({ kinds: [NARRATOR_JOB_KIND], leaseMs: NARRATOR_LEASE_MS });
             if (job) {
                 this.#launchJob(job, executeNarratorJob, 'Narrator', 'NARRATOR_EXECUTION_FAILED');
@@ -332,7 +345,8 @@ export class GenerationCoordinator {
         heartbeat.unref?.();
         try {
             await executeImageJob({ repository: this.repository, job, directories: this.directories,
-                readSecret: this.readSecret, signal: controller.signal, fetchImpl: this.imageFetch, provider: this.provider });
+                readSecret: this.readSecret, signal: controller.signal, fetchImpl: this.imageFetch,
+                provider: this.provider, invokeNativeEndpoint: this.invokeNativeEndpoint });
         } catch {
             // A storage/redo failure leaves the lease reclaimable. Never emit an unsafe provider error.
             if (!controller.signal.aborted) console.error('[Multihog] Image job bookkeeping failed; its durable lease will be reclaimed.');

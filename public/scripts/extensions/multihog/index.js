@@ -18,6 +18,7 @@ import { refreshManagedMain } from '../../multihog/main-prompt-runtime.js';
 import { runManualTracker } from '../../multihog/tracker-actions.js';
 import { showGenerationProfiles } from '../../multihog/generation-profiles-ui.js';
 import { showImageJobs } from '../../multihog/image-jobs-ui.js';
+import { triggerCurrentSceneArt } from '../../multihog/image-generation-client.js';
 
 import { readVisualState } from '../../multihog/visual-state.js';
 
@@ -45,7 +46,7 @@ import { bindWorldNextDueControl } from '../../multihog/world-next-due-control.j
 import { installPromptReleaseUpdates } from '../../multihog/prompt-release-ui.js';
 import { bindNativePromptResets } from '../../multihog/native-prompt-resets.js';
 import { escapeHtmlWithColor, renderLorebookTerminal, MARKER_TYPE_MAP, getMarkerLibraryKeys } from "./renderer.js";
-import { initializeDebugViewer, toggleDebugViewer } from './debug-viewer.js';
+import { initializeDebugViewer, refreshDebugViewer, toggleDebugViewer } from './debug-viewer.js';
 import { getLorebookManifest, deleteDungeonMapFromLocationEntry, isRouterRunning, stopRouterPass } from './router.js';
 import { isUpdaterTaskRunning as isMapUpdaterRunning, stopUpdaterTask as stopMapUpdaterPass } from '../../chat-submission-service.js';
 import { isMapEvolutionRunning, listMappedEvolutionSites, runMapEvolutionPass, stopMapEvolutionPass } from './map-evolution.js';
@@ -59,12 +60,12 @@ import { captureWorldHistoryPurge } from '../../multihog/world-history-actions.j
 import { updateSkeletonStatus } from '../../multihog/skeleton-status-view.js';
 import { bindConnectionControls, refreshConnectionControls } from '../../multihog/connection-controls.js';
 import { registerMessageRenderHandler } from '../../message-render-service.js';
-import { scaleImageToLandscape, applyPortraitData, applyLocationImageData, autoGeneratePartyPortraits, removeAllPortraits, checkAndTriggerAutoGenerations, autoGenerateEnemyPortraits, forceCheckAutoGenerations, resetAutoGenerationTracking, resolveLocationImageWithMeta, normalizeLocationPath, buildLocationPath, resolvePortraitSrcForPlayerCharacter, triggerBackgroundPortraitGeneration, hasPollinationsKey, savePollinationsKey } from "./portraits.js";
+import { scaleImageToLandscape, applyPortraitData, applyLocationImageData, autoGeneratePartyPortraits, removeAllPortraits, checkAndTriggerAutoGenerations, autoGenerateEnemyPortraits, forceCheckAutoGenerations, resetAutoGenerationTracking, resolveLocationImageWithMeta, normalizeLocationPath, buildLocationPath, resolvePortraitSrcForPlayerCharacter, triggerBackgroundPortraitGeneration, hasPollinationsKey, savePollinationsKey, imageGenToast } from "./portraits.js";
 import { fileToDataUrl } from '../../multihog/image-file.js';
 import { buildImmersionSceneState, renderImmersionViewHtml, loadLocationEntryByPath, loadNpcEntryByKey } from "./immersion.js";
 import { countEmbeddedPortraitDataUrls, purgeAllPortraitData, lookupCustomPortraitSrc, collectAllPortraitRefs, isManagedPortraitPath } from './portrait-storage.js';
 import { loadPanelGeometry, loadDeltaHeight, makeDraggable, makeResizableTR, makeResizableBR, makeResizableBL, setupResizeObserver, setupDeltaResize, canResizePanels, jqueryToggleSlide, resolveViewportClampedGeometry, clampFloatingPanelToViewport } from './ui-geometry.js';
-import { applyCustomTheme, openThemeWizard, readThemeSettings, refreshSavedThemesList, saveThemeToLibrary, selectTrackerTheme, undoThemeChange } from './theme-manager.js';
+import { applyCustomTheme, bindLightThemeBrightness, openThemeWizard, readThemeSettings, refreshSavedThemesList, saveThemeToLibrary, selectTrackerTheme, undoThemeChange } from './theme-manager.js';
 
 import { createOrSelectGameMasterCard, resolveNarratorCardName } from './src/ui/game-master-card.js';
 
@@ -105,7 +106,7 @@ import {
     refreshTrackerHistory,
 } from './src/state/sqlite-state-store.js';
 import { resetServerGenerationProgress, updateAgentStatusIndicator } from '../../multihog/generation-progress-view.js';
-import { resetSceneView } from './src/ui/panel/panel-scene-view.js';
+import { refreshImmersionView, resetSceneView } from './src/ui/panel/panel-scene-view.js';
 import { createLifecycleFeed, summarizeLifecycleBatch } from '../../multihog/lifecycle-client.js';
 import { generateCustomField } from '../../multihog/custom-field-generation-client.js';
 import { renderCustomFieldPreview } from './renderer.js';
@@ -125,7 +126,7 @@ import {
     setSettingsDrawerOpen,
 } from './src/ui/settings-overlay.js';
 import { installApiSetupGate, showApiSetupGate, syncApiSetupGate } from './src/ui/api-setup-gate.js';
-import { restoreEscapedCyoaChoiceMarkup } from './src/ui/panel/cyoa-markup.js';
+import { replaceCyoaChoiceHosts, restoreEscapedCyoaChoiceMarkup } from './src/ui/panel/cyoa-markup.js';
 
 
 import { applyMapThemeToRoot } from './src/state/map-themes.js';
@@ -169,10 +170,27 @@ function onNativeConfigurationSaved({ keys = [] } = {}) {
     if (keys.some(key => IMAGE_PREFERENCE_FIELDS.includes(key))) {
         refreshRenderedView();
         void refreshLorebookAgentViewsNow({ forceLayoutRefresh: true }).catch(error => console.error('[Multihog] Image view refresh failed:', error));
-        const auto = ['portraitAutoGeneratePlayer', 'portraitAutoGenerateParty', 'portraitAutoGenerateEnemies', 'portraitAutoGenerateNpcs'];
+        const auto = ['portraitAutoGeneratePlayer', 'portraitAutoGenerateParty', 'portraitAutoGenerateEnemies', 'portraitAutoGenerateNpcs', 'portraitAutoGenerateLocations'];
         const selected = keys.filter(key => auto.includes(key));
         if (selected.length && Object.values(readStateComponent('global-config', { fields: selected }).value).some(Boolean)) {
             void forceCheckAutoGenerations(refreshAll).catch(error => console.error('[Multihog] Automatic image check failed:', error));
+        }
+        if (keys.includes('portraitAutoGenerateSceneView')) {
+            const cfg = readStateComponent('global-config', { fields: ['portraitAutoGenerateSceneView', 'locationImages', 'portraitGeneratorSource'] }).value;
+            const identity = getChatIdentity();
+            if (cfg.portraitAutoGenerateSceneView && cfg.locationImages && identity.state === 'loaded' && identity.chatId && identity.revision) {
+                void triggerCurrentSceneArt({
+                    chatId: identity.chatId,
+                    expectedChatRevision: identity.revision,
+                    source: cfg.portraitGeneratorSource || 'pollinations',
+                    headers: getRequestHeaders(),
+                }).then(res => {
+                    if (res?.queued) imageGenToast('info', 'Generating scene art for current location…', 'RPG Tracker');
+                }).catch(error => {
+                    console.error('[Multihog] Real-Time scene art trigger failed:', error);
+                    toastr.error(error?.message || 'Could not start scene art generation.', 'RPG Tracker');
+                });
+            }
         }
     }
     if (keys.some(key => PORTRAIT_PROMPT_FIELDS.includes(key))) refreshPortraitPromptLibrary();
@@ -267,6 +285,7 @@ export async function openCommittedChat(identity) {
     scheduleAgentManifestRefresh(true);
     refreshNativeAgentConfiguration();
     void syncActivePersonaDescriptionFromAvatar();
+    void refreshDebugViewer(chat);
 }
 
 
@@ -317,6 +336,7 @@ function applyServerCampaignRefresh({ components = [], loreScopeChanged = false 
     if (loreScopeChanged || components.some(component => component !== 'tracker')) {
         void trackerPanel?.renderRouter();
         if (isAgentPanelVisible()) void refreshLorebookAgentViewsNow();
+        else if (loreScopeChanged || components.includes('visual')) void refreshImmersionView();
         scheduleAgentManifestRefresh();
     }
     if (loreScopeChanged) {
@@ -549,7 +569,7 @@ const CONNECTION_SETTINGS_UI = [
     { key: 'game_system_wizard', control: '#rpg_gs_wizard_connection_source', slot: '#rpg_connection_slot_game_system_wizard', label: 'Game System Wizard', recommendation: 'I recommend using a somewhat better model here such as Sonnet 5 or above for more robust and complex systems. Your mileage varies a lot here. Experiment.' },
     { key: 'map_architect', control: '#rpg_map_architect_connection_source', slot: '#rpg_connection_slot_map_architect', label: 'Map Architect', recommendation: 'A capable reasoning model is recommended for coherent topology, hidden information, and entity placement. Map Architect builds the foundation map; give it a stronger model than occupancy and evolution.' },
     { key: 'map_runtime', control: '#rpg_map_runtime_connection_source', slot: '#rpg_connection_slot_map_runtime', label: 'Map Updater', recommendation: 'Occupancy can use a cheaper model than Map Architect. JSON discipline still helps.' },
-    { key: 'map_evolution', control: '#rpg_map_evolution_connection_source', slot: '#rpg_connection_slot_map_evolution', label: 'Map Evolution', recommendation: 'Prefer a fast model above all — Gemini Flash is a good fit because it is really fast. Evolution can tick several sites in one turn, and a slow model makes that take a long time.' },
+    { key: 'map_evolution', control: '#rpg_map_evolution_connection_source', slot: '#rpg_connection_slot_map_evolution', label: 'Map Evolution' },
     { key: 'world_progression', control: '#rpg_world_connection_source', slot: '#rpg_connection_slot_world_progression', label: 'World Progression' },
     { key: 'portraits', control: '#rpg_portrait_connection_source', slot: '#rpg_connection_slot_portraits', label: 'Portrait Generation', recommendation: 'A lightweight model should do fine.' },
 ];
@@ -649,6 +669,7 @@ export const multihogReady = (async function init() {
 
     applyMapThemeToRoot(readMapThemePreferences().mapTheme);
     createPanel();
+    applyTrackerThemeToDom();
 
     try {
         // Load Settings UI using the dynamic folder name
@@ -725,7 +746,7 @@ export const multihogReady = (async function init() {
         bindEvolutionSiteControls();
 
         // --- Revisioned Prompt Defaults release review ---
-        installPromptReleaseUpdates(document, {
+        const promptRelease = installPromptReleaseUpdates(document, {
             saveCartridge: version => promptAndSaveCurrentAsCartridge({
                 title: 'Save Current Config as Game Cartridge', okButton: 'Save & Update', initialName: 'Pre-update backup (v' + version + ')',
             }),
@@ -847,8 +868,8 @@ export const multihogReady = (async function init() {
 
         // Theme Select + Wizard
         const themeSettings = readThemeSettings().value;
-        const themeSelect = $('#rpg_tracker_theme_select');
-        themeSelect.val(themeSettings.trackerTheme || 'rt-theme-native');
+        const themeSelect = /** @type {HTMLSelectElement|null} */ (document.getElementById('rpg_tracker_theme_select'));
+        if (themeSelect) themeSelect.value = themeSettings.trackerTheme || 'rt-theme-native';
 
         const wizardBlock = document.getElementById('rpg_tracker_theme_wizard_block');
         const showHideWizard = (theme) => {
@@ -869,17 +890,26 @@ export const multihogReady = (async function init() {
             }
         });
 
-        // Restore saved custom theme on settings load
+        // Restore appearance immediately, and enable its writers after both settings documents load.
         if (themeSettings.customTheme) applyCustomTheme(themeSettings.customTheme);
+        if (themeSelect) themeSelect.disabled = true;
+        void promptRelease.startup.then(() => {
+            if (themeSelect) themeSelect.disabled = false;
+            bindLightThemeBrightness();
+            installApiSetupGate();
+        });
 
-        themeSelect.on('change', async function () {
-            const newTheme = String($(this).val());
+        themeSelect?.addEventListener('change', async () => {
+            if (themeSelect.disabled) return;
+            themeSelect.disabled = true;
             try {
-                await selectTrackerTheme(newTheme);
-                showHideWizard(newTheme);
+                const result = await selectTrackerTheme(themeSelect.value);
+                showHideWizard(result.value.trackerTheme);
             } catch (error) {
-                themeSelect.val(readThemeSettings().value.trackerTheme);
+                themeSelect.value = readThemeSettings().value.trackerTheme || 'rt-theme-native';
                 toastr.error(error.message, 'Theme save failed');
+            } finally {
+                themeSelect.disabled = false;
             }
         });
 
@@ -1287,38 +1317,12 @@ export const multihogReady = (async function init() {
             });
         }
 
-        /**
-         * Chromium treats non-hyphenated tags like <choices> as HTMLUnknownElement and
-         * often leaves huge block/inline gaps between nested <button>s (Firefox does not).
-         * Normalize every choice group into a real <div class="rt-cyoa-choices"> with
-         * buttons as direct children — that layout is consistent across engines.
-         * @param {ParentNode} root
-         */
-        function createCyoaChoicesWrap() {
-            const wrap = document.createElement('div');
-            wrap.className = 'rt-cyoa-choices';
-            return wrap;
-        }
-
         /** @param {Element|null} el */
         function isCyoaChoicesWrap(el) {
             return !!(el && (
                 el.tagName === 'CHOICES'
                 || (el.tagName === 'DIV' && el.classList.contains('rt-cyoa-choices'))
             ));
-        }
-
-        /**
-         * @param {HTMLElement} source
-         * @param {HTMLButtonElement[]} buttons
-         */
-        function replaceWithFlatCyoaWrap(source, buttons) {
-            if (areAllSillyTavernChromeButtons(buttons)) return null;
-            const wrap = createCyoaChoicesWrap();
-            source.parentNode?.insertBefore(wrap, source);
-            buttons.forEach((btn) => wrap.appendChild(btn));
-            if (source.isConnected) source.remove();
-            return wrap;
         }
 
         /**
@@ -1340,7 +1344,7 @@ export const multihogReady = (async function init() {
                     choicesEl.remove();
                     return;
                 }
-                replaceWithFlatCyoaWrap(/** @type {HTMLElement} */ (choicesEl), buttons);
+                replaceCyoaChoiceHosts([choicesEl], buttons);
             });
 
             // 1b) ST often renders all choices in one <p> with <br> between buttons.
@@ -1358,7 +1362,7 @@ export const multihogReady = (async function init() {
                     return tag === 'BUTTON' || tag === 'BR';
                 });
                 if (!isChoiceBlock) return;
-                replaceWithFlatCyoaWrap(/** @type {HTMLElement} */ (host), buttons);
+                replaceCyoaChoiceHosts([host], buttons);
             });
 
             // 1c) Re-flatten already-normalized wraps that got re-wrapped by ST re-render.
@@ -1389,16 +1393,7 @@ export const multihogReady = (async function init() {
                 if (buttons.length < 2) { run = []; return; }
                 if (areAllSillyTavernChromeButtons(buttons)) { run = []; return; }
                 if (buttons.every((b) => b.closest('.rt-cyoa-choices, choices'))) { run = []; return; }
-                const wrap = createCyoaChoicesWrap();
-                const first = run[0];
-                first.parentNode?.insertBefore(wrap, first);
-                buttons.forEach((btn) => wrap.appendChild(btn));
-                for (const el of run) {
-                    if (el.isConnected && el !== wrap && !wrap.contains(el)) {
-                        if (!el.querySelector?.('button') && el.tagName !== 'BUTTON') el.remove();
-                        else if (el.tagName === 'P' && !el.textContent?.trim()) el.remove();
-                    }
-                }
+                replaceCyoaChoiceHosts(run, buttons);
                 run = [];
             };
 
@@ -1515,10 +1510,11 @@ export const multihogReady = (async function init() {
             if (latest) cyoaBindChoiceButtons({ root: latest, allowFlatten: true });
         }
 
-        registerMessageRenderHandler(({ messageElement, streaming, generationUpdate }) => {
+        registerMessageRenderHandler(({ messageElement, message, streaming, generationUpdate }) => {
             if (generationUpdate) setCyoaGenerating(Boolean(streaming));
             updateCyoaStyle();
             cyoaBindChoiceButtons({ root: messageElement, allowFlatten: !streaming });
+            if (generationUpdate && !streaming) void refreshDebugViewer([message]);
         });
 
         handleCommittedGenerationEvents = events => {
@@ -1791,7 +1787,8 @@ export const multihogReady = (async function init() {
 
             toastr['info']("Triggering manual State Update...", "RPG Tracker");
             const result = await runManualTracker({ mode: 'update' });
-            if (!result.success && result.status !== 'detached') toastr.error(result.message, 'State Tracker');
+            if (result.success) toastr[result.changed ? 'success' : 'info'](result.message, 'State Tracker');
+            else if (result.status !== 'detached') toastr.error(result.message, 'State Tracker');
         });
 
         $('#rpg_tracker_btn_clear').on('click', async function () {
@@ -1839,7 +1836,6 @@ export const multihogReady = (async function init() {
 
     // Add wand button to toggle panel visibility
     addWandButton();
-    installApiSetupGate();
 
 
     function addWandButton() {
@@ -1878,6 +1874,7 @@ export const multihogReady = (async function init() {
             debugBtn.addEventListener('click', () => {
                 initializeDebugViewer();
                 toggleDebugViewer();
+                void refreshDebugViewer(chat);
             });
             wandContainer.appendChild(debugBtn);
         }

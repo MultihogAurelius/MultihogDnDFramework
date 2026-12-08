@@ -143,19 +143,36 @@ async function postOperations(url, operations, expectedRevision, extra = {}, mut
     return postStateWrite(url, { ...extra, operations, expectedRevision, mutationId });
 }
 
-async function postStateWrite(url, body) {
+function isRejectedEditorWrite(error) {
+    return (error.status === 404 && error.code === 'CHAT_NOT_FOUND')
+        || (error.status === 400 && ['INVALID_CARTRIDGE_LOAD', 'INVALID_CARTRIDGE_OPERATION'].includes(error.code));
+}
+
+function isRejectedHistoryWrite(error) {
+    return (error.status === 409 && ['GENERATION_IN_PROGRESS', 'COMPANION_IN_PROGRESS', 'HISTORY_CONFLICT', 'HISTORY_MAP_UNAVAILABLE'].includes(error.code))
+        || (error.status === 404 && ['HISTORY_NOT_FOUND', 'CHAT_NOT_FOUND'].includes(error.code));
+}
+
+function isRejectedPromptWrite(error) {
+    return error.status === 409 && ['GENERATION_IN_PROGRESS', 'COMPANION_IN_PROGRESS', 'CAMPAIGN_REQUIRED', 'REVISION_CONFLICT'].includes(error.code);
+}
+
+async function postStateWrite(url, body, { editorOwnsDraft = false, historyAction = false, promptAction = false } = {}) {
     if (revisionConflict) throw revisionConflict;
     appStateClient.beginWrite({ mutationId: body.mutationId });
+    const expectedRejection = error => (historyAction && isRejectedHistoryWrite(error)) || (promptAction && isRejectedPromptWrite(error));
     try {
         const response = await appStateClient.post(url, body);
         const result = await response.json().catch(() => ({}));
-        if (response.status === 409) {
+        if (response.status === 409 && !expectedRejection({ status: response.status, code: result.code })) {
             const error = new Error('Multihog state changed in another tab. Reload before making more changes.');
             error.code = 'REVISION_CONFLICT';
             revisionConflict = error;
             throw error;
         }
-        if (!response.ok) throw Object.assign(new Error(result.error || `Multihog save failed with HTTP ${response.status}.`), { status: response.status });
+        if (!response.ok) throw Object.assign(new Error(result.error || `Multihog save failed with HTTP ${response.status}.`), {
+            status: response.status, code: result.code,
+        });
         appStateClient.finishWrite({ mutationId: body.mutationId });
         if (typeof body.mutationId === 'string' && failedWrite?.mutationId === body.mutationId && failed === failedWrite.error) {
             failed = null;
@@ -164,6 +181,15 @@ async function postStateWrite(url, body) {
         }
         return result;
     } catch (error) {
+        if ((editorOwnsDraft && isRejectedEditorWrite(error)) || expectedRejection(error)) {
+            appStateClient.finishWrite({ mutationId: body.mutationId });
+            if (failedWrite?.mutationId === body.mutationId) {
+                failed = null;
+                failedWrite = null;
+                statusListener({ unsafe: false });
+            }
+            throw error;
+        }
         const retryable = error.code !== 'REVISION_CONFLICT' && (!Number.isInteger(error.status) || error.status >= 500);
         appStateClient.failWrite(error, { mutationId: retryable ? body.mutationId : undefined });
         failed = error;
@@ -171,6 +197,15 @@ async function postStateWrite(url, body) {
         statusListener({ unsafe: true, error: error.message });
         throw error;
     }
+}
+
+/** The editor receives the rejection and retains its draft. Other writes can still drain. */
+function editorWriteBarrier(write) {
+    const barrier = write.catch(error => {
+        if (!isRejectedEditorWrite(error)) throw error;
+    });
+    void barrier.catch(() => {});
+    return barrier;
 }
 
 function enqueueGlobalFieldOperations(snapshot, expectedRevision, mutationId) {
@@ -660,11 +695,12 @@ async function writeGameSystemIntent(route, intent, context, mutationId) {
         assertCurrent();
         return postStateWrite(route, { ...intent, chatId,
             expectedChatRevision: context.chat?.revision, expectedGlobalRevision: context.globalView.revision,
-            expectedCampaignRevision: context.campaignView?.revision, mutationId });
+            expectedCampaignRevision: context.campaignView?.revision, mutationId }, { editorOwnsDraft: true });
     });
-    globalQueue = queued;
-    if (chatId) campaignQueues.set(`${chatId}\u0000${MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG}`, queued);
-    if (writesTracker && chatId) campaignQueues.set(`${chatId}\u0000${MULTIHOG_COMPONENTS.TRACKER}`, queued);
+    const barrier = editorWriteBarrier(queued);
+    globalQueue = barrier;
+    if (chatId) campaignQueues.set(`${chatId}\u0000${MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG}`, barrier);
+    if (writesTracker && chatId) campaignQueues.set(`${chatId}\u0000${MULTIHOG_COMPONENTS.TRACKER}`, barrier);
     const result = await queued;
     if (route === '/api/multihog/map-theme/commit' && !validMapThemeAcknowledgement(result, intent.operation, context)) {
         revisionConflict = Object.assign(new Error('Map theme acknowledgement could not be verified. Reload before editing.'), { code: 'STATE_REFRESH_REQUIRED' });
@@ -710,7 +746,7 @@ async function writeGameSystemIntent(route, intent, context, mutationId) {
         const expectedCreated = clearsModules ? [] : intent.operations.filter(op => op.type === 'create');
         const knownIds = clearsModules ? intent.moduleIds : intent.operations.filter(op => op.type !== 'create').map(op => op.moduleId);
         if (result.ok !== true || result.chatId !== chatId || !Array.isArray(ids) || !ids.length
-            || new Set(ids).size !== ids.length || ids.some(id => !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id))
+            || new Set(ids).size !== ids.length || ids.some(id => !/^[0-9a-f]{8}-[0-9a-f]{4}-[48][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id))
             || !Array.isArray(created) || created.length !== expectedCreated.length
             || created.some((row, index) => row.tag !== expectedCreated[index].field.tag || !ids.includes(row.id))
             || knownIds.some(id => !ids.includes(id)) || ids.some(id => !knownIds.includes(id) && !created.some(row => row.id === id))
@@ -921,9 +957,10 @@ async function commitCampaignPreferences(path, label, components, input) {
     const prior = Promise.all([globalQueue, ...campaignQueues.values()]);
     const queued = prior.catch(() => {}).then(() => {
         if (!chatId || chatId !== activeCampaignId || epoch !== campaignLoadEpoch) throw new Error(`The inspected ${label} campaign is no longer loaded.`);
-        return postStateWrite(path, captured);
+        return postStateWrite(path, captured, { editorOwnsDraft: true });
     });
-    for (const component of components) campaignQueues.set(`${chatId}\u0000${component}`, queued);
+    const barrier = editorWriteBarrier(queued);
+    for (const component of components) campaignQueues.set(`${chatId}\u0000${component}`, barrier);
     const result = await queued;
     if (chatId !== activeCampaignId || epoch !== campaignLoadEpoch) return { ...result, ok: false, detached: true };
     try { await refreshDatabaseCampaign(chatId); }
@@ -946,11 +983,11 @@ export const commitSkeletonSources = input => commitCampaignPreferences('/api/mu
 export async function inspectPromptRelease({ chatId = activeCampaignId } = {}) {
     const epoch = campaignLoadEpoch;
     await flushStateSaves();
-    if (chatId !== activeCampaignId || epoch !== campaignLoadEpoch) throw new Error('The prompt-release context changed before inspection.');
+    if (chatId && (chatId !== activeCampaignId || epoch !== campaignLoadEpoch)) throw new Error('The prompt-release context changed before inspection.');
     const response = await appStateClient.post('/api/multihog/prompts/release/inspect', { chatId });
     const result = await response.json();
     if (!response.ok) throw Object.assign(new Error(result.error || 'Prompt release could not be inspected.'), { code: result.code });
-    if (chatId !== activeCampaignId || epoch !== campaignLoadEpoch) throw new Error('The prompt-release context changed during inspection.');
+    if (chatId && (chatId !== activeCampaignId || epoch !== campaignLoadEpoch)) throw new Error('The prompt-release context changed during inspection.');
     return clone(result);
 }
 
@@ -958,32 +995,55 @@ export const commitPromptRelease = input => commitPromptIntent(input, false);
 export const resetPromptDefaults = input => commitPromptIntent(input, true);
 async function commitPromptIntent(input, reset) {
     const captured = clone(input), chatId = captured.chatId, epoch = campaignLoadEpoch;
+    const accountRelease = !reset && chatId === '';
+    const isCurrent = () => accountRelease || (chatId === activeCampaignId && epoch === campaignLoadEpoch);
     const prior = Promise.all([globalQueue, ...campaignQueues.values()]);
-    const queued = prior.catch(() => {}).then(() => {
-        if (chatId !== activeCampaignId || epoch !== campaignLoadEpoch) throw new Error('Reopen the prompt update in the original campaign.');
-        return postStateWrite(reset ? '/api/multihog/prompts/reset' : '/api/multihog/prompts/release/commit', captured).then(result => {
-            if (result?.ok !== true || result.chatId !== captured.chatId || result.mutationId !== captured.mutationId
-                || result.release?.fingerprint !== captured.fingerprint
-                || (reset ? result.preset !== captured.preset : JSON.stringify(result.categories) !== JSON.stringify(captured.categories))
-                || Object.entries(captured.expectedRevisions).some(([key, revision]) => !Number.isSafeInteger(result.revisions?.[key]) || result.revisions[key] < revision)
-                || (captured.autoUpdate !== undefined && result.autoUpdate !== captured.autoUpdate)) {
-                failed = revisionConflict = Object.assign(new Error('Prompt-release acknowledgement is invalid. Reload before editing.'), { code: 'STATE_REFRESH_REQUIRED' });
-                appStateClient.blockWrites(revisionConflict); throw revisionConflict;
-            }
-            return result;
-        });
+    const queued = prior.catch(() => {}).then(async () => {
+        if (!isCurrent()) throw new Error('Reopen the prompt update in the original campaign.');
+        const result = await postStateWrite(reset ? '/api/multihog/prompts/reset' : '/api/multihog/prompts/release/commit', captured, { promptAction: true });
+        if (result?.ok !== true || result.chatId !== captured.chatId || result.mutationId !== captured.mutationId
+            || result.release?.fingerprint !== captured.fingerprint
+            || (reset ? result.preset !== captured.preset : JSON.stringify(result.categories) !== JSON.stringify(captured.categories))
+            || Object.entries(captured.expectedRevisions).some(([key, revision]) => !Number.isSafeInteger(result.revisions?.[key]) || result.revisions[key] < revision)
+            || (captured.autoUpdate !== undefined && result.autoUpdate !== captured.autoUpdate)) {
+            failed = revisionConflict = Object.assign(new Error('Prompt-release acknowledgement is invalid. Reload before editing.'), { code: 'STATE_REFRESH_REQUIRED' });
+            appStateClient.blockWrites(revisionConflict); throw revisionConflict;
+        }
+        if (!isCurrent()) return { ...result, detached: true };
+        try {
+            // Adopt the committed revisions before releasing the owning write queues.
+            if (accountRelease) await adoptPromptReleaseGlobalConfig(result.revisions['global-config']);
+            else await adoptCommittedDatabaseCampaign(chatId, { includeGlobal: true }, false);
+        } catch (cause) {
+            failed = revisionConflict = Object.assign(new Error('Prompt update committed, but its view could not refresh. Reload before editing.'), { code: 'STATE_REFRESH_REQUIRED', cause });
+            appStateClient.blockWrites(revisionConflict); throw revisionConflict;
+        }
+        if (!isCurrent()) return { ...result, detached: true };
+        return result;
     });
-    globalQueue = queued;
-    if (chatId) campaignQueues.set(`${chatId}\u0000campaign-config`, queued);
-    const result = await queued;
-    if (chatId !== activeCampaignId || epoch !== campaignLoadEpoch) return { ...result, detached: true };
-    try { await refreshDatabaseCampaign(chatId, { includeGlobal: true }); }
-    catch (cause) {
-        failed = revisionConflict = Object.assign(new Error('Prompt update committed, but its view could not refresh. Reload before editing.'), { code: 'STATE_REFRESH_REQUIRED', cause });
-        appStateClient.blockWrites(revisionConflict); throw revisionConflict;
+    // A rejected prompt write has no receipt. Other saves can continue while it is reviewed again.
+    const barrier = queued.catch(error => { if (!isRejectedPromptWrite(error)) throw error; });
+    void barrier.catch(() => {});
+    globalQueue = barrier;
+    if (chatId) {
+        for (const component of ['campaign-config', 'scheduler', 'tracker']) {
+            campaignQueues.set(`${chatId}\u0000${component}`, barrier);
+        }
     }
-    if (chatId !== activeCampaignId || epoch !== campaignLoadEpoch) return { ...result, detached: true };
-    return result;
+    return queued;
+}
+
+async function adoptPromptReleaseGlobalConfig(acknowledgedRevision) {
+    if (globalRevision >= acknowledgedRevision) return;
+    const response = await appStateClient.post('/api/multihog/bootstrap', { chatId: '' });
+    const { global: globalConfig } = await response.json();
+    if (!response.ok || !Number.isSafeInteger(globalConfig?.revision) || globalConfig.revision < acknowledgedRevision) {
+        throw new Error('The acknowledged global prompt configuration could not be loaded.');
+    }
+    if (globalConfig.revision <= globalRevision) return;
+    globalValue = clone(globalConfig.value || {});
+    globalRevision = globalConfig.revision;
+    notifyManagedMainChanged();
 }
 
 export async function loadEvolutionHistory() {
@@ -1006,8 +1066,8 @@ export async function changeEvolutionHistory(action, target) {
     }
     const expectedRevisions = Object.fromEntries(['tracker', 'map', 'scheduler', 'campaign-config']
         .map(component => [component, getCampaignComponentRevision(chatId, component)]));
-    const result = await postOperations(`/api/multihog/evolution/history/${action}`, [], 0,
-        { chatId, expectedRevisions, id: captured?.id, token: captured?.token });
+    const result = await postStateWrite(`/api/multihog/evolution/history/${action}`,
+        { chatId, expectedRevisions, id: captured?.id, token: captured?.token, mutationId: crypto.randomUUID() }, { historyAction: true });
     if (chatId !== activeCampaignId || epoch !== campaignLoadEpoch) return { ...result, ok: false, detached: true };
     await refreshDatabaseCampaign(chatId);
     return result;
@@ -1112,14 +1172,19 @@ export async function restoreTrackerHistory(index, action = 'undo') {
             || Number(campaignRevisions.get('tracker') || 0) !== view.revision) {
             throw new Error('The live Tracker changed. Reload history before restoring.');
         }
-        const result = await postOperations(`/api/multihog/tracker/history/${action}`, [], view.revision,
-            { chatId: view.chatId, token: view.token, index });
+        const result = await postStateWrite(`/api/multihog/tracker/history/${action}`, {
+            chatId: view.chatId, token: view.token, index, expectedRevision: view.revision, mutationId: crypto.randomUUID(),
+        }, { historyAction: true });
         if (activeCampaignId !== view.chatId || view.epoch !== campaignLoadEpoch) return false;
         campaignRevisions.set('tracker', Number(result.revision));
         campaignValues.tracker = clone(result.value);
         return true;
     });
-    campaignQueues.set(queueKey, queued);
+    const barrier = queued.catch(error => {
+        if (!isRejectedHistoryWrite(error)) throw error;
+    });
+    void barrier.catch(() => {});
+    campaignQueues.set(queueKey, barrier);
     if (!await queued) return false;
     await refreshTrackerHistory(view.chatId);
     return true;
@@ -1136,20 +1201,24 @@ export async function redoTrackerHistory() {
  * server-owned jobs. Overlapping unacknowledged edits fail closed; never
  * silently rebase a pending write onto the server's newer revision.
  */
-export async function refreshDatabaseCampaign(chatId, { includeGlobal = false, force = false } = {}) {
+export function refreshDatabaseCampaign(chatId, options = {}) {
+    return adoptCommittedDatabaseCampaign(chatId, options, true);
+}
+
+async function adoptCommittedDatabaseCampaign(chatId, { includeGlobal = false, force = false }, waitForWrites) {
     const id = String(chatId || '');
     const unchanged = { refreshed: false, components: [], loreScopeChanged: false };
     if (id !== activeCampaignId) return unchanged;
     const epoch = campaignLoadEpoch;
     if (revisionConflict) throw revisionConflict;
-    await Promise.all([...campaignQueues.values(), globalQueue]);
+    if (waitForWrites) await Promise.all([...campaignQueues.values(), globalQueue]);
     const response = await appStateClient.post('/api/multihog/bootstrap', { chatId: id });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || 'Campaign refresh failed.');
     const loreScope = await fetchLoreScope(data.campaign?.['campaign-config']?.value?.lorebookScopeId || id);
     // An owned-field save may have started while these reads were in flight.
     // Wait for its acknowledgement before comparing, never overwrite its newer revision.
-    await Promise.all([...campaignQueues.values(), globalQueue]);
+    if (waitForWrites) await Promise.all([...campaignQueues.values(), globalQueue]);
     if (id !== activeCampaignId || epoch !== campaignLoadEpoch) return unchanged;
 
     const pending = new Set([

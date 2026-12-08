@@ -1,5 +1,6 @@
 import { expect, test } from '@jest/globals';
-import { buildProviderRequest, createProviderDispatcher, providerRequestTrace, PROVIDER_CHAT_URLS } from '../src/multihog/provider-dispatch.js';
+import { stripVTControlCharacters } from 'node:util';
+import { buildProviderRequest, createProviderDispatcher, formatProviderRequestTrace, providerRequestTrace, PROVIDER_CHAT_URLS, resolveGenerationSecrets } from '../src/multihog/provider-dispatch.js';
 
 const requestInput = () => ({ profile: { provider: 'openai', config: { model: 'test' } },
     secrets: { apiKey: 'test-key' }, messages: [{ role: 'user', content: 'Hello.' }] });
@@ -10,6 +11,38 @@ async function collect(response, input = requestInput()) {
     for await (const event of dispatcher.dispatch(input)) events.push(event);
     return events;
 }
+
+test('keyless Custom profiles dispatch without Authorization while retaining saved keys', async () => {
+    const profile = { provider: 'custom', config: { endpoint: 'http://127.0.0.1:8080/v1/chat/completions', model: 'qwen' },
+        secretRefs: { apiKey: 'api_key_custom' } };
+    const dispatcher = createProviderDispatcher({ readSecret: () => '', fetchImpl: async (url, init) => {
+        expect(url).toBe(profile.config.endpoint);
+        expect(init.headers).not.toHaveProperty('Authorization');
+        return Response.json({ choices: [{ message: { content: 'Ready.' } }] });
+    } });
+    const request = { profile, stream: false, messages: [] };
+    await expect(dispatcher.dispatch(request).next()).resolves.toMatchObject({ value: { text: 'Ready.' } });
+    const secrets = resolveGenerationSecrets({}, profile.secretRefs, { readSecret: () => 'saved-custom-key' });
+    expect(buildProviderRequest({ ...request, secrets }).headers.Authorization).toBe('Bearer saved-custom-key');
+    expect(() => resolveGenerationSecrets({}, { apiKey: { key: 'api_key_custom', id: 'named-key' } }, { readSecret: () => '' }))
+        .toThrow(expect.objectContaining({ code: 'PROVIDER_SECRET_MISSING' }));
+    expect(() => buildProviderRequest({ ...request, profile: { provider: 'openrouter', config: { model: 'cloud' } } }))
+        .toThrow(expect.objectContaining({ code: 'PROVIDER_SECRET_MISSING' }));
+});
+
+test('distinguishes a timed-out completion body from invalid JSON', async () => {
+    const body = new ReadableStream({ start(controller) { controller.error(new DOMException('timeout', 'TimeoutError')); } });
+    await expect(collect(new Response(body), { ...requestInput(), stream: false })).rejects.toMatchObject({
+        code: 'PROVIDER_RESPONSE_TIMEOUT', status: 504,
+    });
+});
+
+test('rejects a provider error finish reason even after receiving partial text', async () => {
+    const partial = { choices: [{ delta: { content: 'Unfinished' } }] };
+    const failure = { choices: [{ delta: {}, finish_reason: 'error' }] };
+    const wire = [partial, failure].map(packet => `data: ${JSON.stringify(packet)}\n\n`).join('');
+    await expect(collect(new Response(wire))).rejects.toMatchObject({ code: 'PROVIDER_DISPATCH_FAILED' });
+});
 
 test.each([['openai', true], ['openai', false], ['custom', true], ['custom', false]])(
     'normalizes opt-in %s Narrator token probabilities (stream=%s)', async (provider, stream) => {
@@ -84,6 +117,25 @@ test('provider console traces contain the exact body but redact secrets and auth
     expect(encoded).not.toContain('user:password');
     expect(trace.url).toContain('region=eu');
     expect(trace.url).toContain('api_key=%5Bredacted%5D');
+});
+
+test('terminal traces render actual line breaks and retain redacted message metadata', () => {
+    const trace = providerRequestTrace({ purpose: 'narrator' }, {
+        url: 'https://example.test', body: { temperature: 0.5, messages: [
+            { role: 'system', content: 'Rules\r\n\r\nRead this.\u001b[2J' },
+            { role: 'user', name: 'Player', content: [
+                { type: 'text', text: 'First line\nSecond line: test-key' },
+                { type: 'image_url', image_url: { url: 'data:image/png;base64,fixture-bytes' } },
+            ] },
+        ] },
+    }, { apiKey: 'test-key' });
+    const output = stripVTControlCharacters(formatProviderRequestTrace(trace));
+    expect(output).toContain('Message 1 · system ---\nRules\n\nRead this.\\u001b[2J');
+    expect(output).toContain('First line\nSecond line: [redacted]');
+    expect(output).toContain('"name": "Player"');
+    expect(output).toContain('"temperature": 0.5');
+    expect(output).toContain('[inline media omitted]');
+    expect(output).not.toMatch(/test-key|fixture-bytes/);
 });
 
 test('redacts credential echoes across SSE frames without buffering ordinary prose', async () => {

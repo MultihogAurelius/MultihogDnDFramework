@@ -115,7 +115,7 @@ describe('server-owned Map Updater execution', () => {
     function mapDocument(bookName = `${PREFIX}_Locations`) {
         const book = lore.getBook(bookName);
         const entry = Object.values(book.entries)[0];
-        return parseDungeonMapDocument(extractDungeonMapSection(entry.content), SITE).document;
+        return lore.getMap(entry.extensions.multihogStableId).document;
     }
 
     beforeEach(() => {
@@ -296,8 +296,13 @@ describe('server-owned Map Updater execution', () => {
             tracker = multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER);
             yield { type: 'delta', text: JSON.stringify(OCCUPANCY) };
         } };
-        await expect(executeMapUpdaterJob({ repository: multihog, chats, lore, job, directories, readSecret, provider }))
-            .rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+        const error = await executeMapUpdaterJob({ repository: multihog, chats, lore, job, directories, readSecret, provider })
+            .then(() => null, failure => failure);
+        expect(error).toMatchObject({ code: 'REVISION_CONFLICT' });
+        const run = multihog.completeJob({ jobId: job.id, leaseToken: job.leaseToken,
+            error: { code: error.code, message: error.message } });
+        expect(run.jobs.find(item => item.id === job.id).status).toBe('waiting_retry');
+        expect(run.activity.map(item => item.stage)).toEqual(['updater-review', 'updater-save', 'revision-retry']);
         expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER)).toEqual(tracker);
         expect(mapDocument().areas[0].knowledge).toBe('UNREVEALED');
         expect(lore.listHistory(chat.chatId)).toEqual([]);
@@ -318,13 +323,13 @@ describe('server-owned Map Updater execution', () => {
     test('departure and arrival inspect their maps before either provider response', async () => {
         seedLocationsBook();
         const departedSite = 'Old Vault';
-        const departed = lore.getBook(`${PREFIX}_Locations`);
-        departed.entries[0].comment = departedSite;
-        departed.entries[0].key = [departedSite];
-        departed.entries[0].content = departed.entries[0].content.replaceAll(SITE, departedSite);
-        // Imports allocate independent compact IDs for the departed map.
-        departed.entries[0].extensions = { rpgCategory: 'LOC' };
-        lore.replaceBook('Departure Atlas', departed, { scopeId: chat.chatId });
+        const arrivalId = lore.catalog({ scopeId: chat.chatId })[0].id;
+        const arrivalDoc = lore.getMap(arrivalId).document;
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'seed-departure', operations: [{
+            op: 'create', book: 'Departure Atlas', category: 'LOC', label: departedSite,
+            fields: { Overview: 'Departed site.' }, content: '', keys: [departedSite],
+            map: { document: { ...structuredClone(arrivalDoc), site: departedSite } },
+        }] });
         commit(MULTIHOG_COMPONENTS.MAP, [{ type: 'set', path: 'mapUpdaterLastSiteRoot', value: departedSite }], 'previous-site');
         const job = claimUpdater();
         const beforeMap = multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.MAP);
@@ -333,9 +338,11 @@ describe('server-owned Map Updater execution', () => {
         const provider = { async *dispatch(request) {
             prompts.push(request.messages[1].content);
             if (prompts.length === 1) {
-                const book = lore.getBook(`${PREFIX}_Locations`);
-                book.entries[0].content = book.entries[0].content.replace('"Ossuary"', '"A changed arrival map"');
-                lore.replaceBook(`${PREFIX}_Locations`, book, { expectedRevision: lore.getBookRevision(`${PREFIX}_Locations`) });
+                const updatedDoc = structuredClone(arrivalDoc);
+                updatedDoc.areas[0].name = 'A changed arrival map';
+                lore.commitEntries({ scopeId: chat.chatId, mutationId: 'edit-arrival', operations: [
+                    { op: 'setMap', id: arrivalId, document: updatedDoc },
+                ] });
                 edited = lore.getBook(`${PREFIX}_Locations`);
             }
             yield { type: 'delta', text: '{"noop":true}' };

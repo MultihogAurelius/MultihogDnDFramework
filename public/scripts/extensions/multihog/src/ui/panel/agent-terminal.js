@@ -54,7 +54,7 @@ export const AGENT_TERMINAL_EMPTY_HTML = '';
  */
 export function broadcastAgentStep(type, content, metadata = {}) {
     document.dispatchEvent(new CustomEvent('rt_lore_agent_step', {
-        detail: { type, content, metadata, timestamp: Date.now() },
+        detail: { type, content, metadata, timestamp: metadata.timestamp || Date.now() },
     }));
 }
 

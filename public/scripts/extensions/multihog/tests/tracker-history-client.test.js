@@ -29,7 +29,7 @@ describe('database-owned Tracker history', () => {
                 token: 'inspected-history-token', redoCount: 0,
                 history: { memoHistory: ['Prior'], dungeonMapHistory: [{ maps: [] }], historyIndex: -1 } });
             if (url === '/api/multihog/tracker/history/undo') {
-                if (failRestore) return json({ error: 'Maps changed', code: 'HISTORY_CONFLICT' }, 409);
+                if (failRestore) return json({ error: failRestore === 'HISTORY_CONFLICT' ? 'Maps changed' : 'Campaign jobs are running', code: failRestore }, 409);
                 return json({ chatId: body.chatId, revision: ++revision, value: { currentMemo: 'Prior' } });
             }
             throw new Error(`Unexpected request: ${url}`);
@@ -173,10 +173,24 @@ describe('database-owned Tracker history', () => {
 
     it('does not change the live memo or map view when restoration conflicts', async () => {
         await refreshTrackerHistory();
-        failRestore = true;
-        await expect(restoreTrackerHistory(0)).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+        failRestore = 'HISTORY_CONFLICT';
+        await expect(restoreTrackerHistory(0)).rejects.toMatchObject({ code: 'HISTORY_CONFLICT', message: 'Maps changed' });
         expect(readStateComponent('tracker', { fields: ['currentMemo'] }).value.currentMemo).toBe('Live');
         expect(readTrackerHistoryView().memos).toEqual(['Prior']);
+        expect(appStateClient.failWrite).not.toHaveBeenCalled();
+        failRestore = false;
+        await refreshTrackerHistory();
+        expect(await restoreTrackerHistory(0)).toBe(true);
+    });
+
+    it('can retry a blocked restore after the campaign jobs finish without reloading', async () => {
+        await refreshTrackerHistory();
+        failRestore = 'GENERATION_IN_PROGRESS';
+        await expect(restoreTrackerHistory(0)).rejects.toMatchObject({ code: failRestore, message: 'Campaign jobs are running' });
+        expect(appStateClient.failWrite).not.toHaveBeenCalled();
+        await expect(flushStateSaves()).resolves.toBeUndefined();
+        failRestore = false;
+        expect(await restoreTrackerHistory(0)).toBe(true);
     });
 
     it('rejects an old inspected view after A to B to A navigation', async () => {

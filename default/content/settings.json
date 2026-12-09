@@ -98,7 +98,7 @@
         "fast_ui_mode": true,
         "avatar_style": 0,
         "chat_display": 0,
-        "chat_width": 50,
+        "chat_width": 40,
         "never_resize_avatars": false,
         "show_card_avatar_urls": false,
         "play_message_sound": false,

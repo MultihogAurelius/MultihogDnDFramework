@@ -18,7 +18,7 @@
     "avatar_style": 0,
     "chat_display": 0,
     "noShadows": true,
-    "chat_width": 50,
+    "chat_width": 40,
     "timer_enabled": false,
     "timestamps_enabled": true,
     "timestamp_model_icon": true,

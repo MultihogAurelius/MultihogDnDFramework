@@ -24,6 +24,10 @@
         "type": "theme"
     },
     {
+        "filename": "themes/Azure Atoll.json",
+        "type": "theme"
+    },
+    {
         "filename": "backgrounds/__transparent.png",
         "type": "background"
     },

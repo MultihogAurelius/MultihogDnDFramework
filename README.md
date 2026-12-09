@@ -4,7 +4,7 @@
 
 *A highly customizable and modular RPG platform/simulation engine for SillyTavern.*
 
-Multihog is a standalone AI RPG engine built on a modified fork of [SillyTavern](https://github.com/SillyTavern/SillyTavern). It integrates the Multihog D&D Framework and uses SQLite for chats, lorebooks, and campaign state. This fork includes modifications through December 9, 2026 and is distributed under the [GNU Affero General Public License v3.0](LICENSE).
+Multihog is a standalone AI RPG engine built on a modified fork of [SillyTavern](https://github.com/SillyTavern/SillyTavern). It integrates the Multihog D&D Framework and uses SQLite for chats, lorebooks, and campaign state.
 
 Started off as a humble "RPG State Tracker" but has since expanded into a more ambitious game engine, simulation system, and modular RPG platform where you can even make your own RPGs with their own systems and game logic — and all of this can be done through AI prompting via numerous integrated AI wizards/tools.
 

@@ -39,7 +39,7 @@ import { composeManualWorldPlan, validateManualWorldOptions } from '../multihog/
 import { composeManualArchitectPlan, validateManualArchitectOptions } from '../multihog/manual-architect-plan.js';
 import { listArchitectCharacterCards, inspectBiographyCharacter } from '../multihog/map-architect-character-references.js';
 import { readScopedNpcEntry } from '../multihog/npc-edit-generation.js';
-import { inspectNpcDestination } from '../multihog/npc-creation.js';
+import { inspectNpcDestination, resolveCampaignNpcTarget } from '../multihog/npc-creation.js';
 import { registerVisualSubject } from '../multihog/visual-subjects.js';
 import { NPC_CARD_DEFAULTS, validNpcCardValue } from '../../public/scripts/multihog/npc-card-preferences.js';
 
@@ -1384,9 +1384,14 @@ export class ChatStateRepository {
         this.#verifyLoadToken(loadToken, chatId, expectedRevision);
         const chat = this.#chatRow(chatId);
         if (chat.revision !== expectedRevision) throw new ChatRevisionConflictError(expectedRevision, chat.revision);
-        const book = this.database.prepare('SELECT id FROM lorebooks WHERE name = ? COLLATE NOCASE').get(String(bookName || ''));
-        return { chatId, chatRevision: chat.revision, ...inspectNpcDestination(this.database, chatId,
-            book ? { bookId: Number(book.id) } : { newBookName: bookName }) };
+        let target;
+        if (bookName === null || bookName === undefined) {
+            target = resolveCampaignNpcTarget(this.database, chatId);
+        } else {
+            const book = this.database.prepare('SELECT id FROM lorebooks WHERE name = ? COLLATE NOCASE').get(String(bookName));
+            target = book ? { bookId: Number(book.id) } : { newBookName: bookName };
+        }
+        return { chatId, chatRevision: chat.revision, ...inspectNpcDestination(this.database, chatId, target) };
     }
 
     validateLoadedChat({ chatId, expectedRevision, loadToken }) {

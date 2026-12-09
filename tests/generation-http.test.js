@@ -313,6 +313,25 @@ describe('generation HTTP restart and reconnect acceptance', () => {
         expect(chats.getChat(chat.chatId)).toMatchObject({ revision: chat.revision, messages: [] });
     });
 
+    test('NPC creation HTTP resolves a unique scoped book when bookName is null and another campaign owns "NPCs"', async () => {
+        lore.commitEntries({ scopeId: 'other-campaign', mutationId: 'http-foreign-npcs', operations: [
+            { op: 'create', book: 'NPCs', label: 'Foreign NPC', category: 'NPC' },
+        ] });
+        const read = await post('/npc/create/read', {
+            chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken, bookName: null,
+        });
+        expect(read.status).toBe(200);
+        expect(read.body.book).toEqual({ id: null, name: 'NPCs (2)', revision: 0 });
+        const commit = await post('/npc/create/commit', {
+            chatId: chat.chatId, expectedChatRevision: chat.revision, loadToken: chat.loadToken,
+            destination: read.body,
+            draft: { name: 'Kael', content: '[CORE]Scout[/CORE]', keywords: ['Kael'] },
+            mutationId: 'http-npc-create-unique',
+        });
+        expect(commit).toMatchObject({ status: 200, body: { ok: true } });
+        expect(lore.listScopeBooks(chat.chatId)).toEqual(['NPCs (2)']);
+    });
+
     test('NPC literal library HTTP reads return committed identity, not browser bodies or campaign chronology', async () => {
         const library = multihog.commitNpcLibrary({ expectedRevision: 0, mutationId: 'http-npc-library', operations: [
             { op: 'create', name: 'Sera', content: '[CORE]Committed captain[/CORE]\nOld campaign history', keys: ['Sera'] },

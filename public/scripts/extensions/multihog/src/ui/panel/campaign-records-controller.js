@@ -594,7 +594,7 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
                                 if (managerBtn) {
                                     managerBtn.addEventListener('click', (e) => {
                                         e.stopPropagation();
-                                        openNpcCreatorDialog(bookName, prefix);
+                                        openNpcCreatorDialog(items.length ? bookName : null, prefix);
                                     });
                                 }
                                 const settingsBtn = folderHdr.querySelector('.rt-npc-settings-btn');

@@ -1938,6 +1938,8 @@ export function createPanel(dependencies) {
             document.body.appendChild(overlay);
             overlayAttached = true;
             delete document.body.dataset.rtNpcCreatorLoading;
+            } catch (error) {
+                toastr.error(error?.message || 'Could not open NPC/PC Manager.', 'NPC/PC Manager');
             } finally {
                 if (!overlayAttached) delete document.body.dataset.rtNpcCreatorLoading;
             }

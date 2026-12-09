@@ -1,6 +1,33 @@
 import { MultihogStateError } from './errors.js';
 import { normalizeFieldsInput } from '../lorebooks/entity-fields.js';
 
+export function resolveCampaignNpcTarget(database, chatId) {
+    const config = database.prepare(`SELECT payload FROM multihog_components WHERE scope_type = 'campaign'
+        AND scope_id = ? AND component_name = 'campaign-config'`).get(chatId);
+    const parsed = JSON.parse(config?.payload || '{}');
+    const scopeId = String(parsed.lorebookScopeId || chatId);
+    const existingByCategory = database.prepare(`SELECT b.id FROM lorebooks b
+        JOIN scope_books s ON s.lorebook_id = b.id
+        JOIN entries e ON e.lorebook_id = b.id
+        WHERE s.scope_id = ? AND e.category = 'NPC'
+        ORDER BY b.id ASC LIMIT 1`).get(scopeId);
+    if (existingByCategory) return { bookId: Number(existingByCategory.id) };
+    const scopedBooks = database.prepare(`SELECT b.id, b.name FROM lorebooks b
+        JOIN scope_books s ON s.lorebook_id = b.id
+        WHERE s.scope_id = ? ORDER BY b.id ASC`).all(scopeId);
+    const existingByName = scopedBooks.find(book => /(?:^|_)npcs(?:\s*\(\d+\))?$/i.test(String(book.name || '').trim()));
+    if (existingByName) return { bookId: Number(existingByName.id) };
+    const rawPrefix = String(parsed.routerCampaignPrefix || '').trim();
+    const prefix = rawPrefix && !/[\\/\x00-\x1f]/.test(rawPrefix) ? rawPrefix.slice(0, 180) : '';
+    const preferred = prefix ? `${prefix}_NPCs` : 'NPCs';
+    for (let index = 1; ; index++) {
+        const candidate = index === 1 ? preferred : `${preferred} (${index})`;
+        if (!database.prepare('SELECT 1 FROM lorebooks WHERE name = ? COLLATE NOCASE').get(candidate)) {
+            return { newBookName: candidate };
+        }
+    }
+}
+
 export function inspectNpcDestination(database, chatId, { bookId, newBookName } = {}) {
     const config = database.prepare(`SELECT revision, payload FROM multihog_components WHERE scope_type = 'campaign'
         AND scope_id = ? AND component_name = 'campaign-config'`).get(chatId);

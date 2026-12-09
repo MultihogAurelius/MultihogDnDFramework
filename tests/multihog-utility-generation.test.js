@@ -302,6 +302,31 @@ describe('server-owned utility generation', () => {
             bookName: 'Foreign' })).toThrow(expect.objectContaining({ code: 'NPC_BOOK_UNAVAILABLE' }));
     });
 
+    test('omitted NPC destination skips foreign "NPCs" books, allocates a unique scoped book, and resolves it on subsequent opens', () => {
+        lore.commitEntries({ scopeId: 'other-campaign', mutationId: 'other-npcs', operations: [
+            { op: 'create', book: 'NPCs', label: 'Other Stranger', category: 'NPC' },
+        ] });
+        expect(() => chats.readNpcCreationTarget({ chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            bookName: 'NPCs' })).toThrow(expect.objectContaining({ code: 'NPC_BOOK_UNAVAILABLE' }));
+        const destination = chats.readNpcCreationTarget({ chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            bookName: null });
+        expect(destination.book).toEqual({ id: null, name: 'NPCs (2)', revision: 0 });
+        const created = multihog.createNpcEntry({
+            chatId: chat.chatId,
+            expectedChatRevision: chat.revision,
+            destination,
+            mutationId: 'npc-create-unique',
+            draft: { name: 'Captain Sera', fields: { Overview: 'Brave captain.' }, content: '', keywords: ['Sera'] },
+        }, lore);
+        expect(created.ok).toBe(true);
+        expect(lore.listScopeBooks(chat.chatId)).toEqual(['NPCs (2)']);
+        expect(lore.listScopeBooks('other-campaign')).toEqual(['NPCs']);
+        const reopened = chats.readNpcCreationTarget({ chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
+            bookName: null });
+        expect(reopened.book).toMatchObject({ name: 'NPCs (2)', revision: 2 });
+        expect(reopened.book.id).toEqual(expect.any(Number));
+    });
+
     test('invalid NPC creation and a failed component write leave no partial book, activation, history or receipt', () => {
         const input = npcCreationRequest();
         expect(() => multihog.createNpcEntry({ ...input, draft: { ...input.draft, fields: {}, content: '' } }, lore)).toThrow(expect.objectContaining({ code: 'INVALID_NPC_DRAFT' }));

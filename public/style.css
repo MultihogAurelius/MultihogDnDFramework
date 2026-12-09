@@ -5507,6 +5507,23 @@ body:has(#character_popup.open) #top-settings-holder:has(.drawer-content.openDra
     padding: 1px 3px;
 }
 
+#rpg_tracker_open_settings {
+    display: grid;
+    place-items: center;
+    background: transparent;
+    border: 0;
+    opacity: 0.7;
+}
+
+#rpg_tracker_open_settings:is(:hover, :focus-visible) {
+    opacity: 1;
+}
+
+#rpg_tracker_open_settings svg {
+    width: 1.15em;
+    height: 1.15em;
+}
+
 .drawer-icon.openIcon {
     transition: all var(--animation-duration-2x);
 }
@@ -6198,6 +6215,19 @@ body:not(.movingUI) .drawer-content.maximized {
     color: var(--SmartThemeBodyColor);
     opacity: 0.7;
     width: max-content;
+}
+
+.chat-formatting-settings {
+    flex: 0 0 100%;
+    min-width: 0;
+}
+
+.chat-formatting-settings > summary {
+    cursor: pointer;
+}
+
+.chat-formatting-columns > div {
+    min-width: min(100%, 16rem);
 }
 
 #AdvancedFormatting .autoSetHeight {

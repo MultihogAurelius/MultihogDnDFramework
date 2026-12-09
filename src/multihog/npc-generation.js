@@ -78,7 +78,7 @@ export function buildNpcGenerationPayload(intent, values, main, { database, user
     inputRevisions.npcScope = { id: scopeId, revision: Number(scope?.revision || 0),
         catalogChecksum: hash(catalog) };
     const forbiddenNames = [...new Set([...catalog.filter(entry => entry.category === 'NPC').map(entry => entry.label),
-        tracker.playerCharacter?.name, sources.persona?.name].filter(Boolean))];
+        tracker.playerCharacter?.name, sources.player?.name, sources.persona?.name].filter(Boolean))];
     const source = intent.source ? readNpcSource(database, userRoot, intent.source) : null;
     if (source) inputRevisions.npcSource = { ...intent.source, payloadChecksum: hash(source) };
     const rawSections = settings.npcCoreSections?.length ? settings.npcCoreSections : DEFAULT_NPC_SECTIONS;
@@ -101,7 +101,7 @@ export function buildNpcGenerationPayload(intent, values, main, { database, user
         ? 'Fix only hard logical impossibilities caused by world/era mismatches. Preserve the entire source writing, personality, motivation, background and existing structure; do not expand or restyle it.'
         : source ? 'Adapt the source to the committed campaign setting while preserving its core personality, motivations and distinguishing traits. Translate incompatible era/genre details.'
             : `Create a distinct NPC grounded in the committed campaign, with credible motives and personal stakes.${intent.archetype ? ` Requested story role: ${intent.archetype}.` : ''}`;
-    const naming = NEW_NPC_NAMING_RULE.replace(/\{\{user\}\}/gi, tracker.playerCharacter?.name || sources.persona?.name || 'the player character');
+    const naming = NEW_NPC_NAMING_RULE.replace(/\{\{user\}\}/gi, () => sources.player?.name || tracker.playerCharacter?.name || sources.persona?.name || 'the player character');
     const requestedName = source?.name || intent.name.trim();
     const npcInstruction = resolveNpcCategoryInstruction(settings, settings.routerModules?.npc?.instruction);
     const system = `${settings.routerSystemPromptTemplate || ''}\n\n${mode}\n${npcInstruction}\n${naming}

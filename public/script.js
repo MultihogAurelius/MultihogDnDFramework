@@ -2,6 +2,7 @@ import { canSwipeMessage } from './scripts/message-swipe-policy.js';
 import { regenerateCommittedReply } from './scripts/multihog/regenerate-chat.js';
 import { submitNormalGeneration } from './scripts/multihog/normal-generation.js';
 import { generateImpersonation } from './scripts/multihog/impersonation-generation-client.js';
+import { isCampaignPlayerMessage, readCampaignChatPlayer } from './scripts/multihog/campaign-chat-player.js';
 import {
     showdown,
     moment,
@@ -319,7 +320,7 @@ import {
 import { resolveNativeUtilityProfile } from './scripts/native-generation-profile.js';
 import { createGenerationSession } from './scripts/multihog/generation-session.js';
 import { createGenerationDraftDisplay } from './scripts/multihog/generation-draft-display.js';
-import { readStateComponent } from './scripts/extensions/multihog/src/state/sqlite-state-store.js';
+import { onStateViewsChanged, readStateComponent } from './scripts/extensions/multihog/src/state/sqlite-state-store.js';
 import { createTrackerTaskController } from './scripts/multihog/tracker-task-controller.js';
 import { createManualTaskController } from './scripts/multihog/manual-task-controller.js';
 import { renderGenerationStatus } from './scripts/multihog/generation-session-view.js';
@@ -878,6 +879,7 @@ async function firstLoadInit() {
 
     registerPromptManagerMigration();
     initDomHandlers();
+    onStateViewsChanged(refreshCampaignPlayerChatAvatars);
     initStandaloneMode();
     initLibraryShims();
     addShowdownPatch(showdown);
@@ -896,8 +898,8 @@ async function firstLoadInit() {
     initKoboldSettings();
     initNovelAISettings();
     initSystemPrompts();
-    await initExtensions();
     await initFirstPartyMultihog();
+    await initExtensions();
     initExtensionSlashCommands();
     ToolManager.initToolSlashCommands();
     await initPresetManager();
@@ -1990,7 +1992,7 @@ const generationSession = createGenerationSession({
                 const userMessage = queued.userMessage
                     ? structuredClone(queued.userMessage)
                     : {
-                        name: name1, is_user: true, is_system: false, mes: String(options.text ?? ''),
+                        name: options.name ?? getChatUserName(), is_user: true, is_system: false, mes: String(options.text ?? ''),
                         send_date: Date.now(), extra: { ...options.attachments, source: options.source }, message_id: queued.userMessageId,
                     };
                 chat.push(userMessage);
@@ -2173,9 +2175,12 @@ async function submitThroughServerGeneration({ text, source, mode = 'append', ta
         const attachmentMessage = {};
         if (composerFiles.length) await populateFileAttachment(attachmentMessage, 'file_form_input', { files: composerFiles });
         if (signal.aborted) return { detached: true };
+        const player = readCampaignChatPlayer();
         return await generationSession.submit({
-            identity, text, source, mode, targetMessageId, instruction, callerSignal, continuationPrefix, skipWIAN, speakerAvatar, name: name1, profileId, agentProfileIds,
-            attachments: attachmentMessage.extra, composerFiles: composerFiles.length ? composerFiles : null,
+            identity, text, source, mode, targetMessageId, instruction, callerSignal, continuationPrefix, skipWIAN, speakerAvatar,
+            name: player ? player.name || default_user_name : name1, profileId, agentProfileIds,
+            attachments: player ? { ...attachmentMessage.extra, multihogPlayer: true } : attachmentMessage.extra,
+            composerFiles: composerFiles.length ? composerFiles : null,
         });
     } catch (error) {
         if (signal.aborted) return { detached: true };
@@ -3153,6 +3158,8 @@ export function addOneMessage(mes, { type = undefined, insertAfter = null, scrol
  */
 export function updateMessageElement(mes, { messageId = chat.length - 1, messageElement = messageTemplate.clone(), adjustMediaScroll = SCROLL_BEHAVIOR.NONE, generationUpdate = false, streaming = false } = {}) {
     let avatarImg = getThumbnailUrl('persona', user_avatar);
+    const player = mes.is_user ? readCampaignChatPlayer({ portrait: true }) : null;
+    const usePlayerAvatar = isCampaignPlayerMessage(mes, player);
 
     //for non-user messages
     if (!mes.is_user) {
@@ -3169,7 +3176,9 @@ export function updateMessageElement(mes, { messageId = chat.length - 1, message
         //if message is from system, use the name provided in the message JSONL to proceed,
         //if not system message, use name2 (char's name) to proceed
         //characterName = mes.is_system || mes.force_avatar ? mes.name : name2;
-    } else if (mes.is_user && mes.force_avatar) {
+    } else if (usePlayerAvatar) {
+        avatarImg = player.portrait || default_user_avatar;
+    } else if (mes.force_avatar) {
         // Special case for persona images.
         avatarImg = mes.force_avatar;
     }
@@ -3187,13 +3196,14 @@ export function updateMessageElement(mes, { messageId = chat.length - 1, message
         'is_user': mes.is_user,
         'is_system': !!mes.is_system,
         'bookmark_link': bookmarkLink,
-        'force_avatar': !!mes.force_avatar,
+        'force_avatar': !!mes.force_avatar || usePlayerAvatar,
+        'data-campaign-player-avatar': usePlayerAvatar ? 'true' : null,
         'timestamp': timestamp,
         // ...(type ?? { type }),
         'type': mes.extra?.type ?? '',
     });
 
-    messageElement.find('.avatar img').attr('src', avatarImg);
+    setMessageAvatar(messageElement.find('.avatar')[0], avatarImg);
     messageElement.find('.ch_name .name_text').text(mes.name);
     messageElement.find('.timestamp').text(timestamp).attr('title', `${mes.extra?.api ? mes.extra.api + ' - ' : ''}${mes.extra?.model ?? ''}`);
     messageElement.find('.mesIDDisplay').text(`#${messageId}`);
@@ -3222,11 +3232,6 @@ export function updateMessageElement(mes, { messageId = chat.length - 1, message
     }
 
     updateMessageItemizedPromptButton(mes, { messageId, messageElement });
-
-    messageElement.find('.avatar img').on('error', function () {
-        $(this).hide();
-        $(this).parent().html('<div class="missing-avatar fa-solid fa-user-slash"></div>');
-    });
 
     appendMediaToMessage(mes, messageElement, adjustMediaScroll);
     messageElement.find('.mes_text').html(messageHTML);
@@ -3359,6 +3364,42 @@ export function substituteParamsExtended(content, additionalMacro = {}, postProc
     return substituteParams(content, { dynamicMacros: additionalMacro, postProcessFn });
 }
 
+function getChatUserName() {
+    const player = readCampaignChatPlayer();
+    return player ? player.name || default_user_name : name1;
+}
+
+function setMessageAvatar(avatar, src) {
+    if (!avatar) return;
+    let image = avatar.querySelector('img');
+    if (!image) {
+        image = document.createElement('img');
+        image.alt = '';
+        avatar.replaceChildren(image);
+    }
+    image.onerror = () => {
+        const missing = document.createElement('div');
+        missing.className = 'missing-avatar fa-solid fa-user-slash';
+        avatar.replaceChildren(missing);
+    };
+    if (image.getAttribute('src') !== src) image.setAttribute('src', src);
+}
+
+/** Repaint visible player portraits after a committed campaign change. */
+function refreshCampaignPlayerChatAvatars() {
+    const player = readCampaignChatPlayer({ portrait: true });
+    for (const element of document.querySelectorAll('#chat .mes[is_user="true"]')) {
+        const message = chat[Number(element.getAttribute('mesid'))];
+        if (!message?.is_user) continue;
+        const usePlayerAvatar = isCampaignPlayerMessage(message, player);
+        if (!usePlayerAvatar && !element.hasAttribute('data-campaign-player-avatar')) continue;
+        const src = usePlayerAvatar ? player.portrait || default_user_avatar : message.force_avatar || getThumbnailUrl('persona', user_avatar);
+        setMessageAvatar(element.querySelector('.avatar'), src);
+        element.setAttribute('force_avatar', String(usePlayerAvatar || !!message.force_avatar));
+        element.toggleAttribute('data-campaign-player-avatar', usePlayerAvatar);
+    }
+}
+
 /**
  * Substitutes {{macro}} parameters in a string.
  * @param {string} content - The string to substitute parameters in.
@@ -3438,7 +3479,7 @@ export function substituteParamsLegacy(content, _name1, _name2, _original, _grou
     };
 
     const getNotCharValue = () => {
-        const currentUser = _name1 ?? name1;
+        const currentUser = _name1 ?? getChatUserName();
         const currentSpeaker = _name2 ?? name2;
 
         // Single character chat
@@ -3489,7 +3530,7 @@ export function substituteParamsLegacy(content, _name1, _name2, _original, _grou
     }
 
     // Must be substituted last so that they're replaced inside {{description}}
-    environment.user = _name1 ?? name1;
+    environment.user = _name1 ?? getChatUserName();
     environment.char = _name2 ?? name2;
     environment.group = environment.charIfNotGroup = getGroupValue(true);
     environment.groupNotMuted = getGroupValue(false);
@@ -3543,7 +3584,7 @@ export function substituteParams(content, options = {}) {
 
     const ctx = /** @type {import('./scripts/macros/engine/MacroEnvBuilder.js').MacroEnvRawContext} */ ({
         content,
-        name1Override: options.name1Override,
+        name1Override: options.name1Override ?? getChatUserName(),
         name2Override: options.name2Override,
         original: options.original,
         groupOverride: options.groupOverride,
@@ -3952,7 +3993,10 @@ export function getCharacterCardFieldsLazy({ chid = undefined } = {}) {
 
     /** @type {Record<string, () => string|string[]>} */
     const resolvers = {
-        persona: () => baseChatReplace(power_user.persona_description?.trim()),
+        persona: () => {
+            const player = readCampaignChatPlayer();
+            return baseChatReplace(player ? player.bio : power_user.persona_description?.trim());
+        },
         system: () => {
             if (!character) return '';
             const systemPrompt = chat_metadata.system_prompt || character.data?.system_prompt || '';
@@ -5742,15 +5786,16 @@ export function removeMacros(str) {
  * @param {string} messageBias Message bias.
  * @param {number} [insertAt] Optional index to insert the message at.
  * @param {boolean} [compact] Send as a compact display message.
- * @param {string} [name] Name of the user sending the message. Defaults to name1.
- * @param {string} [avatar] Avatar of the user sending the message. Defaults to user_avatar.
+ * @param {string} [name] Explicit sender name. Omit both identity arguments to use the campaign PC when available.
+ * @param {string} [avatar] Explicit native sender avatar.
  * @returns {Promise<any>} A promise that resolves to the message when it is inserted.
  */
-export async function sendMessageAsUser(messageText, messageBias, insertAt = null, compact = false, name = name1, avatar = user_avatar) {
+export async function sendMessageAsUser(messageText, messageBias, insertAt = null, compact = false, name, avatar) {
+    const player = name === undefined && avatar === undefined ? readCampaignChatPlayer() : null;
     messageText = getRegexedString(messageText, regex_placement.USER_INPUT);
 
     const message = {
-        name: name,
+        name: name ?? (player ? player.name || default_user_name : name1),
         is_user: true,
         is_system: false,
         send_date: getMessageTimeStamp(),
@@ -5765,8 +5810,10 @@ export async function sendMessageAsUser(messageText, messageBias, insertAt = nul
     }
 
     // Lock user avatar to a persona.
-    if (avatar in power_user.personas) {
-        message.force_avatar = getThumbnailUrl('persona', avatar);
+    if (player) {
+        message.extra.multihogPlayer = true;
+    } else if ((avatar ?? user_avatar) in power_user.personas) {
+        message.force_avatar = getThumbnailUrl('persona', avatar ?? user_avatar);
     }
 
     if (messageBias) {
@@ -7498,7 +7545,11 @@ export async function openCharacterChat(file_name, chatId = '') {
 ////////// OPTIMZED MAIN API CHANGE FUNCTION ////////////
 
 export function changeMainAPI(api = null) {
-    const selectedVal = api ?? $('#main_api').val();
+    let selectedVal = api ?? $('#main_api').val();
+    if (!selectedVal || selectedVal === 'textgenerationwebui') {
+        selectedVal = 'openai';
+        $('#main_api').val(selectedVal);
+    }
     //console.log(selectedVal);
     const apiElements = {
         'koboldhorde': {
@@ -7626,19 +7677,12 @@ export function setUserName(value, { toastPersonaNameChange = true } = {}) {
     saveSettingsDebounced();
 }
 
-async function doOnboarding(avatarId) {
+async function doOnboarding() {
     const template = $('#onboarding_template .onboarding');
-    let userName = await callGenericPopup(template, POPUP_TYPE.INPUT, currentUser?.name || name1, { wider: true, cancelButton: false });
+    const userName = await callGenericPopup(template, POPUP_TYPE.INPUT, currentUser?.name || name1, { wider: true, cancelButton: false });
 
     if (userName) {
-        userName = String(userName).replace('\n', ' ');
-        setUserName(userName);
-        console.log(`Binding persona ${avatarId} to name ${userName}`);
-        power_user.personas[avatarId] = userName;
-        power_user.persona_descriptions[avatarId] = {
-            description: '',
-            position: persona_description_positions.IN_PROMPT,
-        };
+        setUserName(String(userName).replace('\n', ' '), { toastPersonaNameChange: false });
     }
 }
 
@@ -7749,7 +7793,7 @@ export async function getSettings(initLoaderHandle = null) {
             settings.main_api = 'kobold';
         }
 
-        if (settings.main_api == 'poe') {
+        if (settings.main_api == 'poe' || settings.main_api == 'textgenerationwebui') {
             settings.main_api = 'openai';
         }
 
@@ -7794,7 +7838,7 @@ export async function getSettings(initLoaderHandle = null) {
 
         if (firstRun) {
             await initLoaderHandle?.hide();
-            await doOnboarding(user_avatar);
+            await doOnboarding();
             firstRun = false;
         }
     }

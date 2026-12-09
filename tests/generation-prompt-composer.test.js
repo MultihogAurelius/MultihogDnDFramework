@@ -244,6 +244,22 @@ describe('first-party prompt composer', () => {
         }));
         const locked = loadPromptSources({ userRoot: root, database, chat: { metadata: { persona: 'p.png' } } });
         expect(locked.persona).toMatchObject({ name: 'Locked Persona', description: 'Exact locked persona description.' });
+        const components = {
+            tracker: { value: {
+                playerCharacter: { name: 'Kieran Coppervein', bio: 'A dwarven forgecleric.' },
+                currentMemo: '[CHARACTER] Old Name (Cleric): 104/104 HP [/CHARACTER]',
+            } },
+        };
+        const campaign = loadPromptSources({ userRoot: root, database, chat: { metadata: { persona: 'p.png' } }, components });
+        expect(campaign.player).toEqual({ name: 'Kieran Coppervein', bio: 'A dwarven forgecleric.' });
+        expect(campaign).not.toHaveProperty('persona');
+        const contributions = composePromptContributions({ ...campaign, components, managedMain: 'Address {{user}} directly.' }).contributions;
+        expect(contributions[0].content).toBe('Address Kieran Coppervein directly.');
+        expect(contributions.filter(item => item.content.includes('A dwarven forgecleric.')).map(item => item.kind)).toEqual(['player-character']);
+        expect(contributions.some(item => item.content.includes('Exact locked persona description.'))).toBe(false);
+        const disabled = loadPromptSources({ userRoot: root, database, chat: { metadata: { persona: 'p.png' } },
+            components: { ...components, 'global-config': { value: { enabled: false } } } });
+        expect(disabled.persona).toEqual(locked.persona);
         database.close();
         fs.rmSync(root, { recursive: true, force: true });
     });

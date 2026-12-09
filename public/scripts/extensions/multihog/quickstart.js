@@ -7,7 +7,6 @@ import {
     generateQuickStartCharacter,
     generatePersonaBio,
     addPlayerCardToLorebookAgent,
-    activateSillyTavernPersona,
 } from './character-creator.js';
 import { flushStateSaves } from './src/state/sqlite-state-store.js';
 import { pickGenreCharacterName } from './src/state/character-names.js';
@@ -189,18 +188,13 @@ export async function runQuickStart(genre, rootEl = null, selectedName = '', ins
         );
         session.assertCurrent();
         if (!bio) {
-            throw new Error('Persona generation returned empty.');
+            throw new Error('Player Card generation returned empty.');
         }
         const ok = await addPlayerCardToLorebookAgent(charName, bio, wordCount);
         session.assertCurrent();
         if (!ok) {
             throw new Error('Could not add Player Card — no active chat.');
         }
-
-        setQuickStartStatus(root, 'Creating name-only chat persona…');
-        await activateSillyTavernPersona(charName, { session });
-        session.assertCurrent();
-
         const readyDetail = instantActionInstructions ? 'custom instructions' : className;
         if (s.onboardingSendStarterMessage !== false) {
             setQuickStartStatus(root, 'Starting adventure…');

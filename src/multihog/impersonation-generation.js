@@ -10,7 +10,7 @@ export function validateImpersonationIntent(intent) {
     }
 }
 
-/** Freeze committed persona and story inside the utility queue transaction; never save the suggested reply. */
+/** Freeze the committed player identity and story inside the utility queue transaction. */
 export function buildImpersonationPayload(intent, _values, _main, { database, userRoot, chatId, components, inputRevisions }) {
     validateImpersonationIntent(intent);
     const chat = database.prepare(`SELECT c.*, o.kind AS owner_kind, o.external_key AS owner_external_key
@@ -24,12 +24,14 @@ export function buildImpersonationPayload(intent, _values, _main, { database, us
         .map(payload => ({ role: payload.is_user ? 'user' : 'assistant', content: String(payload.mes || '') }))
         .filter(message => message.content.trim());
     const native = database.prepare(`SELECT payload FROM documents WHERE document_type = 'native-settings' AND document_key = 'current'`).get();
+    const playerName = (sources.player ? sources.player.name : sources.persona?.name) || 'Player';
+    const bio = sources.player ? sources.player.bio : sources.persona?.description;
     const custom = String(JSON.parse(native?.payload || '{}').oai_settings?.impersonation_prompt || '')
-        .replaceAll('{{user}}', sources.persona.name || 'Player').replaceAll('{{char}}', sources.character?.name || 'Narrator');
+        .replaceAll('{{user}}', () => playerName).replaceAll('{{char}}', () => sources.character?.name || 'Narrator');
     return {
         messages: [{ role: 'system', content: [
-            'Draft the player’s next chat message. Write only the proposed message, in the player persona’s voice. Do not answer as the Narrator, control other characters, or add status footers. The result is an editable suggestion, not a committed action.',
-            `Player: ${sources.persona.name || 'Player'}\n${sources.persona.description || ''}`,
+            'Draft the player’s next chat message. Write only the proposed message, in the player’s voice. Do not answer as the Narrator, control other characters, or add status footers. The result is an editable suggestion, not a committed action.',
+            `Player: ${playerName}\n${bio || ''}`,
             custom,
         ].filter(Boolean).join('\n\n') }, ...history, { role: 'user', content: intent.prefix
             ? `Complete this player-message prefix. Return the complete proposed message including the prefix:\n${intent.prefix}`

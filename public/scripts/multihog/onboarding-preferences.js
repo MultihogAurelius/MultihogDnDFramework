@@ -10,7 +10,6 @@ const controls = [
     ...['#rt-onboarding-combat-guide-cb', '#rt-cr-combat-guide-cb'].map(id => [id, 'onboardingUseCombatScalingGuide', 'checkbox']),
     ['#rt-onboarding-custom-instructions', 'onboardingCustomInstructions', 'text'],
     ['#rt-onboarding-player-card-cb', 'onboardingCreatePersona', 'checkbox'],
-    ['#rt-onboarding-st-persona-cb', 'onboardingCreateSillyTavernPersona', 'checkbox'],
     ['#rt-onboarding-persona-words', 'onboardingPersonaWords', 'choice'],
     ['#rt-onboarding-persona-words-custom', 'onboardingPersonaWordsCustom', 'choice'],
 ];

@@ -10921,10 +10921,6 @@ dialog .rt-dungeon-graph-asset-tip,
     color: #fff;
 }
 
-.rpg-tracker-settings-stub .inline-drawer-content {
-    padding-bottom: 6px;
-}
-
 @media (max-width: 720px) {
     .rt-settings-overlay.rt-so-open {
         padding: 0;

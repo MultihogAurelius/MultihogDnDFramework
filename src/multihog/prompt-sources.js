@@ -5,6 +5,7 @@ import { MultihogStateError } from './errors.js';
 import { read as readCharacterCard } from '../character-card-parser.js';
 import { buildManagedMainPrompt, resolvePromptSettings } from '../../public/scripts/multihog/managed-main.js';
 import { mergeSnapshotSettings } from '../../public/scripts/multihog/prompt-snapshot.js';
+import { resolveCampaignPlayer } from '../../public/scripts/extensions/multihog/src/state/player-identity.js';
 
 function asObject(value) {
     return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
@@ -97,7 +98,7 @@ export function captureGroupSpeaker(userRoot, chat, avatar) {
     return { avatar, character };
 }
 
-/** Character, persona, and Prompt Manager text. Never copies secret values. */
+/** Character, player identity, and Prompt Manager text. Never copies secret values. */
 export function loadPromptSources({ userRoot, chat, database, components = {} }) {
     if (!database) throw new Error('Prompt sources require the authoritative user database.');
     const document = database.prepare(`SELECT revision, payload FROM documents
@@ -108,13 +109,16 @@ export function loadPromptSources({ userRoot, chat, database, components = {} })
     const raw = fs.readFileSync(new URL(`../../public/scripts/extensions/multihog/${file}`, import.meta.url), 'utf8');
     const row = asObject(chat);
     const metadata = metadataFromChat(row);
+    const player = resolveCampaignPlayer(values);
     const promptManager = loadPromptManager(settings);
     if (!values.customSysprompt) delete promptManager.main;
     return {
         promptManager,
         managedMain: values.customSysprompt ? null : buildManagedMainPrompt(raw, values),
         nativeSettingsRevision: Number(document?.revision || 0),
-        persona: loadPersona(settings, metadata),
+        ...(values.enabled !== false && (player.name || player.bio)
+            ? { player }
+            : { persona: loadPersona(settings, metadata) }),
         character: loadCharacter(userRoot, row.owner?.kind || row.owner_kind, row.owner?.externalKey || row.owner_external_key),
     };
 }

@@ -1,3 +1,4 @@
+import { readCampaignChatPlayer } from '../../multihog/campaign-chat-player.js';
 import { refreshManagedMain } from '../../multihog/main-prompt-runtime.js';
 import { buildDefaultWizardSystemPrompt, getEffectiveWizardSystemPrompt, sanitizeSnakeTag, sanitizeUpperTag, buildWizardSystemPrompt, normalizeDrivers, parseWizardResponse } from '../../multihog/game-system-contract.js';
 import { generateGameSystemPreview } from '../../multihog/game-system-generation-client.js';
@@ -172,24 +173,11 @@ function readWizardSystemPromptFromUi(wizard, textareaId) {
     return getEffectiveWizardSystemPrompt(wizard.settings, text);
 }
 
-/** Persona / player names that must not be baked into wizard output (use {{user}} instead). */
-async function getPlayerMacroReplacementNames() {
-    const names = new Set();
-    try {
-        const script = await import('../../../script.js');
-        if (script.name1?.trim()) names.add(script.name1.trim());
-    } catch (_) { /* optional */ }
-    try {
-        const [{ user_avatar }, { power_user }] = await Promise.all([
-            import('../../personas.js'),
-            import('../../power-user.js'),
-        ]);
-        const personaName = user_avatar ? (power_user.personas?.[user_avatar] ?? '').trim() : '';
-        if (personaName) names.add(personaName);
-    } catch (_) { /* optional */ }
-    return [...names];
+/** Replace the campaign player's name with {{user}} in reusable templates. */
+function getPlayerMacroReplacementNames() {
+    const name = readCampaignChatPlayer()?.name;
+    return name ? [name] : [];
 }
-
 
 // ─────────────────────────────────────────────────────────────────────────
 // Small shared helpers
@@ -1482,7 +1470,7 @@ export async function importGameSystem() {
     if (!text) return;
     let parsed;
     try {
-        const names = await getPlayerMacroReplacementNames();
+        const names = getPlayerMacroReplacementNames();
         parsed = parseWizardResponse(text, names);
     } catch (err) {
         toastr['error'](`Could not parse import text: ${err.message}`, 'Game Systems');

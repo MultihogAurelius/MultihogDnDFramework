@@ -26,17 +26,14 @@ it('missing personas, failed writes and foreign campaign identity never claim su
     await expect(commitPersonaChatLock(f.input, f.options)).rejects.toThrow('conflict'); expect(f.publish).not.toHaveBeenCalled();
     await expect(commitPersonaChatLock(f.input, { ...f.options, identity: () => ({ state: 'loaded', chatId: 'foreign' }) })).rejects.toThrow('campaign changed');
 });
-it('character onboarding invokes the native acknowledged service without persona slash parsing', () => {
+it('character onboarding leaves native persona registrations and locks alone', () => {
     const source = readFileSync(new URL('../character-creator.js', import.meta.url), 'utf8');
-    expect(source).toContain('await setUserAvatar(avatarId, { autoLock: false })');
-    expect(source).toContain('await lockPersonaToChat(avatarId, options.session)'); expect(source).not.toContain('/persona-lock');
-    expect(source.indexOf('await setUserAvatar(avatarId, { autoLock: false })'))
-        .toBeLessThan(source.indexOf('await lockPersonaToChat(avatarId, options.session)'));
+    expect(source).not.toMatch(/initPersona|setUserAvatar|lockPersonaToChat|\/persona-lock/);
 });
 it('native setUserAvatar and selectCurrentPersona support autoLock opt-out for explicit persona locks', () => {
     const personasSource = readFileSync(new URL('../../../personas.js', import.meta.url), 'utf8');
     expect(personasSource).toContain('export async function setUserAvatar(imgfile, { toastPersonaNameChange = true, navigateToCurrent = false, autoLock = true } = {})');
     expect(personasSource).toContain('selectCurrentPersona({ toastPersonaNameChange: toastPersonaNameChange, autoLock });');
     expect(personasSource).toContain('async function selectCurrentPersona({ toastPersonaNameChange = true, autoLock = true } = {})');
-    expect(personasSource).toContain('const shouldAutoLock = autoLock && power_user.persona_auto_lock && user_avatar !== chat_metadata.persona;');
+    expect(personasSource).toContain('const shouldAutoLock = autoLock && power_user.persona_auto_lock && user_avatar !== chat_metadata.persona && !readCampaignChatPlayer();');
 });

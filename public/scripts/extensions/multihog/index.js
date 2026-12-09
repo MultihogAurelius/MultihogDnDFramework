@@ -3,7 +3,6 @@ import { refreshSettingsView } from '../../multihog/settings-view.js';
 import { registerLayoutResetCommand } from '../../multihog/layout-reset-command.js';
 import { refreshAll, refreshRenderedView, syncMemoView } from '../../multihog/tracker-view.js';
 import { isAgentPanelVisible, scheduleAgentManifestRefresh, refreshAgentManifestNow, refreshLorebookAgentViewsNow } from "../../multihog/agent-view-refresh.js";
-import { resolveActivePersonaDescription } from '../../multihog/active-persona.js';
 import { showPortraitSettingsMenu, showLocationImageSettingsMenu } from '../../multihog/visual-settings-dialogs.js';
 import { showRelationshipSettings } from '../../multihog/relationship-settings.js';
 import { bindSettingsHelpIcons, showComponentsExplanation, showLorebookAgentDocumentation, showNarrativePacingExplanation, showQuestsHardcoreExplanation, showRngExplanation } from '../../multihog/help-dialogs.js';
@@ -284,7 +283,6 @@ export async function openCommittedChat(identity) {
     bindNativeNarratorOptions();
     scheduleAgentManifestRefresh(true);
     refreshNativeAgentConfiguration();
-    void syncActivePersonaDescriptionFromAvatar();
     void refreshDebugViewer(chat);
 }
 
@@ -399,12 +397,6 @@ function startCommittedLifecycleFeed() {
     feed.start();
 }
 
-
-
-/** Re-sync global persona_description from the currently selected avatar. */
-async function syncActivePersonaDescriptionFromAvatar() {
-    await resolveActivePersonaDescription();
-}
 
 
 /**
@@ -648,7 +640,6 @@ export const multihogReady = (async function init() {
     // while the fresh copy also loads). Remove any stale panel/settings first.
     document.getElementById('rpg-tracker-panel')?.remove();
     document.querySelectorAll('.rpg-tracker-settings').forEach(el => el.remove());
-    document.querySelectorAll('.rpg-tracker-settings-stub').forEach(el => el.remove());
     document.getElementById('rt-settings-overlay')?.remove();
     closeSettingsOverlay();
 
@@ -676,14 +667,6 @@ export const multihogReady = (async function init() {
         // Use a cache-busting parameter to ensure we get the fresh file from the server
         const cacheBust = { v: Date.now() };
         const settingsHtml = await renderTemplateAsync(`/scripts/extensions/${FOLDER_NAME}/settings.html`, cacheBust, true, true, true);
-        const stubHtml = await renderTemplateAsync(`/scripts/extensions/${FOLDER_NAME}/settings-stub.html`, cacheBust, true, true, true);
-
-        // Lightweight stub stays in the extensions drawer; full settings go into the floating window.
-        if ($('#extensions_settings2').length) {
-            $('#extensions_settings2').append(stubHtml);
-        } else {
-            $('#extensions_settings').append(stubHtml);
-        }
 
         // Inject settings into the overlay BEFORE ID-based jQuery bindings below.
         initSettingsOverlay(settingsHtml, { folderName: FOLDER_NAME });
@@ -698,14 +681,7 @@ export const multihogReady = (async function init() {
         organizeConnectionSettingsUI();
         bindConnectionControls(document);
 
-        // Bind drawer toggles ONLY for our own content to avoid global conflicts.
-        // IMPORTANT: expand each comma-root before appending `.inline-drawer-toggle`.
-        // `#a, #b .toggle` would make EVERY click inside `#a` match and preventDefault
-        // checkboxes while flipping every chevron under the settings root.
-        const settingsDrawerToggleSelector = [
-            '#rt-settings-overlay .rpg-tracker-settings .inline-drawer-toggle',
-            '.rpg-tracker-settings-stub .inline-drawer-toggle',
-        ].join(', ');
+        const settingsDrawerToggleSelector = '#rt-settings-overlay .rpg-tracker-settings .inline-drawer-toggle';
         $(document).off('click.rpgTrackerSettingsDrawers');
         $(document).on('click.rpgTrackerSettingsDrawers', settingsDrawerToggleSelector, function (e) {
             // Never steal clicks from controls that live in a header row.
@@ -752,8 +728,8 @@ export const multihogReady = (async function init() {
             }),
         });
 
-        bindRuntimePower(document);
 
+        bindRuntimePower(document);
         bindSettingsHelpIcons();
 
 

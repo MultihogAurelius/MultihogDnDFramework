@@ -9,21 +9,21 @@ vi.mock('../portrait-storage.js', () => ({
 
 import { renderMemoAsCards } from '../renderer.js';
 
-describe('onboarding Player Card and ST persona options', () => {
+describe('onboarding Player Card options', () => {
     beforeEach(() => {
         for (const key of Object.keys(testExtensionSettings)) delete testExtensionSettings[key];
     });
 
-    it('renders separate controls in Other Ways to Begin and Character Creator', () => {
+    it('offers a campaign Player Card in both setup views', () => {
         const html = renderMemoAsCards('', null, {});
 
         expect(html).toContain('id="rt-onboarding-player-card-cb"');
-        expect(html).toContain('id="rt-onboarding-st-persona-cb" checked');
+        expect(html).not.toContain('id="rt-onboarding-st-persona-cb"');
         expect(html).toContain('id="rt-cr-player-card-cb"');
-        expect(html).toContain('id="rt-cr-st-persona-cb" checked');
+        expect(html).not.toContain('id="rt-cr-st-persona-cb"');
         expect(html.match(/Create Player Card in Lorebook Agent \(Recommended\)/g)).toHaveLength(2);
-        expect(html.match(/Create ST Persona \(Recommended\)/g)).toHaveLength(2);
-        expect(html).toContain('same player name');
+        expect(html).not.toContain('Create ST Persona');
+        expect(html).not.toContain('Import ST Persona');
         expect(html).not.toContain('Create Persona (Recommended)');
     });
 
@@ -34,26 +34,12 @@ describe('onboarding Player Card and ST persona options', () => {
         expect(html).toContain('id="rt-onboarding-roll-name"');
         expect(html).toMatch(/data-archetype="custom" data-name-required="true" disabled/);
         expect(html).toContain('title="Roll or enter a character name above before using Custom"');
-        expect(html).toMatch(/data-archetype="persona">/);
+        expect(html).not.toMatch(/data-archetype="persona">/);
         expect(html).toMatch(/data-archetype="pc_import">/);
 
         const css = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
         expect(css).toMatch(/\.rt-random-char-btn:disabled\s*\{[^}]*cursor:\s*not-allowed/);
         expect(css).toMatch(/\.rt-random-char-btn\.is-busy:disabled\s*\{[^}]*cursor:\s*wait/);
-    });
-
-    it('preserves the active Persona when deriving a character from it', () => {
-        const cardEventsSource = readFileSync(new URL('../src/ui/panel/card-events.js', import.meta.url), 'utf8');
-        const controllerSource = readFileSync(new URL('../../../multihog/onboarding-persona.js', import.meta.url), 'utf8');
-
-        expect(cardEventsSource).toContain("const requiresRolledName = archetype !== 'persona';");
-        expect(cardEventsSource).toContain('preferredName: personaName');
-        expect(controllerSource).toContain(
-            'preserveExistingDescription: preserveActivePersona',
-        );
-        expect(controllerSource).toContain(
-            "nameFromMemo(memo(session.chatId)) || 'My Character'",
-        );
     });
 
     it('includes numbered onboarding help with embedded video and CHAT links', () => {

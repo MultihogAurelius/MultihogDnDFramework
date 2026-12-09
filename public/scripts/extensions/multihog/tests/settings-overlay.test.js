@@ -1,16 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 
-const stubMarkup = readFileSync(new URL('../settings-stub.html', import.meta.url), 'utf8');
+const appMarkup = readFileSync(new URL('../../../../index.html', import.meta.url), 'utf8');
 const overlaySource = readFileSync(new URL('../src/ui/settings-overlay.js', import.meta.url), 'utf8');
 const style = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
 const indexSource = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
 
 describe('settings overlay', () => {
-    it('ships a stub entry point for the extensions drawer', () => {
-        expect(stubMarkup).toContain('class="rpg-tracker-settings-stub"');
-        expect(stubMarkup).toContain('id="rpg_tracker_open_settings"');
-        expect(stubMarkup).toContain('Open Settings');
+    it('opens Multihog Settings from the app toolbar outside the extension drawer', () => {
+        expect(appMarkup).toContain('id="rpg_tracker_open_settings"');
+        expect(appMarkup).toContain('aria-label="Multihog Settings"');
+        expect(indexSource).not.toMatch(/#extensions_settings|settings-stub/);
+        expect(appMarkup).not.toContain('title="Persona Management"');
     });
 
     it('implements a floating external window rather than a fullscreen takeover', () => {
@@ -68,7 +69,6 @@ describe('settings overlay', () => {
         expect(overlaySource).toContain("label: 'Persistent Maps'");
         expect(overlaySource).toContain('match: /Persistent Maps/i');
         expect(indexSource).toContain('initSettingsOverlay(settingsHtml');
-        expect(indexSource).toContain("settings-stub");
         expect(overlaySource).toContain("openSettingsOverlay('connections')");
         expect(indexSource).toContain("openSettingsOverlay('maparchitect')");
         expect(indexSource).toContain("document.getElementById('rpg_map_themes_drawer')");
@@ -78,7 +78,6 @@ describe('settings overlay', () => {
 
     it('scopes drawer-toggle delegation so checkbox clicks are not swallowed', () => {
         expect(indexSource).toContain('#rt-settings-overlay .rpg-tracker-settings .inline-drawer-toggle');
-        expect(indexSource).toContain('.rpg-tracker-settings-stub .inline-drawer-toggle');
         // Guard against the broken comma-concat form that matched the whole settings root.
         expect(indexSource).not.toContain('settingsDrawerRoot} .inline-drawer-toggle');
         expect(indexSource).toContain("closest('input, select, textarea, button, a, label.checkbox_label')");

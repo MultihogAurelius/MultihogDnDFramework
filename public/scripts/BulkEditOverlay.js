@@ -15,7 +15,6 @@ import {
 
 import { favsToHotswap } from './RossAscends-mods.js';
 import { loader } from './action-loader.js';
-import { convertCharacterToPersona } from './personas.js';
 import { callGenericPopup, POPUP_TYPE } from './popup.js';
 import { createTagInput, getTagKeyForEntity, getTagsList, printTagList, tag_map, compareTagsForSort, removeTagFromMap, importTags, tag_import_setting } from './tags.js';
 import { t } from './i18n.js';
@@ -96,15 +95,6 @@ class CharacterContextMenu {
     };
 
     /**
-     * Convert one or more characters to persona,
-     * may open a popup for one or more characters.
-     *
-     * @param {number} characterId
-     * @returns {Promise<void>}
-     */
-    static persona = async (characterId) => void (await convertCharacterToPersona(characterId));
-
-    /**
      * Delete one or more characters,
      * opens a popup.
      *
@@ -156,7 +146,6 @@ class CharacterContextMenu {
             { id: 'character_context_menu_favorite', callback: characterGroupOverlay.handleContextMenuFavorite },
             { id: 'character_context_menu_duplicate', callback: characterGroupOverlay.handleContextMenuDuplicate },
             { id: 'character_context_menu_delete', callback: characterGroupOverlay.handleContextMenuDelete },
-            { id: 'character_context_menu_persona', callback: characterGroupOverlay.handleContextMenuPersona },
             { id: 'character_context_menu_tag', callback: characterGroupOverlay.handleContextMenuTag },
         ];
 
@@ -794,19 +783,6 @@ class BulkEditOverlay {
     handleContextMenuDuplicate = () => Promise.all(this.selectedCharacters.map(async characterId => CharacterContextMenu.duplicate(characterId)))
         .then(() => getCharacters())
         .then(() => this.browseState());
-
-    /**
-     * Sequentially handle all character-to-persona conversions.
-     *
-     * @returns {Promise<void>}
-     */
-    handleContextMenuPersona = async () => {
-        for (const characterId of this.selectedCharacters) {
-            await CharacterContextMenu.persona(characterId);
-        }
-
-        this.browseState();
-    };
 
     /**
      * Gets the HTML as a string that is displayed inside the popup for the bulk delete

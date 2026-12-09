@@ -1,3 +1,4 @@
+import { readCampaignChatPlayer } from './multihog/campaign-chat-player.js';
 import {
     buildAvatarList,
     characterToEntity,
@@ -900,7 +901,7 @@ async function renamePersona(avatarId) {
 async function selectCurrentPersona({ toastPersonaNameChange = true, autoLock = true } = {}) {
     const personaName = power_user.personas[user_avatar];
     if (personaName) {
-        const shouldAutoLock = autoLock && power_user.persona_auto_lock && user_avatar !== chat_metadata.persona;
+        const shouldAutoLock = autoLock && power_user.persona_auto_lock && user_avatar !== chat_metadata.persona && !readCampaignChatPlayer();
 
         if (personaName !== name1) {
             console.log(`Auto-updating user name to ${personaName}`);
@@ -1547,6 +1548,7 @@ function getPersonaTemporaryLockInfo() {
  * @returns {Promise<boolean>} - A promise that resolves to a boolean indicating whether a persona was selected
  */
 async function loadPersonaForCurrentChat({ doRender = false } = {}) {
+    if (readCampaignChatPlayer()) return false;
     const currentChatId = getCurrentChatId();
     if (currentChatId === personaLastLoadedChatId) return;
     personaLastLoadedChatId = currentChatId;
@@ -2999,13 +3001,6 @@ export async function initPersonas() {
         $('#avatar_upload_file').trigger('click');
     });
 
-    $('#char_connections_button').on('click', showCharConnections);
-
-    eventSource.on(event_types.CHARACTER_MANAGEMENT_DROPDOWN, (target) => {
-        if (target === 'convert_to_persona') {
-            convertCharacterToPersona();
-        }
-    });
     eventSource.on(event_types.CHAT_CHANGED, updatePersonaUIStates);
     eventSource.on(event_types.CHAT_CHANGED, loadPersonaForCurrentChat);
     switchPersonaGridView();

@@ -73,9 +73,11 @@ export function buildGameSystemPayload(intent, values, main, context) {
     const chat = context.chatId ? context.database.prepare('SELECT metadata_json FROM chats WHERE id = ?').get(context.chatId) : null;
     const sources = loadPromptSources({ ...context, chat });
     context.inputRevisions.nativeSettings = sources.nativeSettingsRevision;
-    const policy = { macroExpansion: 'literal', outputCleanup: 'none', providerStreaming: true, resultContract: 'game-system-v1',
+    const templatePersonaNames = [sources.player?.name || sources.persona?.name].filter(name => name?.length >= 2 && name.length <= 128);
+    const policy = { macroExpansion: 'literal', outputCleanup: templatePersonaNames.length ? 'template-persona' : 'none',
+        providerStreaming: true, resultContract: 'game-system-v1',
         mode: intent.mode, gmTag: intent.gmTag, trackerTag: intent.trackerTag, includeTracker: intent.includeTracker !== false,
-        templatePersonaNames: [sources.persona?.name].filter(Boolean) };
+        templatePersonaNames };
     let payload;
     if (intent.mode === 'section-create') {
         payload = { messages: [

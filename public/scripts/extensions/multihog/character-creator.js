@@ -7,16 +7,14 @@ import { captureCharacterSetupSession, runCharacterSetupInstruction } from '../.
 import { importPlayerAvatar } from '../../multihog/player-avatar-import.js';
 import { buildOnboardingXpHint, buildOnboardingTimeHint, buildStartingGearHint, buildOnboardingActiveBlocks, buildCombatAndSkillScalingHint } from './constants.js';
 import { escapeHtml } from './memo-processor.js';
-import { chat, characters, getRequestHeaders, saveSettings as saveNativeSettings, this_chid } from '../../../script.js';
+import { chat, characters, this_chid } from '../../../script.js';
 import { refreshAgentManifestNow } from '../../multihog/agent-view-refresh.js';
 import { refreshRenderedView } from '../../multihog/tracker-view.js';
 import { bindCalendarConfiguration } from '../../multihog/calendar-configuration.js';
 import { readStateComponent, commitCampaignValues } from './src/state/sqlite-state-store.js';
 import { openPcSectionEditor } from './ui-editors.js';
-import {
-    buildNameOnlyPersonaIdentity,
-    resolveActivatedPersonaDescription,
-} from './src/state/player-identity.js';
+import { extractCharNameFromMemo } from './src/state/player-identity.js';
+export { extractCharNameFromMemo } from './src/state/player-identity.js';
 import { CHARACTER_CREATOR_NAME_ADDITIONS } from './src/state/character-names.js';
 import { buildInstantActionPromptSection, extractInstantActionLevel, normalizeInstantActionInstructions } from './src/state/instant-action-instructions.js';
 import { findCharacterCreatorPresetByName } from './src/features/character-creator/presets.js';
@@ -306,13 +304,13 @@ export async function generateQuickStartCharacter(opts) {
  * @returns {Promise<boolean>} true if written
  */
 export async function addPlayerCardToLorebookAgent(name, bio, wordCount = 150) {
-    const safeName = String(name || '').replace(/['"\\]/g, '').trim() || 'My Character';
+    const playerName = String(name || '').trim() || 'My Character';
     const finalBio = String(bio || '').trim();
     if (!finalBio) return false;
 
     const view = readStateComponent('tracker', { fields: ['playerCharacter'] });
     const playerCharacter = {
-        name: safeName,
+        name: playerName,
         bio: finalBio,
         wordCount: wordCount || 100,
         timestamp: Date.now(),
@@ -351,7 +349,6 @@ export function collectCharacterCreatorDraft(panel) {
         appearance: /** @type {HTMLInputElement} */ (panel.querySelector('#rt-cr-appearance'))?.value ?? '',
         additional: /** @type {HTMLTextAreaElement} */ (panel.querySelector('#rt-cr-additional'))?.value ?? '',
         playerCardEnabled: !!/** @type {HTMLInputElement} */ (panel.querySelector('#rt-cr-player-card-cb'))?.checked,
-        stPersonaEnabled: !!/** @type {HTMLInputElement} */ (panel.querySelector('#rt-cr-st-persona-cb'))?.checked,
         personaWords: wordsSelect?.value ?? '150',
         personaWordsCustom: wordsCustom?.value ?? '',
     };
@@ -398,8 +395,6 @@ export function applyCharacterCreatorDraft(panel, draft, populateClasses) {
     setVal('#rt-cr-additional', draft.additional);
     const playerCardCb = /** @type {HTMLInputElement|null} */ (panel.querySelector('#rt-cr-player-card-cb'));
     if (playerCardCb) playerCardCb.checked = !!(draft.playerCardEnabled ?? draft.personaEnabled);
-    const stPersonaCb = /** @type {HTMLInputElement|null} */ (panel.querySelector('#rt-cr-st-persona-cb'));
-    if (stPersonaCb) stPersonaCb.checked = draft.stPersonaEnabled !== false;
     const wordsSelect = /** @type {HTMLSelectElement|null} */ (panel.querySelector('#rt-cr-persona-words'));
     const wordsCustom = /** @type {HTMLInputElement|null} */ (panel.querySelector('#rt-cr-persona-words-custom'));
     if (wordsSelect) wordsSelect.value = draft.personaWords ?? '150';
@@ -441,8 +436,6 @@ export async function resetCharacterCreatorFields(panel, populateClasses) {
     setVal('#rt-cr-additional', '');
     const playerCardCb = /** @type {HTMLInputElement|null} */ (panel.querySelector('#rt-cr-player-card-cb'));
     if (playerCardCb) playerCardCb.checked = false;
-    const stPersonaCb = /** @type {HTMLInputElement|null} */ (panel.querySelector('#rt-cr-st-persona-cb'));
-    if (stPersonaCb) stPersonaCb.checked = true;
     const wordsSelect = /** @type {HTMLSelectElement|null} */ (panel.querySelector('#rt-cr-persona-words'));
     const wordsCustom = /** @type {HTMLInputElement|null} */ (panel.querySelector('#rt-cr-persona-words-custom'));
     if (wordsSelect) wordsSelect.value = '150';
@@ -721,9 +714,7 @@ async function handleCharRollGenerate(el, panel) {
     const appearanceVal  = /** @type {HTMLInputElement}   */ (panel.querySelector('#rt-cr-appearance'))?.value.trim()  || '';
     const additionalVal  = /** @type {HTMLTextAreaElement}*/ (panel.querySelector('#rt-cr-additional'))?.value.trim()   || '';
     const playerCardCb   = /** @type {HTMLInputElement}   */ (panel.querySelector('#rt-cr-player-card-cb'));
-    const stPersonaCb    = /** @type {HTMLInputElement}   */ (panel.querySelector('#rt-cr-st-persona-cb'));
     const wantPlayerCard = !!playerCardCb?.checked;
-    const wantStPersona  = !!stPersonaCb?.checked;
     const wordsSelectEl  = /** @type {HTMLSelectElement} */ (panel.querySelector('#rt-cr-persona-words'));
     const wordsCustomEl  = /** @type {HTMLInputElement} */ (panel.querySelector('#rt-cr-persona-words-custom'));
     const wordsRaw       = wordsSelectEl?.value === 'other' ? wordsCustomEl?.value : wordsSelectEl?.value;
@@ -758,15 +749,10 @@ async function handleCharRollGenerate(el, panel) {
             connectionSettings: getCharacterCreationConnectionSettings(),
         });
 
-        if (wantPlayerCard || wantStPersona) {
+        if (wantPlayerCard) {
             setup.assertCurrent();
             const extractedName = extractCharNameFromMemo(readCharacterCreationMemo(setup.chatId));
             const charName = extractedName || nameVal || 'My Character';
-            if (wantStPersona) {
-                await activateSillyTavernPersona(charName);
-                setup.assertCurrent();
-            }
-            if (!wantPlayerCard) return;
             const finalExtraHints = extraHints + (cardSnippet ? `\n\n--- CHARACTER CARD CONTEXT ---${cardSnippet}` : '');
             const bio = await generatePersonaBio(charName, wordCount, finalExtraHints);
             setup.assertCurrent();
@@ -795,114 +781,6 @@ export async function generatePersonaBio(charName, wordCount, extraHints = '', o
         toastr.warning('Player Card generation failed: ' + error.message, 'Character Creator');
         return null;
     }
-}
-
-async function uploadDefaultPersonaAvatar(url, avatarId, refreshAvatars) {
-    const fetchResult = await fetch(url);
-    const blob = await fetchResult.blob();
-    const file = new File([blob], 'avatar.png', { type: 'image/png' });
-    const formData = new FormData();
-    formData.append('avatar', file);
-    formData.append('overwrite_name', avatarId);
-
-    const response = await fetch('/api/avatars/upload', {
-        method: 'POST',
-        headers: getRequestHeaders({ omitContentType: true }),
-        cache: 'no-cache',
-        body: formData,
-    });
-    if (!response.ok) {
-        throw new Error(`Failed to upload persona avatar: ${response.statusText}`);
-    }
-    const data = await response.json();
-    await refreshAvatars(true, data?.path || avatarId);
-}
-
-async function injectAsSillyTavernPersona(name, options = {}) {
-    const [
-        { initPersona, setUserAvatar, getUserAvatars, setPersonaDescription, user_avatar, persona_description_positions },
-        { findPersona },
-        { power_user },
-        { default_user_avatar },
-    ] = await Promise.all([
-        import('../../personas.js'),
-        import('../../utils.js'),
-        import('../../power-user.js'),
-        import('../../../script.js'),
-    ]);
-    options.session.assertCurrent();
-
-    const identity = buildNameOnlyPersonaIdentity(name);
-    const trimmedName = identity.name;
-    const preserveExistingDescription = !!options.preserveExistingDescription;
-    const existing = findPersona({
-        name: trimmedName,
-        preferCurrentPersona: preserveExistingDescription,
-        quiet: true,
-    });
-
-    let avatarId;
-    if (existing) {
-        avatarId = existing.avatar;
-        const storedDescription = power_user.persona_descriptions?.[avatarId]?.description
-            ?? (user_avatar === avatarId ? power_user.persona_description : '');
-        const nextDescription = resolveActivatedPersonaDescription(
-            storedDescription,
-            preserveExistingDescription,
-        );
-        if (!power_user.persona_descriptions[avatarId]) {
-            power_user.persona_descriptions[avatarId] = {
-                description: nextDescription,
-                position: persona_description_positions.IN_PROMPT,
-                depth: 4,
-                role: 0,
-                lorebook: '',
-                connections: [],
-                title: '',
-            };
-        }
-        power_user.persona_descriptions[avatarId].description = nextDescription;
-        if (user_avatar === avatarId) {
-            power_user.persona_description = nextDescription;
-        }
-    } else {
-        avatarId = `${Date.now()}-${trimmedName.replace(/[^a-zA-Z0-9]/g, '')}.png`;
-        await initPersona(avatarId, trimmedName, identity.description, '');
-        options.session.assertCurrent();
-        await uploadDefaultPersonaAvatar(default_user_avatar, avatarId, getUserAvatars);
-        options.session.assertCurrent();
-    }
-
-    await setUserAvatar(avatarId, { autoLock: false });
-    options.session.assertCurrent();
-    setPersonaDescription();
-    await saveNativeSettings();
-    options.session.assertCurrent();
-    await getUserAvatars(true, avatarId);
-    return avatarId;
-}
-
-/**
- * Create/update a SillyTavern persona, select it, and lock it to the chat.
- * Normally its description is cleared so the Lorebook Agent Player Card remains
- * the sole rich biography. Persona-derived onboarding may preserve the existing
- * source description.
- * @param {string} name
- * @param {{ preserveExistingDescription?: boolean, session?: { chatId: string, assertCurrent: () => void } }} [options]
- * @returns {Promise<string>} avatarId
- */
-export async function activateSillyTavernPersona(name, options = {}) {
-    options = { ...options, session: options.session || captureCharacterSetupSession() };
-    options.session.assertCurrent();
-    const identity = buildNameOnlyPersonaIdentity(name);
-    const avatarId = await injectAsSillyTavernPersona(identity.name, options);
-    options.session.assertCurrent();
-
-    const { lockPersonaToChat } = await import('../../personas.js');
-    options.session.assertCurrent();
-    await lockPersonaToChat(avatarId, options.session);
-
-    return avatarId;
 }
 
 export function showPersonaConfirmOverlay(bioText, charName, wordCount, extraHints = '', opts = {}) {
@@ -964,10 +842,10 @@ export function showPersonaConfirmOverlay(bioText, charName, wordCount, extraHin
          button.disabled = true;
          try {
          const finalBio = /** @type {HTMLTextAreaElement} */ (overlay.querySelector('#rt-pco-bio')).value.trim();
-         const safeName = charName.replace(/['"\\]/g, '').trim() || 'My Character';
-         const ok = await addPlayerCardToLorebookAgent(safeName, finalBio, wordCount || 100);
+         const playerName = charName.trim() || 'My Character';
+         const ok = await addPlayerCardToLorebookAgent(playerName, finalBio, wordCount || 100);
          if (ok) {
-             toastr['success'](`"${safeName}" added as Player in Lorebook Agent.`, 'Character Creator');
+             toastr['success'](`"${playerName}" added as Player in Lorebook Agent.`, 'Character Creator');
          } else {
              toastr['error']('No active chat found to link the Player Character.', 'Character Creator');
          }
@@ -1005,25 +883,6 @@ export function showPersonaConfirmOverlay(bioText, charName, wordCount, extraHin
              }
          }
      });
-}
-
-export function extractCharNameFromMemo(memo) {
-    if (!memo) return '';
-    const charBlock = memo.match(/\[CHARACTER\]([\s\S]*?)\[\/CHARACTER\]/i);
-    if (charBlock) {
-        const firstLine = charBlock[1].replace(/<[^>]+>/g, '').trim().split('\n')[0].trim();
-        const m = firstLine.match(/^([^(:\[\n]{2,50}?)(?:\s*\(|\s*:)/);
-        if (m) {
-            const candidate = m[1].trim();
-            if (candidate && !/^(character|unknown|user|name)$/i.test(candidate)) return candidate;
-        }
-    }
-    const nameField = memo.match(/(?:^|\n)\s*(?:Name|Character Name)\s*[:\|]\s*([^\n\|\[<]{2,60})/im);
-    if (nameField) {
-        const candidate = nameField[1].replace(/<[^>]+>/g, '').trim();
-        if (candidate && !/^(character|unknown|user)$/i.test(candidate)) return candidate;
-    }
-    return '';
 }
 
 // ── PC Import Panel ──────────────────────────────────────────────────────────
@@ -1290,18 +1149,6 @@ ${worldCtx}`;
         document.dispatchEvent(new CustomEvent('rt_lore_agent_updated'));
     }
 
-    // --- Step 2: Optional name-only ST persona ---
-    if (s.onboardingCreateSillyTavernPersona !== false) {
-        try {
-            setup.assertCurrent();
-            await activateSillyTavernPersona(name);
-        } catch (error) {
-            console.error('[PC Import] Could not create name-only ST persona:', error);
-            toastr['warning'](`PC imported, but the ST persona for "${name}" could not be created.`, 'PC Import');
-        }
-    }
-
-    // --- Step 3: Optional Lorebook Agent Player Card ---
     if (!s.onboardingCreatePersona) return;
     setup.assertCurrent();
     toastr['info'](`Generating Lorebook Agent Player Card for "${name}"…`, 'PC Import');

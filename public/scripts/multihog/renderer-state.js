@@ -11,7 +11,7 @@ export const RENDERER_CAMPAIGN_FIELDS = Object.freeze(['modules', 'modulePageSiz
 export const ONBOARDING_GLOBAL_FIELDS = Object.freeze([
     'onboardingGenre', 'onboardingGearTier', 'onboardingLevel', 'onboardingPersonaWords', 'onboardingPersonaWordsCustom',
     'onboardingInstantActionRandomLevel', 'onboardingSendStarterMessage', 'onboardingUseCombatScalingGuide',
-    'onboardingCustomInstructions', 'onboardingCreatePersona', 'onboardingCreateSillyTavernPersona',
+    'onboardingCustomInstructions', 'onboardingCreatePersona',
 ]);
 export const ONBOARDING_SCHEDULER_FIELDS = Object.freeze(['useDdMmYyFormat', 'use24hTime', 'initialDate', 'initialTime']);
 export const RENDERER_VISUAL_FIELDS = Object.freeze(['customPortraits', 'visualReferencesByEntryId', 'visualReferencesByActorId', 'visualReferencesBySubjectId']);

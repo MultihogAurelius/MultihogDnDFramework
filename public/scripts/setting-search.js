@@ -6,7 +6,10 @@ async function searchSettings() {
     const searchString = String($('#settingsSearch').val());
     const searchableText = $('#user-settings-block-content'); // Get the HTML block
     if (searchString.trim() !== '') {
-        highlightMatchingElements(searchableText[0], searchString); // Highlight matching elements
+        highlightMatchingElements(searchableText[0], searchString, $('#main_api').val() === 'openai');
+        for (const section of searchableText[0].querySelectorAll('#AdvancedFormatting:has(.highlighted), #AdvancedFormatting details:has(.highlighted)')) {
+            section.open = true;
+        }
     }
 }
 
@@ -23,8 +26,9 @@ function isParentHeader(element) {
  * Recursively highlight elements that match the search string
  * @param {HTMLElement | Text | Document | Comment} element Settings block HTML element
  * @param {string} searchString Search string
+ * @param {boolean} hideLegacyFormatting Whether text-completion controls are hidden
  */
-function highlightMatchingElements(element, searchString) {
+function highlightMatchingElements(element, searchString, hideLegacyFormatting) {
     $(element).contents().each(function () {
         const isTextNode = this.nodeType === Node.TEXT_NODE;
         const isElementNode = this.nodeType === Node.ELEMENT_NODE;
@@ -36,8 +40,8 @@ function highlightMatchingElements(element, searchString) {
             if (elementText.toLowerCase().includes(searchString.toLowerCase())) {
                 parentElement.addClass('highlighted'); // Add CSS class to highlight matched elements
             }
-        } else if (isElementNode && !$(this).is('h4')) {
-            highlightMatchingElements(this, searchString);
+        } else if (isElementNode && !$(this).is('h4') && !(hideLegacyFormatting && this.hasAttribute('data-cc-null'))) {
+            highlightMatchingElements(this, searchString, hideLegacyFormatting);
         }
     });
 }

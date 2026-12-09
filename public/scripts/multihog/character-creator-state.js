@@ -3,7 +3,7 @@ import { readStateComponent } from '../extensions/multihog/src/state/sqlite-stat
 import { applyChatSetup } from '../extensions/multihog/src/state/chat-setup.js';
 import { buildDefaultSettings } from '../extensions/multihog/src/state/defaults.js';
 const { modules: defaultModules } = buildDefaultSettings();
-const preferences = ['onboardingGenre', 'onboardingLevel', 'onboardingGearTier', 'onboardingUseCombatScalingGuide', 'onboardingCreatePersona', 'onboardingCreateSillyTavernPersona'];
+const preferences = ['onboardingGenre', 'onboardingLevel', 'onboardingGearTier', 'onboardingUseCombatScalingGuide', 'onboardingCreatePersona'];
 export function createCharacterCreatorStateReader({ read = readStateComponent, identity = getChatIdentity } = {}) {
     const panels = new Map();
     const local = (component, fields, chatId = identity().chatId) => {

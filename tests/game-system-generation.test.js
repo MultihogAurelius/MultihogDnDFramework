@@ -75,6 +75,15 @@ describe('server-owned Game Systems Wizard', () => {
         }
         expect(repository.database.prepare('SELECT count(*) n FROM multihog_utility_runs').get().n).toBe(1);
     });
+    test('queues portable Wizard output with the campaign PC name', () => {
+        const tracker = repository.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker',
+            expectedRevision: 1, mutationId: 'player-card',
+            operations: [{ type: 'set', path: 'playerCharacter', value: { name: 'Sera', bio: 'A traveler.' } }] });
+        const queued = repository.queueUtilityRun({ ...request(), expectedTrackerRevision: tracker.revision });
+        expect(repository.getUtilityRun(queued.runId).policy).toMatchObject({
+            outputCleanup: 'template-persona', templatePersonaNames: ['Sera'],
+        });
+    });
     test('section creation can run globally without a loaded campaign; no campaign bodies are injected', () => {
         const input = { ...request({ kind: 'game-system', mode: 'section-create', description: 'Add fuel.' }), scope: 'global', chatId: undefined, expectedChatRevision: undefined, expectedTrackerRevision: undefined };
         const run = repository.getUtilityRun(repository.queueUtilityRun(input).runId);

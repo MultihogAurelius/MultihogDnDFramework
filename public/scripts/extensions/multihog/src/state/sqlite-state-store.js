@@ -33,6 +33,24 @@ const RETIRED_LOCAL_KEYS = Object.freeze([
     'rpg_tracker_content_mode', 'rpg_tracker_agent_visible',
 ]);
 
+const stateViewListeners = new Set();
+
+export function onStateViewsChanged(listener) {
+    stateViewListeners.add(listener);
+    return () => stateViewListeners.delete(listener);
+}
+
+function notifyStateViewsChanged() {
+    notifyManagedMainChanged();
+    for (const listener of stateViewListeners) {
+        try {
+            listener();
+        } catch (error) {
+            console.error('[Multihog] State view refresh failed:', error);
+        }
+    }
+}
+
 let loreScopeRevision = 0;
 let activeCampaignId = '';
 let globalRevision = 0;
@@ -238,7 +256,7 @@ function enqueueGlobalFieldOperations(snapshot, expectedRevision, mutationId) {
         const result = await postOperations('/api/multihog/global/commit', operations, globalRevision, {}, mutationId);
         globalRevision = Number(result.revision);
         globalValue = clone(result.value || globalValue);
-        notifyManagedMainChanged();
+        notifyStateViewsChanged();
     });
     return globalQueue;
 }
@@ -267,7 +285,7 @@ function enqueueCampaignFieldOperations(chatId, component, snapshot, expectedRev
         if (activeCampaignId === chatId) {
             campaignRevisions.set(component, Number(result.revision));
             campaignValues[component] = clone(result.value || stored);
-            notifyManagedMainChanged();
+            notifyStateViewsChanged();
         }
     });
     campaignQueues.set(queueKey, queued);
@@ -364,7 +382,7 @@ export async function initializeSqliteStateStore(options) {
     }
     appStateClient.markMultihogLoaded();
     componentReadsReady = true;
-    notifyManagedMainChanged();
+    notifyStateViewsChanged();
     await cleanupRetiredBrowserAuthorities();
     statusListener({ unsafe: false });
     return { source: 'sqlite', revision: globalRevision, campaignCount: data.summary?.campaignCount || 0, needsCheckpoint: false };
@@ -415,7 +433,7 @@ export function commitRuntimePower({ chatId, enabled, expectedRevision, mutation
         // A receipt may predate an already-adopted feed update. Never roll that view back.
         if (result.revision >= globalRevision) {
             globalRevision = result.revision; globalValue = clone(result.value);
-            notifyManagedMainChanged();
+            notifyStateViewsChanged();
         }
         return result;
     });
@@ -480,7 +498,7 @@ export function commitLibraryPlayerCardValue(request) {
         }
         if (activeCampaignId === chatId && epoch === campaignLoadEpoch) {
             campaignValues.tracker = clone(result.value); campaignRevisions.set('tracker', result.revision);
-            notifyManagedMainChanged();
+            notifyStateViewsChanged();
         }
         return result;
     });
@@ -510,7 +528,7 @@ export function commitNpcRelationshipValue(request) {
         }
         if (activeCampaignId === chatId && epoch === campaignLoadEpoch) {
             campaignValues.tracker = clone(result.value); campaignRevisions.set('tracker', result.revision);
-            notifyManagedMainChanged();
+            notifyStateViewsChanged();
         }
         return result;
     });
@@ -532,7 +550,7 @@ export function commitLoreDefinitionValue(operation, { expectedRevision, mutatio
             throw revisionConflict;
         }
         globalValue = clone(result.value); globalRevision = result.revision;
-        notifyManagedMainChanged();
+        notifyStateViewsChanged();
         return result;
     });
     globalQueue = queued;
@@ -546,7 +564,7 @@ export function commitNpcLibraryOperations(operations, { expectedRevision, mutat
         const result = await postOperations('/api/multihog/npc-library/commit', captured, expectedRevision, {}, mutationId);
         globalValue = clone(result.value);
         globalRevision = result.revision;
-        notifyManagedMainChanged();
+        notifyStateViewsChanged();
         return result;
     });
     globalQueue = queued;
@@ -615,7 +633,7 @@ async function enqueueVisualIntent(route, request, mutationId) {
         if (chatId === activeCampaignId && epoch === campaignLoadEpoch) {
             campaignValues[component] = clone(result.value);
             campaignRevisions.set(component, result.revision);
-            notifyManagedMainChanged();
+            notifyStateViewsChanged();
         }
         return { ...result, detached: chatId !== activeCampaignId || epoch !== campaignLoadEpoch };
     });
@@ -865,7 +883,7 @@ export async function clearTrackerDocument() {
     campaignRevisions.set(MULTIHOG_COMPONENTS.TRACKER, result.revision);
     trackerHistoryRecords = createTrackerHistorySnapshot(undefined, { chatId, revision: result.revision, epoch: campaignLoadEpoch });
     trackerHistoryView = null;
-    notifyManagedMainChanged();
+    notifyStateViewsChanged();
 }
 
 export async function resetLoadedStateToFactory() {
@@ -1043,7 +1061,7 @@ async function adoptPromptReleaseGlobalConfig(acknowledgedRevision) {
     if (globalConfig.revision <= globalRevision) return;
     globalValue = clone(globalConfig.value || {});
     globalRevision = globalConfig.revision;
-    notifyManagedMainChanged();
+    notifyStateViewsChanged();
 }
 
 export async function loadEvolutionHistory() {
@@ -1128,7 +1146,7 @@ export async function ensureDatabaseCampaignLoaded(chatId) {
     for (const [component, document] of Object.entries(data.campaign || {})) {
         campaignRevisions.set(component, Number(document?.revision || 0));
     }
-    notifyManagedMainChanged();
+    notifyStateViewsChanged();
     return Object.values(data.campaign || {}).some(document => Number(document?.revision || 0) > 0);
 }
 
@@ -1267,7 +1285,7 @@ async function adoptCommittedDatabaseCampaign(chatId, { includeGlobal = false, f
     if (history) { trackerHistoryRecords = history; trackerHistoryView = null; }
     const loreScopeChanged = loreScope.revision !== loreScopeRevision;
     loreScopeRevision = loreScope.revision;
-    if (components.length || globalChanged) notifyManagedMainChanged();
+    if (components.length || globalChanged) notifyStateViewsChanged();
     bootstrapEventCursor = Number(data.eventCursor || 0);
     return { refreshed: Boolean(components.length || loreScopeChanged || globalChanged), components, loreScopeChanged,
         ...(includeGlobal ? { globalChanged, eventCursor: bootstrapEventCursor } : {}) };

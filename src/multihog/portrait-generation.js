@@ -117,6 +117,9 @@ export function buildPortraitPayload(intent, values, main, { database, userRoot,
     }
     if (intent.mode === 'location' || settings.portraitUseStoryLookback) {
         if (sources.persona?.description) parts.push(`User Persona (art context):\n${sources.persona.description.slice(0, 8000)}`);
+        if (intent.mode !== 'location' && sources.player?.bio) {
+            parts.push(`Player Character: ${sources.player.name}\n${sources.player.bio.slice(0, 8000)}`);
+        }
     }
     const field = intent.mode === 'location' ? 'portraitLocationSystemPrompt' : intent.mode === 'npc' ? 'portraitNpcSystemPrompt' : 'portraitCharacterSystemPrompt';
     const name = intent.mode === 'location' ? leafLocationName(subjectEntryRow?.label || subject.label) : subject.label;

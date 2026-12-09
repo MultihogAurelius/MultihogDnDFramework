@@ -72,7 +72,7 @@ describe('shared Character Creation connection', () => {
         const actions = readFileSync(new URL('../../../multihog/tracker-actions.js', import.meta.url), 'utf8');
 
         expect(creator.match(/connectionSettings: getCharacterCreationConnectionSettings\(\)/g)?.length).toBeGreaterThanOrEqual(3);
-        expect(cards.match(/connectionSettings: getCharacterCreationConnectionSettings\(\)/g)?.length).toBe(3);
+        expect(cards.match(/connectionSettings: getCharacterCreationConnectionSettings\(\)/g)?.length).toBe(2);
         expect(actions).toContain("runManualTracker({ mode: 'direct'");
         expect(actions).toContain('}, options.connectionSettings)');
     });

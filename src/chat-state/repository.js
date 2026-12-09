@@ -1550,7 +1550,8 @@ export class ChatStateRepository {
         const content = formatPlayerTurnCommentary(action, progress.modelText, finished.results);
         return this.queueGeneration({ chatId: row.chat_id, expectedRevision, loadToken: this.#loadToken(row.chat_id, expectedRevision),
             mutationId: `companion-player:${runId}:${progress.actionCount}`, profileId: profile.id,
-            userMessage: { name: policy.playerName, is_user: true, mes: text } }, { runId, leaseToken, profile, progress: finished, content });
+            userMessage: { name: policy.playerName, is_user: true, mes: text, extra: { multihogPlayer: true } } },
+        { runId, leaseToken, profile, progress: finished, content });
     }
 
     queueGeneration({ chatId, expectedRevision, mutationId, loadToken, userMessage,

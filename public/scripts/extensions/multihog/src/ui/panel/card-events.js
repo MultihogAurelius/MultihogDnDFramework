@@ -10,7 +10,6 @@ import { createOrSelectGameMasterCard } from '../game-master-card.js';
 import { handleCategorySettings } from '../../../ui-editors.js';
 import { handleCharacterCreatorGenerate, showCharacterRollPanel, showPcImportPanel } from '../../../character-creator.js';
 import { openAdventureCompanion } from '../../../adventure-companion.js';
-import { resolveActivePersonaDescription } from '../../../../../multihog/active-persona.js';
 import { showPortraitSettingsMenu } from '../../../../../multihog/visual-settings-dialogs.js';
 import { buildCombatAndSkillScalingHint, buildOnboardingActiveBlocks, buildOnboardingTimeHint, buildOnboardingXpHint, buildStartingGearHint } from '../../../constants.js';
 import { blockToItems, getPageSize, loadBenchedExpanded, loadCollapsed, loadPartyCompact, parseMemoBlocks, saveActiveTab, saveBenchedExpanded, saveCollapsed, savePartyCompact } from '../../../renderer.js';
@@ -246,10 +245,7 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
                 return;
             }
 
-            // Persona derives its identity from the active ST Persona and never
-            // requires the separate rolled-name field.
-            const requiresRolledName = archetype !== 'persona';
-            if (requiresRolledName && !selectedOnboardingName) {
+            if (!selectedOnboardingName) {
                 toastr['info']('Roll a character name before generating.', 'RPG Tracker');
                 return;
             }
@@ -284,7 +280,7 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
             const combatSkillHint = creation.onboardingUseCombatScalingGuide !== false ? buildCombatAndSkillScalingHint() : '';
             // Fixed quick-roll archetype templates (magic/melee/rogue/etc.) below hardcode
             // "Level N" in their own copy — substitute a neutral filler level for them when
-            // "no levels" was chosen so they don't render "Level null". Custom and Persona
+            // "no levels" was chosen so they don't render "Level null". Custom
             // (the freeform, user-directed paths) fully honor noLevel further below instead.
             const templateLevel = noLevel ? 1 : level;
 
@@ -305,7 +301,6 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
                 horror_investigator: '🕵️ Investigating...',
                 horror_occultist: '👻 Summoning...',
                 horror_survivor: '🔪 Enduring...',
-                persona: '🎭 Embodying...',
                 custom: '⚙️ Customizing...',
                 char_roll: '🎲 Rolling...'
             };
@@ -375,44 +370,6 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
                 } finally {
                     setOnboardingButtonsBusy(false);
                     btn.textContent = '⚙️ Custom';
-                }
-                return;
-            }
-
-            // ── Persona archetype: derive character from the active SillyTavern persona ──
-            if (archetype === 'persona') {
-                const persona = await resolveActivePersonaDescription();
-                setupSession.assertCurrent();
-                if (!persona) {
-                    toastr['warning'](
-                        'No persona is set. Set a persona in SillyTavern (User Settings → Personas) and try again.',
-                        'RPG Tracker'
-                    );
-                    return;
-                }
-                const { name: personaName, description: resolvedPersona } = persona;
-                setOnboardingButtonsBusy(true);
-                btn.textContent = labels.persona;
-                const nameClause = personaName
-                    ? ` The character's name MUST be "${personaName}" (the active persona name).`
-                    : '';
-                let personaPrompt = noLevel
-                    ? `${levelPrefix} Using the following persona description as the basis for the player character, create a character that faithfully embodies this persona.${nameClause} Translate the personality, background, and traits into appropriate stats, class, race, and equipment. Output ${_blockListStr} blocks${_hasSpells ? " (and [SPELLS] if the class is a spellcaster, using 'Cantrips:' for level 0 spells)" : ''}. Do not invent a numeric level — balance using the setting's own logic.${CHARACTER_FORMAT_HINT}${xpHint}${TIME_FORMAT_HINT}${magicGearHint}\n\nPersona${personaName ? ` — ${personaName}` : ''}:\n${resolvedPersona}`
-                    : `${levelPrefix} Using the following persona description as the basis for the player character, create a Level ${level} character that faithfully embodies this persona.${nameClause} Translate the personality, background, and traits into appropriate stats, class, race, and equipment. Output ${_blockListStr} blocks${_hasSpells ? " (and [SPELLS] if the class is a spellcaster, using 'Cantrips:' for level 0 spells)" : ''}. All attributes and gear should be consistent with Level ${level}.${CHARACTER_FORMAT_HINT}${xpHint}${TIME_FORMAT_HINT}${magicGearHint}\n\nPersona${personaName ? ` — ${personaName}` : ''}:\n${resolvedPersona}`;
-                if (customInstructions) {
-                    personaPrompt += `\n\nAdditional setting/instruction constraints: ${customInstructions}. Adapt the name, attributes, description, gear, and spells (if any) to match this setting/instruction perfectly.`;
-                }
-                const personaHints = `\n\n--- PLAYER PREFERENCES & HINTS ---\nSource: the previously active SillyTavern persona.${customInstructions ? `\nAdditional: ${customInstructions}` : ''}\n`;
-                try {
-                    await runOnboardingCharacter(el, personaPrompt + combatSkillHint, personaHints, {
-                        session: setupSession,
-                        connectionSettings: getCharacterCreationConnectionSettings(),
-                        preserveActivePersona: true,
-                        preferredName: personaName,
-                    });
-                } finally {
-                    setOnboardingButtonsBusy(false);
-                    btn.textContent = '🎭 Persona';
                 }
                 return;
             }

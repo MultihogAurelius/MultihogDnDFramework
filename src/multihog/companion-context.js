@@ -4,6 +4,7 @@ import { decode } from 'html-entities';
 import { MultihogStateError } from './errors.js';
 import { COMPANION_PERSONA, COMPANION_ACTION_TOOLS } from '../../public/scripts/multihog/companion-contract.js';
 import { resolvePromptSettings } from '../../public/scripts/multihog/managed-main.js';
+import { resolveCampaignPlayer } from '../../public/scripts/extensions/multihog/src/state/player-identity.js';
 import { GENERATION_AGENT_KINDS } from './generation-profile-selection.js';
 import { COMPANION_CONTRACT } from './companion-run.js';
 import { isCyoaEnabled, isLorebookAgentRuntimeActive, isLocationMappingEnabled } from '../../public/scripts/extensions/multihog/src/state/section-enabled.js';
@@ -126,5 +127,5 @@ export function buildCompanionPayload(intent, values, _main, { database, chatId,
             allowedActions: { command_state_tracker: settings.enabled && !settings.paused,
                 command_lorebook_agent: isLorebookAgentRuntimeActive(settings) && !settings.paused,
                 command_map_updater: isLocationMappingEnabled(settings) && !settings.paused, act_for_user: true },
-            choiceSnapshot, playerName: components.tracker.value.playerCharacter?.name || 'Player' } };
+            choiceSnapshot, playerName: resolveCampaignPlayer(components.tracker.value).name || 'Player' } };
 }

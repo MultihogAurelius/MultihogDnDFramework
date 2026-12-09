@@ -80,7 +80,7 @@ export function mergeSnapshotSettings(snapshot) {
 export function expandPromptMacros(value, snapshot) {
     const persona = asObject(snapshot.persona);
     const character = asObject(snapshot.character);
-    const user = text(persona.name) || 'User';
+    const user = text(snapshot.player ? snapshot.player.name : persona.name) || 'User';
     const char = text(character.name) || 'Narrator';
     return String(value ?? '').split('{{user}}').join(user).split('{{char}}').join(char);
 }

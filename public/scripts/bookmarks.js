@@ -1,26 +1,16 @@
 import {
     characters,
     saveChat,
-    system_message_types,
     syncSwipeToMes,
     this_chid,
     openCharacterChat,
     chat_metadata,
     getRequestHeaders,
-    getThumbnailUrl,
-    getCharacters,
     chat,
     saveChatConditional,
-    setActiveGroup,
     getCurrentChatDetails,
 } from '../script.js';
-import { humanizedDateTime } from './RossAscends-mods.js';
 import {
-    DEFAULT_AUTO_MODE_DELAY,
-    group_activation_strategy,
-    group_generation_mode,
-    groups,
-    openGroupById,
     openGroupChat,
     saveGroupBookmarkChat,
     selected_group,
@@ -32,10 +22,9 @@ import { SlashCommand } from './slash-commands/SlashCommand.js';
 import { ARGUMENT_TYPE, SlashCommandArgument, SlashCommandNamedArgument } from './slash-commands/SlashCommandArgument.js';
 import { commonEnumProviders } from './slash-commands/SlashCommandCommonEnumsProvider.js';
 import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
-import { createTagMapFromList } from './tags.js';
 import { renderTemplateAsync } from './templates.js';
 import { t } from './i18n.js';
-import { branchSqliteChat, createSqliteChat, getChatIdentity } from './chat-state-client.js';
+import { branchSqliteChat, getChatIdentity } from './chat-state-client.js';
 import { openChatReference } from './chat-reference-navigation.js';
 
 import {
@@ -130,12 +119,6 @@ function getMainChatName() {
 
 export function showBookmarksButtons() {
     try {
-        if (selected_group) {
-            $('#option_convert_to_group').hide();
-        } else {
-            $('#option_convert_to_group').show();
-        }
-
         if (chat_metadata.main_chat_ref?.chatId || chat_metadata.main_chat) {
             // In bookmark chat
             $('#option_back_to_main').show();
@@ -152,7 +135,6 @@ export function showBookmarksButtons() {
     } catch {
         $('#option_back_to_main').hide();
         $('#option_new_bookmark').hide();
-        $('#option_convert_to_group').hide();
     }
 }
 
@@ -338,114 +320,6 @@ async function backToMainChat() {
     }
 
     return null;
-}
-
-export async function convertSoloToGroupChat() {
-    if (selected_group) {
-        console.log('Already in group. No need for conversion');
-        return;
-    }
-
-    if (this_chid === undefined) {
-        console.log('Need to have a character selected');
-        return;
-    }
-
-    const confirm = await Popup.show.confirm(t`Convert to group chat`, t`Are you sure you want to convert this chat to a group chat?` + '<br />' + t`This cannot be reverted.`);
-    if (!confirm) {
-        return;
-    }
-
-    const character = characters[this_chid];
-
-    // Populate group required fields
-    const name = getUniqueName(`Group: ${character.name}`, y => groups.findIndex(x => x.name === y) !== -1);
-    const avatar = getThumbnailUrl('avatar', character.avatar);
-    const chatName = humanizedDateTime();
-    const chats = [chatName];
-    const members = [character.avatar];
-    const favChecked = character.fav || character.fav == 'true';
-    /** @type {ChatMetadata} */
-    const metadata = Object.assign({}, chat_metadata);
-    delete metadata.main_chat;
-    delete metadata.main_chat_ref;
-    /** @type {Omit<Group, 'id'>} */
-    const groupCreateModel = {
-        name: name,
-        members: members,
-        avatar_url: avatar,
-        allow_self_responses: false,
-        activation_strategy: group_activation_strategy.NATURAL,
-        disabled_members: [],
-        fav: favChecked,
-        chat_id: chatName,
-        chats: chats,
-        hideMutedSprites: false,
-        generation_mode: group_generation_mode.SWAP,
-        auto_mode_delay: DEFAULT_AUTO_MODE_DELAY,
-    };
-
-    const createGroupResponse = await fetch('/api/groups/create', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify(groupCreateModel),
-    });
-
-    if (!createGroupResponse.ok) {
-        console.error('Group creation unsuccessful');
-        return;
-    }
-
-    /** @type {Group} */
-    const group = await createGroupResponse.json();
-
-    // Convert tags list and assign to group
-    createTagMapFromList('#tagList', group.id);
-
-    // Update chars list
-    // Convert chat to group format
-    const groupChat = [...chat].map(m => structuredClone(m));
-    const genIdFirst = Date.now();
-
-    for (let index = 0; index < groupChat.length; index++) {
-        const message = groupChat[index];
-
-        // Skip messages we don't care about
-        if (message.is_user || message.is_system || message.extra?.type === system_message_types.NARRATOR || message.force_avatar !== undefined) {
-            continue;
-        }
-
-        if (!message.extra || typeof message.extra !== 'object') {
-            message.extra = {};
-        }
-
-        // Set force fields for solo character
-        message.name = character.name;
-        message.original_avatar = character.avatar;
-        message.force_avatar = getThumbnailUrl('avatar', character.avatar);
-        // Allow regens of a single message in group
-        message.extra.gen_id = genIdFirst + index;
-    }
-
-    // Create the authoritative group chat with an immutable UUID. The old
-    // group/save endpoint is intentionally revision-gated and is not a writer.
-    try {
-        await createSqliteChat({ kind: 'group', ownerKey: String(group.id), name: chatName,
-            metadata, messages: groupChat, headers: getRequestHeaders() });
-    } catch (error) {
-        console.error('Group chat creation unsuccessful');
-        toastr.error('Group chat creation unsuccessful');
-        return;
-    }
-
-    // Refresh the compatibility group fields from SQLite's current-chat state.
-    await getCharacters();
-
-    // Click on the freshly selected group to open it
-    setActiveGroup(group.id);
-    await openGroupById(group.id);
-
-    toastr.success(t`The chat has been successfully converted!`);
 }
 
 /**
@@ -686,7 +560,6 @@ function registerBookmarksSlashCommands() {
 export function initBookmarks() {
     $('#option_new_bookmark').on('click', saveBookmarkMenu);
     $('#option_back_to_main').on('click', backToMainChat);
-    $('#option_convert_to_group').on('click', convertSoloToGroupChat);
 
     $(document).on('click', '.select_chat_block, .mes_bookmark', async function (e) {
         // If shift is held down, we are not following the bookmark, but creating a new one

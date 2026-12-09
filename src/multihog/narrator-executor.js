@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { MultihogStateError } from './errors.js';
 import { resolvePromptMedia } from './prompt-attachments.js';
+import { resolveNarratorName } from './prompt-sources.js';
 import { commitNarratorTool, readNarratorToolResults } from './narrator-tool-store.js';
 import { createNarratorDiceTools, DICE_TOOL_NAMES } from './dice-tools.js';
 import { buildToolInvocationMessage, resolveToolDisplayName } from '../../public/scripts/multihog/tool-invocation-format.js';
@@ -21,13 +22,6 @@ function asObject(value) {
     return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
 }
 
-function speakerName(run) {
-    const config = asObject(run.profile?.config);
-    if (run.promptSnapshot?.groupSpeaker) return run.promptSnapshot.groupSpeaker.character.name;
-    if (run.promptSnapshot?.groupVariantName) return run.promptSnapshot.groupVariantName;
-    return String(config.characterName || config.name || run.promptSnapshot?.character?.name || 'Narrator');
-}
-
 function currentDraft(chats, run) {
     const chat = chats.getChat(run.chatId);
     return (chat.drafts || []).find(draft => draft.draftId === run.draftId) || null;
@@ -37,7 +31,7 @@ function assistantPayload(run, draftPayload) {
     const payload = asObject(draftPayload);
     return {
         ...payload,
-        name: payload.name || speakerName(run),
+        name: payload.name || resolveNarratorName(run),
         is_user: false,
         is_system: false,
         send_date: payload.send_date ?? run.createdAt,
@@ -97,7 +91,7 @@ function buildIntermediaryMessage({ run, avatar, content, reasoning, reasoningDu
     return {
         message_id: crypto.randomUUID(),
         ...(avatar ? { original_avatar: avatar, force_avatar: '/thumbnail?type=avatar&file=' + encodeURIComponent(avatar) } : {}),
-        name: speakerName(run),
+        name: resolveNarratorName(run),
         is_user: false,
         is_system: false,
         send_date: run.createdAt,
@@ -244,7 +238,7 @@ export async function executeNarratorJob({
         const next = {
             ...(run.mode === 'continue' ? asObject(continuation) : {}),
             ...(avatar ? { original_avatar: avatar, force_avatar: '/thumbnail?type=avatar&file=' + encodeURIComponent(avatar) } : {}),
-            name: speakerName(run),
+            name: resolveNarratorName(run),
             is_user: false,
             is_system: false,
             send_date: run.createdAt,

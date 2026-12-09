@@ -38,7 +38,6 @@
                         <small style="display: block; margin-top: 10px; margin-bottom: 2px; font-weight: bold; opacity: 0.65; text-transform: uppercase; font-size: 0.7em; letter-spacing: 0.4px;">Help</small>
                         <button id="rpg_tracker_tutorial_help" class="menu_button interactable" style="margin-top: 2px; margin-left: 4px; width: calc(100% - 4px); font-size: 0.9em;"><i class="fa-solid fa-comments"></i> CHAT</button>
                         <div style="font-size: 0.75em; opacity: 0.6; line-height: 1.35; padding: 4px 4px 0 4px;">Opens the in-panel Adventure Companion. Optional Tutorial Mode injects the framework guide. Its model connection is configured under <strong>Connections &amp; Models</strong>; its context options remain in the Adventure Companion section below.</div>
-                        <button id="rpg_tracker_api_setup_checklist" class="menu_button interactable" style="margin-top: 8px; margin-left: 4px; width: calc(100% - 4px); font-size: 0.9em;"><i class="fa-solid fa-list-check"></i> Anti-Museum Tour</button>
                         <div style="font-size: 0.75em; opacity: 0.6; line-height: 1.35; padding: 4px 4px 0 4px;">Reopens the Chat Completion / function calling / context / output-length checklist. Use this if you dismissed it and need the recommended SillyTavern API settings again.</div>
                         <div class="flex-container flexFlowColumn gap-1" style="margin-top: 8px; margin-left: 4px; width: calc(100% - 4px);">
                             <label for="rpg_tracker_game_master_name" style="font-size: 0.78em; opacity: 0.75;">Narrator card name</label>
@@ -764,7 +763,7 @@
                         <input id="rpg_tracker_enabled" type="checkbox" />
                         <span>Enable Multihog Framework</span>
                         <i class="fa-solid fa-circle-question interactable"
-                            title="Power for Multihog campaign systems (same as the ⏻ button on the panel). In managed mode Multihog owns Quick Prompt Main. Powering off stops all Multihog injection and aborts in-flight agent runs, but leaves Main unchanged. Use Custom System Prompt mode for manual control. The separate Lorebook Agent checkbox below is only a preference used while this is on."></i>
+                            title="Power for Multihog campaign systems (same as the ⏻ button on the panel). In managed mode, Multihog generates System Prompt Quick Edit. Powering off stops all Multihog injection and aborts in-flight agent runs. Use Custom System Prompt mode to edit the prompt manually. The Lorebook Agent checkbox below applies while Multihog power is on."></i>
                     </label>
 
                     <label class="checkbox_label" style="margin-bottom: 8px;" title="Forces the State Model to output the COMPLETE, verified state for every enabled module on every pass, instead of only the changed sections. Trades tokens/latency for reliability — recommended for weaker/local models that struggle to keep delta-tracked state consistent. While enabled, the Core Prompt and User Prompt Suffix (further below) are temporarily replaced by built-in Full Review versions; your custom edits are preserved and restored when you turn this off.">
@@ -1991,8 +1990,26 @@
                 </div>
             </div>
 
-            
-
+            <div class="inline-drawer">
+                <div class="inline-drawer-toggle inline-drawer-header">
+                    <i class="fa-solid fa-book-open" aria-hidden="true"></i>
+                    <b>Multihog Help</b>
+                    <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
+                </div>
+                <div class="inline-drawer-content">
+                    <section id="rt-help-sillytavern-changes" class="rt-help-section">
+                        <h3>Coming from SillyTavern?</h3>
+                        <article class="rt-help-article">
+                            <h4>Personas have been replaced by PC Cards</h4>
+                            <p>Multihog uses Lorebook Agent’s Player Character (PC) Cards for your character’s identity. If you have no PC Card in Lorebook Agent, Multihog uses the name from State Tracker’s <code>[CHARACTER]</code> block. To create a card from that sheet, select <strong>Create PC Card</strong>.</p>
+                        </article>
+                        <article class="rt-help-article">
+                            <h4>Chat Completion formatting has moved</h4>
+                            <p>Multihog removed the Text Completion interface and its “A” button. The settings from that menu that apply to Chat Completion are now under <strong>Chat Formatting</strong> at the top of <strong>User Settings</strong>.</p>
+                        </article>
+                    </section>
+                </div>
+            </div>
         </div>
     </div>
 </div>

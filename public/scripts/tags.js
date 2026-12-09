@@ -154,8 +154,7 @@ function filterActionableTagsForGroupContext(actionTags) {
         if (tag.id === ACTIONABLE_TAGS.FAV.id) {
             return true;
         }
-        // Hide GROUP and FOLDER filters in group contexts (not relevant)
-        if (tag.id === ACTIONABLE_TAGS.GROUP.id || tag.id === ACTIONABLE_TAGS.FOLDER.id) {
+        if (tag.id === ACTIONABLE_TAGS.FOLDER.id) {
             return false;
         }
         // Show utility buttons (VIEW, HINT, UNFILTER)
@@ -164,7 +163,6 @@ function filterActionableTagsForGroupContext(actionTags) {
 }
 
 const ACTIONABLE_FILTER_STORAGE_KEYS = Object.freeze({
-    GROUP: 'TagFilterState_GROUP',
     FAV: 'TagFilterState_FAV',
     FOLDER: 'TagFilterState_FOLDER',
 });
@@ -260,7 +258,7 @@ export const tag_sort_mode = {
 /**
  * A collection of global actionable tags for the filter panel.
  *
- * Tags with `filter_state` property (FAV, GROUP, FOLDER) maintain persistent state:
+ * Tags with `filter_state` property (FAV, FOLDER) maintain persistent state:
  * - Each context (character list, group candidates, group members) saves state independently
  * - Main character list also maintains tag.filter_state for backward compatibility
  *
@@ -268,7 +266,6 @@ export const tag_sort_mode = {
  */
 const ACTIONABLE_TAGS = {
     FAV: { id: '1', sort_order: 1, name: 'Show only favorites', color: 'rgba(255, 255, 0, 0.5)', filter_state: undefined, action: filterByFav, icon: 'fa-solid fa-star', class: 'filterByFavorites' },
-    GROUP: { id: '0', sort_order: 2, name: 'Show only groups', color: 'rgba(100, 100, 100, 0.5)', filter_state: undefined, action: filterByGroups, icon: 'fa-solid fa-users', class: 'filterByGroups' },
     FOLDER: { id: '4', sort_order: 3, name: 'Show only folders', color: 'rgba(120, 120, 120, 0.5)', filter_state: undefined, action: filterByFolder, icon: 'fa-solid fa-folder-plus', class: 'filterByFolder' },
     VIEW: { id: '2', sort_order: 4, name: 'Manage tags', color: 'rgba(150, 100, 100, 0.5)', action: onViewTagsListClick, icon: 'fa-solid fa-gear', class: 'manageTags' },
     HINT: { id: '3', sort_order: 5, name: 'Show Tag List', color: 'rgba(150, 100, 100, 0.5)', action: onTagListHintClick, icon: 'fa-solid fa-tags', class: 'showTagList' },
@@ -277,11 +274,10 @@ const ACTIONABLE_TAGS = {
 
 /**
  * Map of tag IDs to their corresponding filter types.
- * Used for actionable tags (Favorites, Groups, Folders).
+ * Used for actionable tags (Favorites and Folders).
  */
 const TAG_ID_TO_FILTER_TYPE = new Map([
     [ACTIONABLE_TAGS.FAV.id, FILTER_TYPES.FAV],
-    [ACTIONABLE_TAGS.GROUP.id, FILTER_TYPES.GROUP],
     [ACTIONABLE_TAGS.FOLDER.id, FILTER_TYPES.FOLDER],
 ]);
 
@@ -586,14 +582,6 @@ function determineTagFilterState(filterHelper, tag, isFilterActionable) {
  */
 function filterByFav(filterHelper) {
     applyActionableTagFilter.call(this, filterHelper, ACTIONABLE_TAGS.FAV, FILTER_TYPES.FAV, ACTIONABLE_FILTER_STORAGE_KEYS.FAV);
-}
-
-/**
- * Applies the "is group" filter to the character list.
- * @param {FilterHelper} filterHelper Instance of FilterHelper class.
- */
-function filterByGroups(filterHelper) {
-    applyActionableTagFilter.call(this, filterHelper, ACTIONABLE_TAGS.GROUP, FILTER_TYPES.GROUP, ACTIONABLE_FILTER_STORAGE_KEYS.GROUP);
 }
 
 /**
@@ -1401,15 +1389,10 @@ function loadFilterStatesForContext(filterHelper, storagePrefix) {
         return v && validStates.has(v) ? v : null;
     };
 
-    // Load actionable tag states (Favorites, Groups, Folders)
+    // Load actionable tag states.
     const favState = readState(`${storagePrefix}_${ACTIONABLE_FILTER_STORAGE_KEYS.FAV}`);
     if (favState) {
         filterHelper.setFilterData(FILTER_TYPES.FAV, favState, true);
-    }
-
-    const groupState = readState(`${storagePrefix}_${ACTIONABLE_FILTER_STORAGE_KEYS.GROUP}`);
-    if (groupState) {
-        filterHelper.setFilterData(FILTER_TYPES.GROUP, groupState, true);
     }
 
     const folderState = readState(`${storagePrefix}_${ACTIONABLE_FILTER_STORAGE_KEYS.FOLDER}`);
@@ -1540,7 +1523,6 @@ function printTagFilters(type = tag_filter_type.character) {
 
     if (isGroupContext(type)) {
         // For group contexts, show all tags but mark ones without presence in current context as inactive
-        // CAUTION: when called by openGroupById, the selected_group variable might not yet be updated
         const currentGroup = selected_group ? groups.find(x => x.id == selected_group) : null;
         const visibleAvatars = getVisibleAvatarsForGroupContext(type, currentGroup);
 
@@ -1656,10 +1638,6 @@ function onTagInputFocus() {
 
 function onCharacterCreateClick() {
     $('#tagList').empty();
-}
-
-function onGroupCreateClick() {
-    $('#groupTagList').empty();
 }
 
 export function applyTagsOnCharacterSelect(chid = null) {
@@ -2778,10 +2756,8 @@ function restoreSavedTagFilters() {
 
 export function initTags() {
     createTagInput('#tagInput', '#tagList', { tagOptions: { removable: true } });
-    createTagInput('#groupTagInput', '#groupTagList', { tagOptions: { removable: true } });
 
     $(document).on('click', '#rm_button_create', onCharacterCreateClick);
-    $(document).on('click', '#rm_button_group_chats', onGroupCreateClick);
     $(document).on('click', '.tag_remove', onTagRemoveClick);
     $(document).on('input', '.tag_input', onTagInput);
     $(document).on('click', '.tags_view', function (event) {

@@ -59,7 +59,7 @@ function characterFileCandidates(userRoot, ownerKey) {
     return [...new Set(names)].map(name => path.join(characters, name));
 }
 
-function loadCharacter(userRoot, ownerKind, ownerKey) {
+export function loadCharacter(userRoot, ownerKind, ownerKey) {
     if (String(ownerKind || '') !== 'character') return null;
     for (const filePath of characterFileCandidates(userRoot, ownerKey)) {
         if (!fs.existsSync(filePath)) continue;
@@ -79,6 +79,13 @@ function loadCharacter(userRoot, ownerKind, ownerKey) {
         }
     }
     return null;
+}
+
+export function resolveNarratorName({ profile, promptSnapshot }) {
+    const config = asObject(profile?.config);
+    return String(promptSnapshot?.narratorName || promptSnapshot?.groupSpeaker?.character?.name
+        || promptSnapshot?.groupVariantName || promptSnapshot?.character?.name
+        || config.characterName || config.name || 'Narrator');
 }
 
 export function captureGroupSpeaker(userRoot, chat, avatar) {

@@ -57,6 +57,7 @@ describe('settings overlay', () => {
             "id: 'maparchitect'",
             "id: 'worldprog'",
             "id: 'companion'",
+            "id: 'help'",
         ].forEach((fragment) => expect(overlaySource).toContain(fragment));
 
         const agentIdx = overlaySource.indexOf("id: 'agent'");
@@ -64,6 +65,7 @@ describe('settings overlay', () => {
         const worldIdx = overlaySource.indexOf("id: 'worldprog'");
         expect(mapIdx).toBeGreaterThan(agentIdx);
         expect(worldIdx).toBeGreaterThan(mapIdx);
+        expect(overlaySource.indexOf("id: 'help'")).toBeGreaterThan(overlaySource.indexOf("id: 'companion'"));
 
         expect(overlaySource).toContain("label: 'General & Visuals'");
         expect(overlaySource).toContain("label: 'Persistent Maps'");

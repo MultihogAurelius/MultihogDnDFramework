@@ -38,7 +38,6 @@ import {
     select_rm_info,
     setCharacterId,
     setCharacterName,
-    setEditedMessageId,
     is_send_press,
     resetChatState,
     setSendButtonState,
@@ -56,8 +55,6 @@ import {
     setMenuType,
     menu_type,
     select_selected_character,
-    cancelTtsPlay,
-    displayPastChats,
     sendMessageAsUser,
     getBiasStrings,
     saveChatConditional,
@@ -79,7 +76,7 @@ import {
     chatElement,
     ensureMessageMediaIsArray,
 } from '../script.js';
-import { printTagList, createTagMapFromList, applyTagsOnCharacterSelect, tag_map, applyTagsOnGroupSelect, printTagFilters, tag_filter_type } from './tags.js';
+import { printTagList, applyTagsOnCharacterSelect, tag_map, applyTagsOnGroupSelect, printTagFilters, tag_filter_type } from './tags.js';
 import { FILTER_TYPES, FilterHelper } from './filters.js';
 import { hasPendingFileAttachment, isExternalMediaAllowed } from './chats.js';
 import { POPUP_TYPE, Popup, callGenericPopup } from './popup.js';
@@ -110,7 +107,6 @@ export {
     generateGroupWrapper,
     deleteGroup,
     getGroupAvatar,
-    getGroups,
     regenerateGroup,
     resetSelectedGroup,
     select_group_chats,
@@ -714,46 +710,6 @@ export async function renameGroupMember(oldAvatar, newAvatar, newName) {
         } catch (error) {
             console.log(`An error during renaming the character ${newName} in group: ${group.name}`);
             console.error(error);
-        }
-    }
-}
-
-/**
- * Fetches all groups from the server and processes them.
- */
-async function getGroups() {
-    const response = await fetch('/api/groups/all', {
-        method: 'POST',
-        headers: getRequestHeaders({ omitContentType: true }),
-    });
-
-    if (response.ok) {
-        /** @type {Group[]} */
-        const data = await response.json();
-        groups = data.slice();
-
-        // Convert groups to new format
-        for (const group of groups) {
-            if (typeof group.id === 'number') {
-                group.id = String(group.id);
-            }
-            if (group.disabled_members == undefined) {
-                group.disabled_members = [];
-            }
-            if (group.chat_id == undefined) {
-                group.chat_id = group.id;
-                group.chats = [group.id];
-                group.members = group.members
-                    .map(x => characters.find(y => y.name == x)?.avatar)
-                    .filter(x => x)
-                    .filter(onlyUnique);
-            }
-            if (typeof group.chat_id === 'number') {
-                group.chat_id = String(group.chat_id);
-            }
-            if (Array.isArray(group.chats) && group.chats.some(x => typeof x === 'number')) {
-                group.chats = group.chats.map(x => String(x));
-            }
         }
     }
 }
@@ -1987,43 +1943,6 @@ function updateFavButtonState(state) {
 }
 
 /**
- * Opens a group chat by its ID and updates the UI accordingly.
- * @param {string} groupId ID of the group to open
- * @returns {Promise<boolean>} Whether the group was opened
- */
-export async function openGroupById(groupId) {
-    if (isChatSaving) {
-        toastr.info(t`Please wait until the chat is saved before switching characters.`, t`Your chat is still saving...`);
-        return false;
-    }
-
-    if (!groups.find(x => x.id === groupId)) {
-        console.log('Group not found', groupId);
-        return false;
-    }
-
-    if (!is_send_press && !is_group_generating) {
-        select_group_chats(groupId, false);
-
-        if (selected_group !== groupId) {
-            groupChatQueueOrder = new Map();
-            setCharacterId(undefined);
-            setCharacterName('');
-            resetSelectedGroup();
-            await clearChat({ clearData: true });
-            cancelTtsPlay();
-            selected_group = groupId;
-            setEditedMessageId(undefined);
-            updateChatMetadata({}, true);
-            await getGroupChat(groupId);
-            return true;
-        }
-    }
-
-    return false;
-}
-
-/**
  * Peeks the character definition from a group member element.
  * @param {JQuery<HTMLElement>} characterSelect Character select element
  * @returns {Promise<void>}
@@ -2058,54 +1977,6 @@ function filterGroupMembers() {
 function filterGroupMemberList() {
     const searchValue = String($(this).val()).toLowerCase();
     groupMembersFilter.setFilterData(FILTER_TYPES.SEARCH, searchValue);
-}
-
-async function createGroup() {
-    let name = $('#rm_group_chat_name').val().toString();
-    let allowSelfResponses = !!$('#rm_group_allow_self_responses').prop('checked');
-    let activationStrategy = Number($('#rm_group_activation_strategy').find(':selected').val()) ?? group_activation_strategy.NATURAL;
-    let generationMode = Number($('#rm_group_generation_mode').find(':selected').val()) ?? group_generation_mode.SWAP;
-    let autoModeDelay = Number($('#rm_group_automode_delay').val()) ?? DEFAULT_AUTO_MODE_DELAY;
-    const members = newGroupMembers;
-    const memberNames = characters.filter(x => members.includes(x.avatar)).map(x => x.name).join(', ');
-
-    if (!name) {
-        name = t`Group: ${memberNames}`;
-    }
-
-    const avatarUrl = $('#group_avatar_preview img').attr('src');
-    const chatName = humanizedDateTime();
-    const chats = [chatName];
-
-    /** @type {Omit<Group, 'id'>} */
-    const groupCreateModel = {
-        name: name,
-        members: members,
-        avatar_url: isValidImageUrl(avatarUrl) ? avatarUrl : default_avatar,
-        allow_self_responses: allowSelfResponses,
-        hideMutedSprites: hideMutedSprites,
-        activation_strategy: activationStrategy,
-        generation_mode: generationMode,
-        disabled_members: [],
-        fav: fav_grp_checked,
-        chat_id: chatName,
-        chats: chats,
-        auto_mode_delay: autoModeDelay,
-    };
-
-    const createGroupResponse = await fetch('/api/groups/create', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify(groupCreateModel),
-    });
-
-    if (createGroupResponse.ok) {
-        newGroupMembers = [];
-        const data = await createGroupResponse.json();
-        createTagMapFromList('#groupTagList', data.id);
-        await getCharacters();
-        select_rm_info('group_create', data.id);
-    }
 }
 
 /**
@@ -2285,45 +2156,6 @@ export async function deleteGroupChat(groupId, chatId, { jumpToNewChat = true } 
 }
 
 /**
- * Imports a group chat from a file and adds it to the group.
- * @param {FormData} formData Form data to send to the server
- * @param {object} [options={}] Options for the import
- * @param {boolean} [options.refresh] Whether to refresh the group chat list after import
- * @returns {Promise<string[]>} List of imported file names
- */
-export async function importGroupChat(formData, { refresh = true } = {}) {
-    formData.set('groupId', String(selected_group || ''));
-    const fetchResult = await fetch('/api/chats/group/import', {
-        method: 'POST',
-        headers: getRequestHeaders({ omitContentType: true }),
-        body: formData,
-        cache: 'no-cache',
-    });
-
-    if (fetchResult.ok) {
-        const data = await fetchResult.json();
-        if (data.res) {
-            const chatId = data.res;
-            const group = groups.find(x => x.id == selected_group);
-
-            if (group) {
-                group.chats.push(chatId);
-                await editGroup(selected_group, true, true);
-                if (refresh) {
-                    await displayPastChats();
-                }
-            }
-
-            return [data.res];
-        }
-
-        return data?.fileNames || [];
-    }
-
-    return [];
-}
-
-/**
  * Saves the current group chat as a bookmark chat.
  * @param {string} groupId Group ID
  * @param {string} name Name of the chat to save
@@ -2418,13 +2250,8 @@ jQuery(() => {
         });
     }
 
-    $(document).on('click', '.group_select', function () {
-        const groupId = $(this).attr('data-chid') || $(this).attr('data-grid');
-        openGroupById(groupId);
-    });
     $('#rm_group_filter').on('input', filterGroupMembers);
     $('#rm_group_members_filter').on('input', filterGroupMemberList);
-    $('#rm_group_submit').on('click', createGroup);
     $('#rm_group_scenario').on('click', setCharacterSettingsOverrides);
     $('#rm_group_automode').on('input', function () {
         const value = $(this).prop('checked');

@@ -124,7 +124,7 @@ import {
     openConnectionsModelsSettings,
     setSettingsDrawerOpen,
 } from './src/ui/settings-overlay.js';
-import { installApiSetupGate, showApiSetupGate, syncApiSetupGate } from './src/ui/api-setup-gate.js';
+import { installSillyTavernChangesNotice } from './src/ui/sillytavern-changes-notice.js';
 import { replaceCyoaChoiceHosts, restoreEscapedCyoaChoiceMarkup } from './src/ui/panel/cyoa-markup.js';
 
 
@@ -670,6 +670,7 @@ export const multihogReady = (async function init() {
 
         // Inject settings into the overlay BEFORE ID-based jQuery bindings below.
         initSettingsOverlay(settingsHtml, { folderName: FOLDER_NAME });
+        installSillyTavernChangesNotice();
         bindNativeAgentConfiguration(document, { afterSaved: onNativeConfigurationSaved });
         bindCalendarConfiguration(document);
         bindNativePromptResets(document);
@@ -776,11 +777,6 @@ export const multihogReady = (async function init() {
             openAdventureCompanion();
         });
 
-        $('#rpg_tracker_api_setup_checklist').on('click', function () {
-            closeSettingsOverlay();
-            showApiSetupGate();
-        });
-
         $('#rpg_tracker_create_game_master_card').on('click', async function () {
             const btn = /** @type {HTMLButtonElement} */ (this);
             const name = resolveNarratorCardName($('#rpg_tracker_game_master_name').val());
@@ -872,7 +868,6 @@ export const multihogReady = (async function init() {
         void promptRelease.startup.then(() => {
             if (themeSelect) themeSelect.disabled = false;
             bindLightThemeBrightness();
-            installApiSetupGate();
         });
 
         themeSelect?.addEventListener('change', async () => {
@@ -1784,7 +1779,7 @@ export const multihogReady = (async function init() {
         });
 
         $('#rpg_tracker_btn_factory_reset').on('click', async function () {
-            if (!confirm("Reset Multihog configuration?\n\nThis restores factory settings and clears the active campaign's tracker, maps, scheduler, visual references, Companion state, and memo undo history.\n\nChats, lorebooks, other campaigns, and managed image files are retained. Your SillyTavern Quick Prompt Main box is not changed. Proceed?")) return;
+            if (!confirm("Reset Multihog configuration?\n\nThis restores factory settings and clears the active campaign's tracker, maps, scheduler, visual references, Companion state, and memo undo history.\n\nChats, lorebooks, other campaigns, managed image files, and your manual System Prompt Quick Edit text are retained. Proceed?")) return;
 
             try {
                 await resetLoadedStateToFactory();
@@ -1807,7 +1802,7 @@ export const multihogReady = (async function init() {
         throw e;
     }
 
-    // Managed mode owns Quick Prompt Main. Disabling Multihog leaves Main unchanged.
+    // Managed mode supplies the derived narrator prompt shown under System Prompt Quick Edit.
     await refreshManagedMain();
 
     // Add wand button to toggle panel visibility
@@ -1833,7 +1828,6 @@ export const multihogReady = (async function init() {
                 const isHidden = panel.style.display === 'none';
                 panel.style.display = isHidden ? 'flex' : 'none';
                 localStorage.setItem('rpg_tracker_visible', isHidden ? 'true' : 'false');
-                if (isHidden) syncApiSetupGate();
             }
         });
 

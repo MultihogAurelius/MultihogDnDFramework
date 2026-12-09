@@ -458,11 +458,6 @@ body.rt-theme-light-active #rpg_tracker_light_brightness_row {
     border-color: var(--rt-light-line-strong);
 }
 
-.rpg-tracker-panel.rt-theme-light .rt-api-setup-gate {
-    background: var(--rt-bg);
-    border: var(--rt-border);
-}
-
 /* --------------------------------------------------------------------------
  * 13. Lorebook Agent / 终端 / 设置抽屉
  * ------------------------------------------------------------------------ */
@@ -614,11 +609,6 @@ body.rt-theme-light-active #rpg_tracker_light_brightness_row {
     border: var(--rt-border);
 }
 
-.rpg-tracker-panel.rt-theme-light .rt-api-setup-shot {
-    background: #f1f3f5;
-    color: var(--rt-text-muted);
-}
-
 /* 行内 style="background:#333" 的「+ Add Custom Tag」按钮 */
 .rpg-tracker-panel.rt-theme-light #rt-agent-add-custom-tag {
     background: var(--rt-light-subtle) !important;
@@ -675,12 +665,6 @@ body.rt-theme-light-active .rt-light-popup {
 .rpg-tracker-panel.rt-theme-light .rt-cr-input {
     background: var(--rt-bg) !important;
     color: var(--rt-text) !important;
-}
-
-.rpg-tracker-panel.rt-theme-light .rt-api-setup-card {
-    background: var(--rt-bg);
-    border: var(--rt-border);
-    box-shadow: var(--nl-shadow-overlay, 0 12px 32px rgba(0, 0, 0, 0.08));
 }
 
 /* 抽屉标题的投影在亮色下过重，压一档 */

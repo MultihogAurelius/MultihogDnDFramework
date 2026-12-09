@@ -73,8 +73,8 @@ describe('onboarding Player Card options', () => {
         expect(helpHeadingIndex).toBeGreaterThan(mapEvoIndex);
         expect(helpIndex).toBeGreaterThan(helpHeadingIndex);
         expect(html).toContain('Persistent Maps section of the settings');
-        expect(html).toContain('Multihog D&amp;D Framework owns Quick Prompt Main');
-        expect(html).toContain('Use Custom System Prompt mode when you want to manage Main yourself.');
+        expect(html).toContain('Multihog generates the narrator prompt shown under <b>System Prompt Quick Edit</b>');
+        expect(html).toContain('Enable Custom System Prompt mode to edit it yourself.');
         expect(html).toContain('A summarizer is <b>mandatory</b> for this extension to compress the context.');
         expect(html).toContain('href="https://github.com/Lodactio/Extension-Summaryception"');
         expect(html).toContain('hides verbatim messages');
@@ -83,9 +83,9 @@ describe('onboarding Player Card options', () => {
     it('lists Chat Completion API before Function Calling in the Setup Guide', () => {
         const html = renderMemoAsCards('', null, {});
         const setupIndex = html.indexOf('<span>Setup Guide</span>');
-        const apiIndex = html.indexOf('API must be Chat Completion');
+        const apiIndex = html.indexOf('using <b>Chat Completion</b>');
         const functionIndex = html.indexOf('Function Calling');
-        const narratorCardIndex = html.indexOf('Leave the card content empty');
+        const narratorCardIndex = html.indexOf('Choose or create a narrator');
         const instantIndex = html.indexOf('Instant Action to get started quicker');
 
         expect(setupIndex).toBeGreaterThanOrEqual(0);
@@ -93,6 +93,7 @@ describe('onboarding Player Card options', () => {
         expect(functionIndex).toBeGreaterThan(apiIndex);
         expect(narratorCardIndex).toBeGreaterThan(functionIndex);
         expect(instantIndex).toBeGreaterThan(narratorCardIndex);
+        expect(html).toContain('100,000 context tokens and a 20,000-token response limit');
         expect(html).toContain('Text command');
         expect(html).toContain('CreateAreaMap');
         expect(html).toContain('connection settings');
@@ -107,7 +108,7 @@ describe('onboarding Player Card options', () => {
         expect(html).toContain('value="Game Master"');
         expect(html).toContain('Create narrator card');
         expect(html).toContain('attributed to a narrator, not a single character');
-        expect(html).toContain('Leave the card content empty');
+        expect(html).toContain('Choose or create a narrator in <b>Narrator Configuration</b>');
     });
 
     it('links the startup welcome note to the GitHub releases page', () => {

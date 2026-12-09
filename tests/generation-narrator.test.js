@@ -304,7 +304,7 @@ describe('server-owned Narrator execution', () => {
         expect(chats.listMessageVariants({ chatId: group.chatId, messageId: tail.message_id }).variants).toHaveLength(3);
     });
 
-    test('committed message names and timestamps survive reload instead of depending on UI placeholders', async () => {
+    test('uses the configured narrator name from the queued draft through the committed reply', async () => {
         const characters = path.join(directories.root, 'characters');
         fs.mkdirSync(characters);
         const png = Buffer.from(
@@ -312,8 +312,13 @@ describe('server-owned Narrator execution', () => {
         const cardPath = path.join(characters, 'sera.png');
         fs.writeFileSync(cardPath, writeCharacterCard(png, JSON.stringify({ data: { name: 'Frozen Game Master' } })));
         const before = Date.now();
-        const queued = queue();
+        const queued = queue({ profileConfig: { characterName: 'Old Profile Name' } });
         queuedRunId = queued.runId;
+        const expectDraftName = () => {
+            const draft = chats.getChat(chat.chatId).drafts.find(item => item.draftId === queued.draftId);
+            expect(draft?.payload.name).toBe('Frozen Game Master');
+        };
+        expectDraftName();
         const user = chats.getChat(chat.chatId).messages[0];
         expect(user.send_date).toBeGreaterThanOrEqual(before);
         expect(user.send_date).toBe(multihog.getGenerationRun(queued.runId).createdAt);
@@ -321,7 +326,7 @@ describe('server-owned Narrator execution', () => {
             // A later card edit cannot rename output from an already frozen run.
             fs.writeFileSync(cardPath, writeCharacterCard(png, JSON.stringify({ data: { name: 'Changed Game Master' } })));
             return [{ type: 'delta', text: 'The market opens.' }, { type: 'done' }];
-        })).waitForIdle();
+        }), { testHooks: { afterCheckpoint: expectDraftName } }).waitForIdle();
         const messages = chats.getChat(chat.chatId).messages;
         const assistant = messages.at(-1);
         expect(assistant).toMatchObject({ name: 'Frozen Game Master', is_user: false, is_system: false,

@@ -167,16 +167,6 @@ function loreEntries(snapshot) {
     return Array.isArray(snapshot.lore?.activeEntries) ? snapshot.lore.activeEntries : [];
 }
 
-function formatCharacter(character) {
-    const card = asObject(character);
-    const parts = [];
-    if (text(card.description)) parts.push(text(card.description));
-    if (text(card.personality)) parts.push(`Personality:\n${text(card.personality)}`);
-    if (text(card.scenario)) parts.push(`Scenario:\n${text(card.scenario)}`);
-    if (text(card.systemPrompt)) parts.push(text(card.systemPrompt));
-    return parts.join('\n\n');
-}
-
 function formatPlayerCharacter(player) {
     const pc = asObject(player);
     if (!text(pc.name) && !text(pc.bio)) return '';
@@ -303,7 +293,7 @@ export function composePromptContributions(snapshot, options = {}) {
     };
 
     add('managed-main', managedMain(source, settings));
-    add('character', formatCharacter(source.character));
+    add('character', asObject(source.character).description);
     add('persona', asObject(source.persona).description);
     add('jailbreak', source.promptManager?.jailbreak);
 

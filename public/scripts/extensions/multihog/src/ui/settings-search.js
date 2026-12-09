@@ -26,6 +26,7 @@ const ATOMIC_SELECTOR = [
     '.rt-connection-recommendation',
     '.rt-loc-settings-intro',
     '.rt-loc-realtime-feature-title',
+    '.rt-help-article',
 ].join(',');
 
 /**

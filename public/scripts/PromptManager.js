@@ -508,8 +508,6 @@ class PromptManager {
             }
 
             if ('main' === promptId) this.updateQuickEdit('main', prompt);
-            if ('nsfw' === promptId) this.updateQuickEdit('nsfw', prompt);
-            if ('jailbreak' === promptId) this.updateQuickEdit('jailbreak', prompt);
 
             this.log('Saved prompt: ' + promptId);
 
@@ -725,7 +723,7 @@ class PromptManager {
                 });
         };
 
-        // Fill quick edit fields for the first time
+        // Fill the system prompt quick editor for the first time.
         if ('global' === this.configuration.promptOrder.strategy) {
             const handleQuickEditSave = (event) => {
                 const promptId = event.target.dataset.pmPrompt;
@@ -748,14 +746,6 @@ class PromptManager {
             const mainPrompt = this.getPromptById('main');
             const mainElementId = this.updateQuickEdit('main', mainPrompt);
             document.getElementById(mainElementId).addEventListener('blur', handleQuickEditSave);
-
-            const nsfwPrompt = this.getPromptById('nsfw');
-            const nsfwElementId = this.updateQuickEdit('nsfw', nsfwPrompt);
-            document.getElementById(nsfwElementId).addEventListener('blur', handleQuickEditSave);
-
-            const jailbreakPrompt = this.getPromptById('jailbreak');
-            const jailbreakElementId = this.updateQuickEdit('jailbreak', jailbreakPrompt);
-            document.getElementById(jailbreakElementId).addEventListener('blur', handleQuickEditSave);
         }
 
         registerManualMainResolver(() => this.serviceSettings.prompts.find(prompt => prompt?.identifier === 'main')?.content || '');
@@ -831,12 +821,6 @@ class PromptManager {
             this.sanitizeServiceSettings();
             const mainPrompt = this.getPromptById('main');
             this.updateQuickEdit('main', mainPrompt);
-
-            const nsfwPrompt = this.getPromptById('nsfw');
-            this.updateQuickEdit('nsfw', nsfwPrompt);
-
-            const jailbreakPrompt = this.getPromptById('jailbreak');
-            this.updateQuickEdit('jailbreak', jailbreakPrompt);
 
             this.hidePopup();
             this.clearEditForm();
@@ -1352,7 +1336,7 @@ class PromptManager {
         const derived = identifier === 'main' ? getManagedMainSlot() : null;
         textarea.value = derived ? derived.content : (prompt?.content || '');
         textarea.readOnly = Boolean(derived);
-        textarea.title = derived?.error || (derived ? 'Derived from committed Multihog configuration. Use the System Prompt Control Room, or enable Custom System Prompt mode to edit Main manually.' : '');
+        textarea.title = derived?.error || (derived ? 'This prompt comes from the System Prompt Control Room. Enable Custom System Prompt mode to edit it here.' : '');
 
         return elementId;
     }

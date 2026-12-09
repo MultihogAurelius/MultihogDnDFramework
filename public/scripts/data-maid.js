@@ -33,10 +33,6 @@ class DataMaidDialog {
                 name: t`Chats`,
                 description: t`Chat files associated with deleted characters.`,
             },
-            groupChats: {
-                name: t`Group Chats`,
-                description: t`Chat files associated with deleted groups.`,
-            },
             avatarThumbnails: {
                 name: t`Avatar Thumbnails`,
                 description: t`Thumbnails for avatars of missing or deleted characters.`,

@@ -6,7 +6,7 @@
     "user_avatar": "user-default.png",
     "amount_gen": 350,
     "max_context": 8192,
-    "main_api": "koboldhorde",
+    "main_api": "openai",
     "world_info_settings": {
         "world_info": {
             "globalSelect": []
@@ -143,8 +143,8 @@
         "mesIDDisplay_enabled": false,
         "hideChatAvatars_enabled": false,
         "max_context_unlocked": false,
-        "prefer_character_prompt": true,
-        "prefer_character_jailbreak": true,
+        "prefer_character_prompt": false,
+        "prefer_character_jailbreak": false,
         "quick_continue": false,
         "continue_on_send": false,
         "trim_spaces": true,
@@ -462,8 +462,8 @@
         "top_p_openai": 1,
         "top_k_openai": 0,
         "stream_openai": true,
-        "openai_max_context": 4095,
-        "openai_max_tokens": 300,
+        "openai_max_context": 100000,
+        "openai_max_tokens": 20000,
         "prompts": [
             {
                 "name": "Main Prompt",
@@ -591,7 +591,6 @@
         "send_if_empty": "",
         "impersonation_prompt": "[Write your next reply from the point of view of {{user}}, using the chat history so far as a guideline for the writing style of {{user}}. Write 1 reply only in internet RP style. Don't write as {{char}} or system. Don't describe actions of {{char}}.]",
         "new_chat_prompt": "[Start a new Chat]",
-        "new_group_chat_prompt": "[Start a new group chat. Group members: {{group}}]",
         "new_example_chat_prompt": "[Example Chat]",
         "continue_nudge_prompt": "[Continue your last message without repeating its original content.]",
         "bias_preset_selected": "Default (none)",
@@ -621,7 +620,7 @@
             ]
         },
         "wi_format": "{0}",
-        "openai_model": "gpt-4-turbo",
+        "openai_model": "gpt-5.6-terra",
         "claude_model": "claude-sonnet-5",
         "ai21_model": "jamba-large",
         "openrouter_model": "OR_Website",

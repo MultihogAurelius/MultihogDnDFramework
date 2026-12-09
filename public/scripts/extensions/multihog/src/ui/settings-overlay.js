@@ -29,6 +29,7 @@ const TAB_DEFS = [
     { id: 'maparchitect', icon: 'fa-map', label: 'Persistent Maps', match: /Persistent Maps/i },
     { id: 'worldprog', icon: 'fa-globe', label: 'World Progression', match: /World Progression/i },
     { id: 'companion', icon: 'fa-comments', label: 'Adventure Companion', match: /Adventure Companion/i },
+    { id: 'help', icon: 'fa-book-open', label: 'Multihog Help', match: /Multihog Help/i },
 ];
 
 let _lastTab = 'general';
@@ -261,7 +262,9 @@ export function initSettingsOverlay(settingsHtml, opts = {}) {
         btn.type = 'button';
         btn.className = 'rt-so-tab-btn';
         btn.dataset.tab = t.id;
-        btn.innerHTML = `<i class="fa-solid ${t.icon}"></i><span>${t.label}</span><span class="rt-so-tab-count" hidden></span>`;
+        btn.setAttribute('aria-label', t.label);
+        btn.title = t.label;
+        btn.innerHTML = `<i class="fa-solid ${t.icon}" aria-hidden="true"></i><span>${t.label}</span><span class="rt-so-tab-count" hidden></span>`;
         nav.appendChild(btn);
     }
 

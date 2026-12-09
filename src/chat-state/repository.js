@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { captureGroupSpeaker } from '../multihog/prompt-sources.js';
+import { captureGroupSpeaker, loadCharacter, resolveNarratorName } from '../multihog/prompt-sources.js';
 import { validForegroundInstruction } from '../../public/scripts/multihog/foreground-instruction.js';
 import { assertNoCompanionRun, finishCompanionRun, owningCompanionRun, saveCompanionProgress } from '../multihog/companion-run.js';
 import { formatPlayerTurnCommentary } from '../../public/scripts/multihog/companion-contract.js';
@@ -1676,9 +1676,17 @@ export class ChatStateRepository {
                 this.#insertMessage(id, userMessageId, ordinal, storedUserMessage, now);
             }
             const nextRevision = expectedRevision + 1;
-            const draftPayload = mode === 'continue'
-                ? { ...targetPayload, mes: continuationPrefix ?? targetPayload.mes, extra: { ...targetPayload.extra, streaming: true } }
-                : { name: 'Narrator', mes: '', extra: { streaming: true } };
+            const groupVariantName = !groupSpeaker ? variantSpeaker?.name : undefined;
+            const narratorName = resolveNarratorName({ profile: profileSnapshot, promptSnapshot: {
+                groupSpeaker, groupVariantName, character: loadCharacter(this.userRoot, chat.owner_kind, chat.owner_key),
+            } });
+            const continuation = mode === 'continue' ? targetPayload : null;
+            const draftPayload = {
+                ...continuation,
+                name: narratorName,
+                mes: continuationPrefix ?? continuation?.mes ?? '',
+                extra: { ...continuation?.extra, streaming: true },
+            };
             this.database.prepare(`UPDATE chats SET revision = ?, projection_dirty = 1, updated_at = ? WHERE id = ?`)
                 .run(nextRevision, now, id);
             this.database.prepare(`INSERT INTO chat_stream_drafts(
@@ -1689,9 +1697,9 @@ export class ChatStateRepository {
                 content: companion.content, progress: companion.progress, generationRunId: runId, mutationId });
             const inputRevisions = this.#captureGenerationInputRevisions(id, nextRevision, profile?.revision);
             const promptSnapshot = { status: 'pending', chatId: id, chatRevision: nextRevision,
-                mode, targetMessageId: mode !== 'append' ? targetMessageId : null, inputRevisions,
+                mode, targetMessageId: mode !== 'append' ? targetMessageId : null, inputRevisions, narratorName,
                 ...(groupSpeaker ? { groupSpeaker } : {}),
-                ...(variantSpeaker?.name && !groupSpeaker ? { groupVariantName: variantSpeaker.name } : {}),
+                ...(groupVariantName ? { groupVariantName } : {}),
                 ...prefixOption, ...worldInfoOption, ...(instruction ? { instruction } : {}) };
             this.database.prepare(`INSERT INTO multihog_generation_runs(
                 id, chat_id, user_message_id, assistant_message_id, status, profile_snapshot_json,
@@ -2036,16 +2044,23 @@ export class ChatStateRepository {
             : { committed: false };
     }
 
-    search(query, { chatId, limit = 50 } = {}) {
+    search(query, { chatId, kind, limit = 50 } = {}) {
         const tokens = String(query || '').normalize('NFKC').match(/[\p{L}\p{N}_]+/gu) || [];
         if (!tokens.length) return [];
         const ftsQuery = tokens.map(token => `"${token.replaceAll('"', '""')}"*`).join(' AND ');
+        /** @type {(string|number)[]} */
+        const values = [ftsQuery];
+        if (chatId) values.push(chatId);
+        if (kind) values.push(kind);
+        values.push(Math.min(200, limit));
         return this.database.prepare(`SELECT m.chat_id AS chatId, m.message_id AS messageId, m.ordinal,
             m.payload_json AS payloadJson, bm25(chat_message_fts) AS score
             FROM chat_message_fts JOIN chat_messages m ON m.row_id = chat_message_fts.rowid
             JOIN chats c ON c.id = m.chat_id
+            JOIN chat_owners o ON o.id = c.owner_id
             WHERE chat_message_fts MATCH ? AND c.deleted_at IS NULL ${chatId ? 'AND m.chat_id = ?' : ''}
-            ORDER BY score LIMIT ?`).all(...(chatId ? [ftsQuery, chatId, Math.min(200, limit)] : [ftsQuery, Math.min(200, limit)]))
+                ${kind ? 'AND o.kind = ?' : ''}
+            ORDER BY score LIMIT ?`).all(...values)
             .map(row => ({ ...row, payload: parse(row.payloadJson, {}), payloadJson: undefined }));
     }
 

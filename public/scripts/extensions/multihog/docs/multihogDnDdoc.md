@@ -110,7 +110,7 @@ Create (or load) a SillyTavern character card that acts as the narrator — e.g.
 
 For the initial setup described above, leave the narrator card fields empty; the framework handles the narrator logic through its system prompt.
 
-The system rejects the traditional ST use of character cards, which are meant for 1-on-1 chats because RP of this kind necessarily introduces lots and lots of characters. Therefore it would make no sense to attribute the GM outputs to any one character. It functions more like a book in format, where there is a "narrator" under which everything happens.
+In **Narrator Configuration**, choose the name and picture shown on narrated messages. Open **Narrator Library** to switch narrators. Use **AI Response Configuration → System Prompt Quick Edit** for narrator instructions and **Legacy Prompt Fields** for an optional description or opening message.
 
 ### Instant Action (fastest path)
 
@@ -194,12 +194,12 @@ This is the brain of the GM/Narrator. If it is removed (and nothing replaces it)
 ### Where it lives
 
 - Source templates: `sysprompt.txt` (tool-call / Hybrid RNG) or `sysprompt_legacy.txt` (queue-oriented legacy RNG).
-- Assembled into SillyTavern **Quick Prompt → Main** when the tracker is on and Custom Sysprompt Mode is off.
+- Multihog displays the assembled narrator prompt under **AI Response Configuration → System Prompt Quick Edit** when the tracker is on and Custom System Prompt mode is off.
 - **System Prompt Control Room** lets you reorder, enable/disable, unlock/edit built-in sections, and add custom library sections (manual or AI wizard).
 
 ### Custom Sysprompt Mode
 
-When enabled, the framework **does not** overwrite Quick Prompt Main. Section toggles can still be saved, but auto-apply and combat-driven dynamic RNG prompt rewrites for the main prompt are disabled. Use this when you fully own the narrator prompt yourself.
+Enable this mode to edit the narrator prompt under **System Prompt Quick Edit**. You can save section toggles for managed mode. Your manual prompt controls narration while Custom System Prompt mode is active.
 
 ### Major built-in sections (examples)
 
@@ -414,7 +414,7 @@ With Deadlines + Frustration enabled, overdue NPC quests decay giver mood via `F
 
 ### Connection settings
 
-State Tracker can use Main API, a Connection **Profile**, or dedicated Ollama/OpenAI endpoints. Its **Core Prompt** is the tracker system prompt — separate from the narrator Quick Prompt.
+State Tracker can use Main API, a Connection **Profile**, or dedicated Ollama/OpenAI endpoints. Its **Core Prompt** gives instructions to the tracker. Edit the narrator prompt under **System Prompt Quick Edit** in Custom System Prompt mode.
 
 Adventure Companion has a separate connection selector with the same Main API / Profile / Ollama / OpenAI choices, so changing the Companion model does not change State Tracker.
 

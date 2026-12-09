@@ -7,7 +7,6 @@ import {
     is_send_press,
     max_context,
     saveSettingsDebounced,
-    active_group,
     active_character,
     setActiveGroup,
     setActiveCharacter,
@@ -27,7 +26,7 @@ import {
     send_on_enter_options,
 } from './power-user.js';
 
-import { selected_group, is_group_generating, openGroupById } from './group-chats.js';
+import { selected_group, is_group_generating } from './group-chats.js';
 import { getTagKeyForEntity, applyTagsOnCharacterSelect } from './tags.js';
 import {
     SECRET_KEYS,
@@ -202,7 +201,6 @@ $('#rm_button_create').on('click', function () {                 //when "+New Ch
 //when any input is made to the create/edit character form textareas
 $('#rm_ch_create_block').on('input', function () { countTokensDebounced(); });
 //when any input is made to the advanced editing popup textareas
-$('#character_popup').on('input', function () { countTokensDebounced(); });
 //function:
 export async function RA_CountCharTokens() {
     counterNonce = Date.now();
@@ -267,7 +265,7 @@ export async function RA_CountCharTokens() {
  * The function first tries to find a character with a specific ID from the global settings.
  * If it doesn't exist, it tries to find a group with a specific grid from the global settings.
  * If the character list hadn't been loaded yet, it calls itself again after 100ms delay.
- * The character or group is selected (clicked) if it is found.
+ * The character is selected if it is found.
  */
 async function RA_autoloadchat() {
     // active character is the name, we should look it up in the character list and get the id
@@ -286,20 +284,6 @@ async function RA_autoloadchat() {
         }
     }
 
-    if (active_group !== null && active_group !== undefined) {
-        if (active_character) {
-            console.warn('Active character and active group are both set. Only active character will be loaded. Resetting active group.');
-            setActiveGroup(null);
-            saveSettingsDebounced();
-        } else {
-            const result = await openGroupById(String(active_group));
-            if (!result) {
-                setActiveGroup(null);
-                saveSettingsDebounced();
-                console.warn(`Currently active group with ID ${active_group} not found. Resetting to no active group.`);
-            }
-        }
-    }
 }
 
 export async function favsToHotswap() {
@@ -310,13 +294,6 @@ export async function favsToHotswap() {
     // 25 is roughly calculated as the maximum number of favs that can fit an ultrawide monitor with the default theme
     const FAVS_LIMIT = 25;
     const favs = entities.filter(x => x.item.fav || x.item.fav == 'true').slice(0, FAVS_LIMIT);
-
-    //helpful instruction message if no characters are favorited
-    if (favs.length == 0) {
-        container.html(`<small><span><i class="fa-solid fa-star"></i>&nbsp;${DOMPurify.sanitize(container.attr('no_favs'))}</span></small>`);
-        return;
-    }
-
     buildAvatarList(container, favs, { interactable: true, highlightFavs: false });
 }
 
@@ -1109,7 +1086,6 @@ export function initRossMods() {
                 isSwipingAllowed() &&
                 !isNanogallery2LightboxActive() &&  // Check if lightbox is NOT active
                 $('#send_textarea').val() === '' &&
-                $('#character_popup').css('display') === 'none' &&
                 $('#shadow_select_chat_popup').css('display') === 'none' &&
                 !isInputElementInFocus() &&
                 !isModifiedKeyboardEvent(event) &&
@@ -1124,7 +1100,6 @@ export function initRossMods() {
                 isSwipingAllowed() &&
                 !isNanogallery2LightboxActive() &&  // Check if lightbox is NOT active
                 $('#send_textarea').val() === '' &&
-                $('#character_popup').css('display') === 'none' &&
                 $('#shadow_select_chat_popup').css('display') === 'none' &&
                 !isInputElementInFocus() &&
                 !isModifiedKeyboardEvent(event) &&
@@ -1141,7 +1116,6 @@ export function initRossMods() {
                 hotkeyTargets.send_textarea.value === '' &&
                 chatbarInFocus === true &&
                 ($('.swipe_right:last').css('display') === 'flex' || $('.last_mes').attr('is_system') === 'true') &&
-                $('#character_popup').css('display') === 'none' &&
                 $('#shadow_select_chat_popup').css('display') === 'none'
             ) {
                 const isUserMesList = document.querySelectorAll('div[is_user="true"]');
@@ -1161,7 +1135,6 @@ export function initRossMods() {
                 chatbarInFocus === true &&
                 //$('.swipe_right:last').css('display') === 'flex' &&
                 $('.last_mes .mes_buttons').is(':visible') &&
-                $('#character_popup').css('display') === 'none' &&
                 $('#shadow_select_chat_popup').css('display') === 'none'
             ) {
                 const lastMes = document.querySelector('.last_mes');
@@ -1193,11 +1166,6 @@ export function initRossMods() {
 
             if ($('#select_chat_popup').is(':visible')) {
                 $('#select_chat_cross').trigger('click');
-                return;
-            }
-
-            if ($('#character_popup').is(':visible')) {
-                $('#character_cross').trigger('click');
                 return;
             }
 

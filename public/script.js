@@ -16,7 +16,7 @@ import {
     lodash,
 } from './lib.js';
 
-import { humanizedDateTime, favsToHotswap, getMessageTimeStamp, dragElement, isMobile, initRossMods } from './scripts/RossAscends-mods.js';
+import { humanizedDateTime, favsToHotswap, getMessageTimeStamp, dragElement, initRossMods } from './scripts/RossAscends-mods.js';
 import { userStatsHandler, statMesProcess, initStats } from './scripts/stats.js';
 import {
     generateKoboldWithStreaming,
@@ -43,34 +43,24 @@ import {
     getWorldInfoPrompt,
     getWorldInfoSettings,
     setWorldInfoSettings,
-    getNativeLoreLinkOptions,
-    updateWorldInfoList,
-    importEmbeddedWorldInfo,
-    checkEmbeddedWorld,
-    setWorldInfoButtonClass,
     wi_anchor_position,
     world_info_include_names,
     initWorldInfo,
-    charUpdatePrimaryWorld,
-    charSetAuxWorlds,
 } from './scripts/world-info.js';
 
 import {
     groups,
     selected_group,
     saveGroupChat,
-    getGroups,
     generateGroupWrapper,
     is_group_generating,
     resetSelectedGroup,
-    select_group_chats,
     group_generation_id,
     getGroupChat,
     renameGroupMember,
     createNewGroupChat,
     getGroupAvatar,
     deleteGroupChat,
-    importGroupChat,
     getGroupBlock,
     getGroupCharacterCardsLazy,
     getGroupDepthPrompts,
@@ -168,7 +158,6 @@ import {
     onlyUnique,
     getBase64Async,
     humanFileSize,
-    isValidUrl,
     ensureImageFormatSupported,
     flashHighlight,
     toggleDrawer,
@@ -230,7 +219,6 @@ import {
     printTagFilters,
     getTagKeyForEntity,
     printTagList,
-    createTagMapFromList,
     renameTagKey,
     importTags,
     tag_filter_type,
@@ -275,7 +263,7 @@ import { getBackgrounds, initBackgrounds, loadBackgroundSettings, background_set
 import { loader } from './scripts/action-loader.js';
 import { BulkEditOverlay } from './scripts/BulkEditOverlay.js';
 import { initTextGenModels } from './scripts/textgen-models.js';
-import { appendFileContent, hasPendingFileAttachment, populateFileAttachment, decodeStyleTags, encodeStyleTags, isExternalMediaAllowed, preserveNeutralChat, restoreNeutralChat, formatCreatorNotes, initChatUtilities, addDOMPurifyHooks } from './scripts/chats.js';
+import { appendFileContent, hasPendingFileAttachment, populateFileAttachment, decodeStyleTags, encodeStyleTags, preserveNeutralChat, restoreNeutralChat, initChatUtilities, addDOMPurifyHooks } from './scripts/chats.js';
 import { initPresetManager } from './scripts/preset-manager.js';
 import { evaluateMacros, getLastMessageId, initMacros } from './scripts/macros.js';
 import { currentUser, isAdmin, setUserControls } from './scripts/user.js';
@@ -477,11 +465,6 @@ export let CLIENT_VERSION = 'SillyTavern:UNKNOWN:Cohee#1207'; // For Horde heade
 let optionsPopper = Popper.createPopper(document.getElementById('options_button'), document.getElementById('options'), {
     placement: 'top-start',
 });
-let exportPopper = Popper.createPopper(document.getElementById('export_button'), document.getElementById('export_format_popup'), {
-    placement: 'left',
-});
-let isExportPopupOpen = false;
-
 // Saved here for performance reasons
 const messageTemplate = $('#message_template .mes');
 export const chatElement = $('#chat');
@@ -686,7 +669,6 @@ export const depth_prompt_depth_default = 4;
 export const depth_prompt_role_default = 'system';
 const per_page_default = 50;
 
-var is_advanced_char_open = false;
 
 /**
  * The type of the right menu
@@ -705,24 +687,12 @@ export let selected_button = ''; //which button pressed
 export let create_save = {
     name: '',
     description: '',
-    creator_notes: '',
-    post_history_instructions: '',
-    character_version: '',
-    system_prompt: '',
-    tags: '',
-    creator: '',
-    personality: '',
     first_message: '',
     /** @type {FileList|null} */
     avatar: null,
-    scenario: '',
-    mes_example: '',
+    avatarPreview: default_avatar,
+    crop: undefined,
     world: '',
-    talkativeness: talkativeness_default,
-    alternate_greetings: [],
-    depth_prompt_prompt: '',
-    depth_prompt_depth: depth_prompt_depth_default,
-    depth_prompt_role: depth_prompt_role_default,
     extensions: {},
     extra_books: [],
 };
@@ -1100,8 +1070,8 @@ function getCharacterBlock(item, id) {
     const template = $('#character_template .character_select').clone();
     template.attr({ 'data-chid': id, 'id': `CharID${id}` });
     template.find('img').attr('src', this_avatar).attr('alt', item.name);
-    template.find('.avatar').attr('title', `[Character] ${item.name}\nFile: ${item.avatar}`);
-    template.find('.ch_name').text(item.name).attr('title', `[Character] ${item.name}`);
+    template.find('.avatar').attr('title', `[Narrator] ${item.name}\nFile: ${item.avatar}`);
+    template.find('.ch_name').text(item.name).attr('title', `[Narrator] ${item.name}`);
     if (power_user.show_card_avatar_urls) {
         template.find('.ch_avatar_url').text(item.avatar);
     }
@@ -1112,21 +1082,6 @@ function getCharacterBlock(item, id) {
     const isAssistant = item.avatar === getPermanentAssistantAvatar();
     if (!isAssistant) {
         template.find('.ch_assistant').remove();
-    }
-
-    const description = item.data?.creator_notes || '';
-    if (description) {
-        template.find('.ch_description').text(description);
-    } else {
-        template.find('.ch_description').hide();
-    }
-
-    const auxFieldName = power_user.aux_field || 'character_version';
-    const auxFieldValue = (item.data && item.data[auxFieldName]) || '';
-    if (auxFieldValue) {
-        template.find('.character_version').text(auxFieldValue);
-    } else {
-        template.find('.character_version').hide();
     }
 
     // Display inline tags
@@ -1479,7 +1434,6 @@ export async function getCharacters() {
             }
         }
 
-        await getGroups();
         await printCharacters(true);
     } else {
         console.error('Failed to fetch characters:', response.statusText);
@@ -7228,56 +7182,43 @@ export async function saveChat({ chatName, withMetadata, mesId, force = false, c
  * @returns {Promise<void>}
  */
 async function read_avatar_load(input) {
-    if (input.files && input.files[0]) {
-        if (selected_button == 'create') {
-            create_save.avatar = input.files;
-        }
+    const file = input.files?.[0];
+    if (!file) return;
 
-        crop_data = undefined;
-        const file = input.files[0];
-        const fileData = await getBase64Async(file);
-
+    const avatar = String($('#avatar_url_pole').val() || '');
+    const creating = $('#form_create').attr('actiontype') === 'createcharacter';
+    const saveButton = $('#create_button');
+    saveButton.prop('disabled', true);
+    try {
+        let preview = await getBase64Async(file);
+        let crop;
         if (!power_user.never_resize_avatars) {
-            const dlg = new Popup('Set the crop position of the avatar image', POPUP_TYPE.CROP, '', { cropImage: fileData });
-            const croppedImage = await dlg.show();
-
-            if (!croppedImage) {
-                return;
-            }
-
-            crop_data = dlg.cropData;
-            $('#avatar_load_preview').attr('src', String(croppedImage));
-        } else {
-            $('#avatar_load_preview').attr('src', fileData);
+            const dialog = new Popup(t`Crop narrator portrait`, POPUP_TYPE.CROP, '', { cropImage: String(preview) });
+            preview = await dialog.show();
+            crop = dialog.cropData;
         }
 
-        if (menu_type == 'create') {
+        if (input.files?.[0] !== file || String($('#avatar_url_pole').val() || '') !== avatar) return;
+        if (!preview) {
+            input.value = '';
+            crop_data = undefined;
+            $('#avatar_load_preview').attr('src', avatar ? getThumbnailUrl('avatar', avatar) : default_avatar);
+            if (creating) Object.assign(create_save, { avatar: null, avatarPreview: default_avatar, crop: undefined });
             return;
         }
 
-        await createOrEditCharacter();
-
-        const formData = new FormData(/** @type {HTMLFormElement} */($('#form_create').get(0)));
-        const avatarKey = formData.get('avatar_url').toString();
-
-        // Bust cache for the avatar thumbnail and character image
-        const thumbnailUrl = getThumbnailUrl('avatar', avatarKey);
-        await fetch(thumbnailUrl, { method: 'GET', cache: 'reload' });
-        await fetch(`/characters/${avatarKey}`, { method: 'GET', cache: 'reload' });
-
-        // Refresh all visible avatar images that use this thumbnail URL
-        // This handles messages, character list, and any other place using the thumbnail
-        const avatarImages = document.querySelectorAll(`img[src^="${thumbnailUrl}"]`);
-        for (const img of avatarImages) {
-            if (img instanceof HTMLImageElement) {
-                const originalSrc = img.src;
-                img.src = '';
-                img.src = originalSrc;
-            }
-        }
-        console.debug(`Refreshed ${avatarImages.length} avatar images for ${avatarKey}`);
-
-        console.log('Avatar refreshed');
+        crop_data = crop;
+        $('#avatar_load_preview').attr('src', String(preview));
+        if (creating) Object.assign(create_save, { avatar: input.files, avatarPreview: String(preview), crop });
+    } catch (error) {
+        console.error('Could not preview narrator picture:', error);
+        input.value = '';
+        crop_data = undefined;
+        $('#avatar_load_preview').attr('src', avatar ? getThumbnailUrl('avatar', avatar) : default_avatar);
+        if (creating) Object.assign(create_save, { avatar: null, avatarPreview: default_avatar, crop: undefined });
+        toastr.error(t`Could not open that picture.`);
+    } finally {
+        saveButton.prop('disabled', false);
     }
 }
 
@@ -7539,7 +7480,7 @@ export async function openCharacterChat(file_name, chatId = '') {
     beginChatLoad(file_name, chatId);
     await getChat();
     $('#selected_chat_pole').val(file_name);
-    await createOrEditCharacter(new CustomEvent('newChat'));
+    await createOrEditCharacter();
 }
 
 ////////// OPTIMZED MAIN API CHANGE FUNCTION ////////////
@@ -7790,7 +7731,7 @@ export async function getSettings(initLoaderHandle = null) {
 
         //Load which API we are using
         if (settings.main_api == undefined) {
-            settings.main_api = 'kobold';
+            settings.main_api = 'openai';
         }
 
         if (settings.main_api == 'poe' || settings.main_api == 'textgenerationwebui') {
@@ -7806,9 +7747,8 @@ export async function getSettings(initLoaderHandle = null) {
         initUserAvatar(settings.user_avatar);
         setPersonaDescription();
 
-        //Load the active character and group
+        // Load the active character.
         active_character = settings.active_character;
-        active_group = settings.active_group;
 
         await setWorldInfoSettings(settings.world_info_settings ?? settings);
 
@@ -7871,7 +7811,6 @@ export async function saveSettings() {
         currentVersion: currentVersion,
         username: name1,
         active_character: active_character,
-        active_group: active_group,
         user_avatar: user_avatar,
         amount_gen: amount_gen,
         max_context: max_context,
@@ -8462,7 +8401,6 @@ export function selectRightMenuWithAnimation(selectedMenuId) {
         'rm_api_block': 'grid',
         'rm_characters_block': 'flex',
     };
-    $('#result_info').toggle(selectedMenuId === 'rm_ch_create_block');
     document.querySelectorAll('#right-nav-panel .right_menu').forEach((menu) => {
         $(menu).css('display', 'none');
 
@@ -8587,152 +8525,52 @@ export function select_rm_info(type, charId, previousCharId = null) {
  * @param {boolean} [param1.switchMenu=true] Whether to switch the menu
  */
 export function select_selected_character(chid, { switchMenu = true } = {}) {
-    //character select
-    //console.log('select_selected_character() -- starting with input of -- ' + chid + ' (name:' + characters[chid].name + ')');
-    select_rm_create({ switchMenu });
-    switchMenu && setMenuType('character_edit');
-    $('#delete_button').css('display', 'flex');
-    $('#export_button').css('display', 'flex');
-
-    //create text poles
-    $('#rm_button_back').css('display', 'none');
-    //$("#character_import_button").css("display", "none");
-    $('#create_button').attr('value', 'Save');              // what is the use case for this?
-    $('#dupe_button').show();
-    $('#create_button_label').css('display', 'none');
-    $('#char_connections_button').show();
-
-    // Hide the chat scenario button if we're peeking the group member defs
-    $('#set_chat_character_settings').toggle(!selected_group);
-
-    // Don't update the navbar name if we're peeking the group member defs
-    if (!selected_group) {
-        $('#rm_button_selected_ch').children('h2').text(characters[chid].name);
+    const narrator = characters[chid];
+    if (!narrator) return;
+    if (switchMenu) {
+        setMenuType('character_edit');
+        selectRightMenuWithAnimation('rm_ch_create_block');
     }
 
-    $('#add_avatar_button').val('');
-
-    $('#character_popup-button-h3').text(characters[chid].name);
-    $('#character_name_pole').val(characters[chid].name);
-    $('#description_textarea').val(characters[chid].description);
-    $('#character_world').val(characters[chid].data?.extensions?.world || '');
-    $('#creator_notes_textarea').val(characters[chid].data?.creator_notes || characters[chid].creatorcomment);
-    $('#creator_notes_spoiler').html(formatCreatorNotes(characters[chid].data?.creator_notes || characters[chid].creatorcomment, characters[chid].avatar));
-    $('#character_version_textarea').val(characters[chid].data?.character_version || '');
-    $('#system_prompt_textarea').val(characters[chid].data?.system_prompt || '');
-    $('#post_history_instructions_textarea').val(characters[chid].data?.post_history_instructions || '');
-    $('#tags_textarea').val(Array.isArray(characters[chid].data?.tags) ? characters[chid].data.tags.join(', ') : '');
-    $('#creator_textarea').val(characters[chid].data?.creator);
-    $('#character_version_textarea').val(characters[chid].data?.character_version || '');
-    $('#personality_textarea').val(characters[chid].personality);
-    $('#firstmessage_textarea').val(characters[chid].first_mes);
-    $('#scenario_pole').val(characters[chid].scenario);
-    $('#depth_prompt_prompt').val(characters[chid].data?.extensions?.depth_prompt?.prompt ?? '');
-    $('#depth_prompt_depth').val(characters[chid].data?.extensions?.depth_prompt?.depth ?? depth_prompt_depth_default);
-    $('#depth_prompt_role').val(characters[chid].data?.extensions?.depth_prompt?.role ?? depth_prompt_role_default);
-    $('#talkativeness_slider').val(characters[chid].talkativeness || talkativeness_default);
-    $('#mes_example_textarea').val(characters[chid].mes_example);
-    $('#selected_chat_pole').val(characters[chid].chat);
-    $('#create_date_pole').val(timestampToMoment(characters[chid].create_date).toISOString());
-    $('#avatar_url_pole').val(characters[chid].avatar);
-    $('#chat_import_avatar_url').val(characters[chid].avatar);
-    $('#chat_import_character_name').val(characters[chid].name);
-    $('#character_json_data').val(characters[chid].json_data);
-
-    updateFavButtonState(characters[chid].fav || characters[chid].fav == 'true');
-
-    const avatarUrl = characters[chid].avatar != 'none' ? getThumbnailUrl('avatar', characters[chid].avatar) : default_avatar;
-    $('#avatar_load_preview').attr('src', avatarUrl);
-    $('.open_alternate_greetings').data('chid', chid);
-    $('#set_character_world').data('chid', chid);
-    setWorldInfoButtonClass(chid);
-    checkEmbeddedWorld(chid);
-
-    $('#name_div').removeClass('displayBlock');
-    $('#name_div').addClass('displayNone');
-    $('#renameCharButton').css('display', '');
-
+    if (!selected_group) $('#rm_button_selected_ch h2').text(narrator.name);
     $('#form_create').attr('actiontype', 'editcharacter');
-    $('.form_create_bottom_buttons_block .chat_lorebook_button').show();
-
-    const externalMediaState = isExternalMediaAllowed();
-    $('#character_open_media_overrides').toggle(!selected_group);
-    $('#character_media_allowed_icon').toggle(externalMediaState);
-    $('#character_media_forbidden_icon').toggle(!externalMediaState);
-
-    // Update some stuff about the char management dropdown
-    $('#character_source').attr('disabled', !getCharacterSource(chid) ? '' : null);
+    $('#create_button').text(t`Save`);
+    $('#add_avatar_button').val('');
+    crop_data = undefined;
+    $('#character_name_pole').val(narrator.name);
+    $('#description_textarea').val(narrator.description);
+    $('#firstmessage_textarea').val(narrator.first_mes);
+    $('#character_world').val(narrator.data?.extensions?.world || '');
+    $('#selected_chat_pole').val(narrator.chat);
+    $('#create_date_pole').val(timestampToMoment(narrator.create_date).toISOString());
+    $('#avatar_url_pole').val(narrator.avatar);
+    $('#chat_import_avatar_url').val(narrator.avatar);
+    $('#chat_import_character_name').val(narrator.name);
+    $('#character_json_data').val(narrator.json_data);
+    $('#avatar_load_preview').attr('src', narrator.avatar === 'none' ? default_avatar : getThumbnailUrl('avatar', narrator.avatar));
+    $('#narrator-legacy-fields').prop('open', false);
+    updateFavButtonState(Boolean(narrator.fav && narrator.fav !== 'false'));
 
     eventSource.emit(event_types.CHARACTER_EDITOR_OPENED, chid);
-
     saveSettingsDebounced();
 }
 
-/**
- * Selects the right menu for creating a new character.
- * @param {object} [options] Options for the switch
- * @param {boolean} [options.switchMenu=true] Whether to switch the menu
- */
-function select_rm_create({ switchMenu = true } = {}) {
-    switchMenu && setMenuType('create');
-
-    //console.log('select_rm_Create() -- selected button: '+selected_button);
-    if (selected_button == 'create' && create_save.avatar) {
-        const addAvatarInput = /** @type {HTMLInputElement} */ ($('#add_avatar_button').get(0));
-        addAvatarInput.files = create_save.avatar;
-        read_avatar_load(addAvatarInput);
-    }
-
-    switchMenu && selectRightMenuWithAnimation('rm_ch_create_block');
-
-    $('#set_chat_character_settings').hide();
-    $('#delete_button_div').css('display', 'none');
-    $('#delete_button').css('display', 'none');
-    $('#export_button').css('display', 'none');
-    $('#create_button_label').css('display', '');
-    $('#create_button').attr('value', 'Create');
-    $('#dupe_button').hide();
-    $('#char_connections_button').hide();
-
-    //create text poles
-    $('#rm_button_back').css('display', '');
-    $('#character_import_button').css('display', '');
-    $('#character_popup-button-h3').text('Create character');
+function select_rm_create() {
+    setMenuType('create');
+    selectRightMenuWithAnimation('rm_ch_create_block');
+    $('#form_create').attr('actiontype', 'createcharacter');
+    $('#create_button').text(t`Create narrator`);
     $('#character_name_pole').val(create_save.name);
     $('#description_textarea').val(create_save.description);
-    $('#character_world').val(create_save.world);
-    $('#creator_notes_textarea').val(create_save.creator_notes);
-    $('#creator_notes_spoiler').html(formatCreatorNotes(create_save.creator_notes, ''));
-    $('#post_history_instructions_textarea').val(create_save.post_history_instructions);
-    $('#system_prompt_textarea').val(create_save.system_prompt);
-    $('#tags_textarea').val(create_save.tags);
-    $('#creator_textarea').val(create_save.creator);
-    $('#character_version_textarea').val(create_save.character_version);
-    $('#personality_textarea').val(create_save.personality);
     $('#firstmessage_textarea').val(create_save.first_message);
-    $('#talkativeness_slider').val(create_save.talkativeness);
-    $('#scenario_pole').val(create_save.scenario);
-    $('#depth_prompt_prompt').val(create_save.depth_prompt_prompt);
-    $('#depth_prompt_depth').val(create_save.depth_prompt_depth);
-    $('#depth_prompt_role').val(create_save.depth_prompt_role);
-    $('#mes_example_textarea').val(create_save.mes_example);
-    $('#character_json_data').val('');
-    $('#avatar_div').css('display', 'flex');
-    $('#avatar_load_preview').attr('src', default_avatar);
-    $('#renameCharButton').css('display', 'none');
-    $('#name_div').removeClass('displayNone');
-    $('#name_div').addClass('displayBlock');
-    $('.open_alternate_greetings').data('chid', -1);
-    $('#set_character_world').data('chid', -1);
-    setWorldInfoButtonClass(undefined, !!create_save.world);
+    $('#character_world').val(create_save.world);
+    $('#character_json_data, #selected_chat_pole, #create_date_pole, #avatar_url_pole, #add_avatar_button').val('');
+    if (create_save.avatar) document.getElementById('add_avatar_button').files = create_save.avatar;
+    $('#avatar_load_preview').attr('src', create_save.avatarPreview || default_avatar);
+    $('#narrator-legacy-fields').prop('open', false);
+    crop_data = create_save.crop;
     updateFavButtonState(false);
-    checkEmbeddedWorld();
-
-    $('#form_create').attr('actiontype', 'createcharacter');
-    $('.form_create_bottom_buttons_block .chat_lorebook_button').hide();
-    $('#character_open_media_overrides').hide();
 }
-
 function select_rm_characters() {
     const doFullRefresh = menu_type === 'characters';
     setMenuType('characters');
@@ -8816,8 +8654,6 @@ function updateFavButtonState(state) {
     // TODO: This is bad and needs to be refactored.
     fav_ch_checked = state;
     $('#fav_checkbox').prop('checked', state);
-    $('#favorite_button').toggleClass('fav_on', state);
-    $('#favorite_button').toggleClass('fav_off', !state);
 }
 
 export async function setCharacterSettingsOverrides() {
@@ -9344,377 +9180,144 @@ export function cancelTtsPlay() {
     }
 }
 
-function updateAlternateGreetingsHintVisibility(root) {
-    const numberOfGreetings = root.find('.alternate_greetings_list .alternate_greeting').length;
-    $(root).find('.alternate_grettings_hint').toggle(numberOfGreetings == 0);
-}
+let narratorSaveInProgress = false;
 
-async function openCharacterWorldPopup() {
-    const chid = $('#set_character_world').data('chid');
-    if (menu_type != 'create' && chid === undefined) {
-        toastr.error('Does not have an Id for this character in world select menu.');
+export async function createOrEditCharacter() {
+    if (!settingsReady || narratorSaveInProgress) return;
+
+    const form = /** @type {HTMLFormElement} */ (document.getElementById('form_create'));
+    const formData = new FormData(form);
+    const name = String(formData.get('ch_name') || '').trim();
+    const creating = form.getAttribute('actiontype') === 'createcharacter';
+    const avatar = String(formData.get('avatar_url') || '');
+    const narrator = characters.find(character => character.avatar === avatar);
+    const crop = crop_data;
+
+    if (!name || name === '.') {
+        toastr.error(t`Enter a narrator name.`);
         return;
     }
-    await updateWorldInfoList();
-
-    // TODO: Maybe make this utility function not use the window context?
-    const fileName = getCharaFilename(chid);
-    const charName = (menu_type == 'create' ? create_save.name : characters[chid]?.data?.name) || 'Nameless';
-    const worldId = (menu_type == 'create' ? create_save.world : characters[chid]?.data?.extensions?.world) || '';
-    const template = $('#character_world_template .character_world').clone();
-    template.find('.character_name').text(charName);
-
-    // --- Event Handlers ---
-    async function handlePrimaryWorldSelect() {
-        await charUpdatePrimaryWorld(String($(this).val() || ''));
-    }
-
-    function handleExtrasWorldSelect(evt) {
-        const el = evt?.currentTarget ?? this;
-        const selectedValues = $(el).val();
-        const selected = Array.isArray(selectedValues) ? selectedValues : [];
-        const fileName = getCharaFilename(null, {});
-        charSetAuxWorlds(fileName, selected.filter(Boolean));
-    }
-
-    // --- Populate Dropdowns ---
-    // Append to primary dropdown.
-    const primarySelect = template.find('.character_world_info_selector');
-    primarySelect.append(getNativeLoreLinkOptions([worldId]));
-
-    // Append to extras dropdown.
-    const extrasSelect = template.find('.character_extra_world_info_selector');
-    const existingCharLore = world_info.charLore?.find((e) => e.name === fileName);
-    const extraBooks = menu_type == 'create' ? create_save.extra_books : existingCharLore?.extraBooks;
-    extrasSelect.append(getNativeLoreLinkOptions(extraBooks));
-
-    const popup = new Popup(template, POPUP_TYPE.TEXT, '', {
-        onOpen: function (popup) {
-            const popupDialog = $(popup.dlg);
-
-            primarySelect.on('change', handlePrimaryWorldSelect);
-            extrasSelect.on('change', handleExtrasWorldSelect);
-
-            // Not needed on mobile.
-            if (!isMobile()) {
-                extrasSelect.select2({
-                    width: '100%',
-                    placeholder: t`No auxiliary Lorebooks set. Click here to select.`,
-                    allowClear: true,
-                    closeOnSelect: false,
-                    dropdownParent: popupDialog,
-                });
-            }
-        },
-    });
-
-    await popup.show();
-}
-
-function openAlternateGreetings() {
-    const chid = $('.open_alternate_greetings').data('chid');
-
-    if (menu_type != 'create' && chid === undefined) {
-        toastr.error('Does not have an Id for this character in editor menu.');
-        return;
-    } else {
-        // If the character does not have alternate greetings, create an empty array
-        if (characters[chid] && !Array.isArray(characters[chid].data.alternate_greetings)) {
-            characters[chid].data.alternate_greetings = [];
-        }
-    }
-
-    const template = $('#alternate_greetings_template .alternate_grettings').clone();
-    const getArray = () => menu_type == 'create' ? create_save.alternate_greetings : characters[chid].data.alternate_greetings;
-    const popup = new Popup(template, POPUP_TYPE.TEXT, '', {
-        wide: true,
-        large: true,
-        allowVerticalScrolling: true,
-        onClose: async () => {
-            if (menu_type !== 'create') {
-                await createOrEditCharacter();
-            }
-        },
-    });
-
-    for (let index = 0; index < getArray().length; index++) {
-        addAlternateGreeting(template, getArray()[index], index, getArray, popup);
-    }
-
-    template.find('.add_alternate_greeting').on('click', function () {
-        const array = getArray();
-        const index = array.length;
-        array.push('');
-        addAlternateGreeting(template, '', index, getArray, popup);
-        updateAlternateGreetingsHintVisibility(template);
-        const list = template.find('.alternate_greetings_list');
-        list.scrollTop(list.prop('scrollHeight'));
-    });
-
-    popup.show();
-    updateAlternateGreetingsHintVisibility(template);
-}
-
-/**
- * Adds an alternate greeting to the template.
- * @param {JQuery<HTMLElement>} template
- * @param {string} greeting
- * @param {number} index
- * @param {() => any[]} getArray
- * @param {Popup} popup
- */
-function addAlternateGreeting(template, greeting, index, getArray, popup) {
-    const greetingBlock = $('#alternate_greeting_form_template .alternate_greeting').clone();
-    greetingBlock.attr('data-index', index);
-    greetingBlock.find('.alternate_greeting_text')
-        .attr('id', `alternate_greeting_${index}`)
-        .on('input', async function () {
-            const value = $(this).val();
-            const array = getArray();
-            array[index] = value;
-        }).val(greeting);
-    greetingBlock.find('.editor_maximize').attr('data-for', `alternate_greeting_${index}`);
-    greetingBlock.find('.greeting_index').text(index + 1);
-    greetingBlock.find('.delete_alternate_greeting').on('click', async function (event) {
-        event.preventDefault();
-        event.stopPropagation();
-
-        const confirm = await callGenericPopup(t`Are you sure you want to delete this alternate greeting?`, POPUP_TYPE.CONFIRM);
-        if (!confirm) {
-            return;
-        }
-
-        const array = getArray();
-        array.splice(index, 1);
-
-        // We need to reopen the popup to update the index numbers
-        await popup.complete(POPUP_RESULT.AFFIRMATIVE);
-        openAlternateGreetings();
-    });
-    greetingBlock.find('.move_up_alternate_greeting').on('click', function (event) {
-        handleMoveAlternateGreeting(event, -1);
-    });
-    greetingBlock.find('.move_down_alternate_greeting').on('click', function (event) {
-        handleMoveAlternateGreeting(event, 1);
-    });
-
-    /**
-     * Handles moving an alternate greeting up or down in the list.
-     * @param {JQuery.ClickEvent} event - The click event
-     * @param {number} direction - Direction to move: -1 for up, 1 for down
-     */
-    function handleMoveAlternateGreeting(event, direction) {
-        event.preventDefault();
-        event.stopPropagation();
-
-        const array = getArray();
-        const index = Number(greetingBlock.attr('data-index'));
-        const newIndex = index + direction;
-
-        // Check bounds
-        if (direction === -1 && index <= 0) {
-            return;
-        }
-        if (direction === 1 && index >= array.length - 1) {
-            return;
-        }
-
-        // Swap the greetings
-        [array[index], array[newIndex]] = [array[newIndex], array[index]];
-
-        // Update current greeting
-        greetingBlock.find('.alternate_greeting_text').val(array[index]);
-
-        // Update adjacent greeting
-        const adjacentGreetingBlock = template.find(`.alternate_greeting[data-index="${newIndex}"]`);
-        adjacentGreetingBlock.find('.alternate_greeting_text').val(array[newIndex]);
-    }
-
-    template.find('.alternate_greetings_list').append(greetingBlock);
-}
-
-/**
- * Creates or edits a character based on the form data.
- * @param {Event} [e] Event that triggered the function call.
- */
-export async function createOrEditCharacter(e) {
-    if (!settingsReady) {
-        console.warn('Settings not ready, aborting character creation/editing.');
+    if (creating && (is_group_generating || is_send_press)) {
+        toastr.error(t`Stop generation before creating a narrator.`);
         return;
     }
+    if (!creating && !narrator) return;
 
-    $('#rm_info_avatar').html('');
-    const formData = new FormData(/** @type {HTMLFormElement} */($('#form_create').get(0)));
+    formData.set('ch_name', name);
     formData.set('fav', String(fav_ch_checked));
-    const isNewChat = e instanceof CustomEvent && e.type === 'newChat';
-
-    const rawFile = formData.get('avatar');
-    if (rawFile instanceof File) {
-        const convertedFile = await ensureImageFormatSupported(rawFile);
-        formData.set('avatar', convertedFile);
-    }
-
-    const headers = getRequestHeaders({ omitContentType: true });
-
-    if ($('#form_create').attr('actiontype') == 'createcharacter') {
-        if (String($('#character_name_pole').val()).length === 0) {
-            toastr.error(t`Name is required`);
-            return;
+    const picture = formData.get('avatar');
+    const hasPicture = picture instanceof File && picture.size > 0;
+    const saveControls = $('#form_create :is(button, input:not([type="hidden"]), textarea)');
+    narratorSaveInProgress = true;
+    saveControls.prop('disabled', true);
+    try {
+        if (hasPicture) {
+            formData.set('avatar', await ensureImageFormatSupported(picture));
+        } else {
+            formData.delete('avatar');
         }
-        if (is_group_generating || is_send_press) {
-            toastr.error(t`Cannot create characters while generating. Stop the request and try again.`, t`Creation aborted`);
-            return;
+        if (creating) {
+            formData.set('extensions', JSON.stringify(create_save.extensions));
+        } else {
+            // The card endpoint expects the complete form. Carry stored card fields through the narrower editor.
+            const data = narrator.data || {};
+            const depth = data.extensions?.depth_prompt;
+            const storedFields = {
+                creator_notes: data.creator_notes ?? narrator.creatorcomment,
+                creator: data.creator,
+                character_version: data.character_version,
+                system_prompt: data.system_prompt,
+                post_history_instructions: data.post_history_instructions,
+                personality: data.personality ?? narrator.personality,
+                scenario: data.scenario ?? narrator.scenario,
+                mes_example: data.mes_example ?? narrator.mes_example,
+                talkativeness: data.extensions?.talkativeness ?? narrator.talkativeness,
+                depth_prompt_prompt: depth?.prompt,
+                depth_prompt_depth: depth?.depth ?? depth_prompt_depth_default,
+                depth_prompt_role: depth?.role ?? depth_prompt_role_default,
+            };
+            for (const [field, value] of Object.entries(storedFields)) {
+                formData.set(field, String(value ?? ''));
+            }
+            for (const tag of (Array.isArray(data.tags) ? data.tags : [])) {
+                formData.append('tags', tag);
+            }
+            for (const greeting of (Array.isArray(data.alternate_greetings) ? data.alternate_greetings : [])) {
+                formData.append('alternate_greetings', greeting);
+            }
         }
-        try {
-            //if the character name text area isn't empty (only posible when creating a new character)
-            let url = '/api/characters/create';
 
-            if (crop_data != undefined) {
-                url += `?crop=${encodeURIComponent(JSON.stringify(crop_data))}`;
-            }
+        const endpoint = creating ? '/api/characters/create' : '/api/characters/edit';
+        const url = hasPicture && crop ? endpoint + '?crop=' + encodeURIComponent(JSON.stringify(crop)) : endpoint;
+        const response = await fetch(url, {
+            method: 'POST',
+            headers: getRequestHeaders({ omitContentType: true }),
+            body: formData,
+            cache: 'no-cache',
+        });
+        if (!response.ok) throw new Error('Narrator save failed with status ' + response.status);
 
-            formData.delete('alternate_greetings');
-            for (const value of create_save.alternate_greetings) {
-                formData.append('alternate_greetings', value);
-            }
-
-            formData.append('extensions', JSON.stringify(create_save.extensions));
-
-            const fetchResult = await fetch(url, {
-                method: 'POST',
-                headers: headers,
-                body: formData,
-                cache: 'no-cache',
-            });
-
-            if (!fetchResult.ok) {
-                throw new Error('Fetch result is not ok');
-            }
-
-            const avatarId = await fetchResult.text();
-
-            $('#character_cross').trigger('click'); //closes the advanced character editing popup
-            const fields = [
-                { id: '#character_name_pole', callback: value => create_save.name = value },
-                { id: '#description_textarea', callback: value => create_save.description = value },
-                { id: '#creator_notes_textarea', callback: value => create_save.creator_notes = value },
-                { id: '#character_version_textarea', callback: value => create_save.character_version = value },
-                { id: '#post_history_instructions_textarea', callback: value => create_save.post_history_instructions = value },
-                { id: '#system_prompt_textarea', callback: value => create_save.system_prompt = value },
-                { id: '#tags_textarea', callback: value => create_save.tags = value },
-                { id: '#creator_textarea', callback: value => create_save.creator = value },
-                { id: '#personality_textarea', callback: value => create_save.personality = value },
-                { id: '#firstmessage_textarea', callback: value => create_save.first_message = value },
-                { id: '#talkativeness_slider', callback: value => create_save.talkativeness = value, defaultValue: talkativeness_default },
-                { id: '#scenario_pole', callback: value => create_save.scenario = value },
-                { id: '#depth_prompt_prompt', callback: value => create_save.depth_prompt_prompt = value },
-                { id: '#depth_prompt_depth', callback: value => create_save.depth_prompt_depth = value, defaultValue: depth_prompt_depth_default },
-                { id: '#depth_prompt_role', callback: value => create_save.depth_prompt_role = value, defaultValue: depth_prompt_role_default },
-                { id: '#mes_example_textarea', callback: value => create_save.mes_example = value },
-                { id: '#character_json_data', callback: () => { } },
-                { id: '#alternate_greetings_template', callback: value => create_save.alternate_greetings = value, defaultValue: [] },
-                { id: '#character_world', callback: value => create_save.world = value },
-                { id: '#_character_extensions_fake', callback: value => create_save.extensions = {} },
-            ];
-
-            fields.forEach(field => {
-                const fieldValue = field.defaultValue !== undefined ? field.defaultValue : '';
-                $(field.id).val(fieldValue);
-                field.callback && field.callback(fieldValue);
-            });
-
-            if (Array.isArray(create_save.extra_books) && create_save.extra_books.length > 0) {
+        if (creating) {
+            const avatarId = await response.text();
+            if (create_save.extra_books.length > 0) {
                 const fileName = getCharaFilename(null, { manualAvatarKey: avatarId });
                 const charLore = world_info.charLore ?? [];
                 charLore.push({ name: fileName, extraBooks: create_save.extra_books });
-                Object.assign(world_info, { charLore: charLore });
+                Object.assign(world_info, { charLore });
                 saveSettingsDebounced();
             }
-            create_save.extra_books = [];
-
-            $('#character_popup-button-h3').text('Create character');
-
-            create_save.avatar = null;
-
-            $('#add_avatar_button').replaceWith(
-                $('#add_avatar_button').val('').clone(true),
-            );
-
-            let oldSelectedChar = null;
-            if (this_chid !== undefined) {
-                oldSelectedChar = characters[this_chid].avatar;
-            }
-
-            console.log(`new avatar id: ${avatarId}`);
-            createTagMapFromList('#tagList', avatarId);
-            await getCharacters();
-
-            select_rm_info('char_create', avatarId, oldSelectedChar);
-
-            crop_data = undefined;
-        } catch (error) {
-            console.error('Error creating character', error);
-            toastr.error(t`Failed to create character`);
-        }
-    } else {
-        try {
-            let url = '/api/characters/edit';
-
-            if (crop_data != undefined) {
-                url += `?crop=${encodeURIComponent(JSON.stringify(crop_data))}`;
-            }
-
-            formData.delete('alternate_greetings');
-            const chid = $('.open_alternate_greetings').data('chid');
-            if (characters[chid] && Array.isArray(characters[chid]?.data?.alternate_greetings)) {
-                for (const value of characters[chid].data.alternate_greetings) {
-                    formData.append('alternate_greetings', value);
-                }
-            }
-
-            const fetchResult = await fetch(url, {
-                method: 'POST',
-                headers: headers,
-                body: formData,
-                cache: 'no-cache',
+            Object.assign(create_save, {
+                name: '', description: '', first_message: '', avatar: null, avatarPreview: default_avatar,
+                crop: undefined, world: '', extensions: {}, extra_books: [],
             });
-
-            if (!fetchResult.ok) {
-                throw new Error('Fetch result is not ok');
-            }
-
-            await getOneCharacter(formData.get('avatar_url'));
-            favsToHotswap(); // Update fav state
-
-            $('#add_avatar_button').replaceWith(
-                $('#add_avatar_button').val('').clone(true),
-            );
-            $('#create_button').attr('value', 'Save');
+            form.reset();
             crop_data = undefined;
-            await eventSource.emit(event_types.CHARACTER_EDITED, { detail: { id: this_chid, character: characters[this_chid] } });
-
-            // Recreate the chat if it hasn't been used at least once (i.e. with continue).
-            const message = getFirstMessage();
-            const shouldRegenerateMessage =
-                !isNewChat &&
-                message.mes &&
-                !selected_group &&
-                !chat_metadata.tainted &&
-                (chat.length === 0 || (chat.length === 1 && !chat[0].is_user && !chat[0].is_system));
-
-            if (shouldRegenerateMessage) {
-                chat.splice(0, chat.length, message);
-                const messageId = (chat.length - 1);
-                await eventSource.emit(event_types.MESSAGE_RECEIVED, messageId, 'first_message');
-                await clearChat();
-                await printMessages();
-                await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, messageId, 'first_message');
-                await saveChatConditional();
-            }
-        } catch (error) {
-            console.log(error);
-            toastr.error(t`Something went wrong while saving the character, or the image file provided was in an invalid format. Double check that the image is not a webp.`);
+            await getCharacters();
+            const narratorIndex = characters.findIndex(character => character.avatar === avatarId);
+            if (narratorIndex >= 0) await selectCharacterById(narratorIndex);
+            else select_rm_characters();
+            toastr.success(t`Created narrator: ${name}`);
+            return;
         }
+
+        const thumbnail = getThumbnailUrl('avatar', avatar);
+        const portrait = '/characters/' + encodeURIComponent(avatar);
+        if (hasPicture) {
+            // Refresh the canonical URLs used when rebuilding the library, chat, or editor.
+            await Promise.allSettled([
+                fetch(thumbnail, { cache: 'reload' }),
+                fetch(portrait, { cache: 'reload' }),
+            ]);
+        }
+        await getOneCharacter(avatar);
+        const saved = characters[this_chid];
+        if (saved?.avatar === avatar) {
+            setCharacterName(saved.name);
+            $('#rm_button_selected_ch h2').text(saved.name);
+            $('#character_name_pole').val(saved.name);
+            $('#chat_import_character_name').val(saved.name);
+            $('#character_json_data').val(saved.json_data);
+            $('#add_avatar_button').val('');
+            crop_data = undefined;
+            await eventSource.emit(event_types.CHARACTER_EDITED, { detail: { id: this_chid, character: saved } });
+        }
+        if (hasPicture) {
+            const newThumbnail = getThumbnailUrl('avatar', avatar, true);
+            for (const image of document.images) {
+                const src = image.getAttribute('src');
+                if (src === thumbnail || src?.startsWith(thumbnail + '&t=')) image.src = newThumbnail;
+                if (src === portrait || src?.startsWith(portrait + '?t=')) image.src = portrait + '?t=' + Date.now();
+            }
+            if (saved?.avatar === avatar) $('#avatar_load_preview').attr('src', newThumbnail);
+        }
+        printCharactersDebounced();
+        favsToHotswap();
+    } catch (error) {
+        console.error('Could not save narrator:', error);
+        toastr.error(t`Could not save the narrator. Check the picture format and try again.`);
+    } finally {
+        narratorSaveInProgress = false;
+        saveControls.prop('disabled', false);
     }
 }
 
@@ -10495,7 +10098,7 @@ export async function doNewChat({ deleteCurrentChat = false } = {}) {
         });
         await getChatResult();
         await eventSource.emit(event_types.CHAT_CREATED, { chatId: getCurrentChatId(), name: getCurrentChatName() });
-        await createOrEditCharacter(new CustomEvent('newChat'));
+        await createOrEditCharacter();
         if (deleteCurrentChat && previousIdentity.chatId) {
             await deleteSqliteChat({ headers: getRequestHeaders(), identity: previousIdentity });
         }
@@ -10748,7 +10351,6 @@ export async function deleteCharacter(characterKey, { deleteChats = true } = {})
 async function removeCharacterFromUI() {
     preserveNeutralChat();
     await clearChat();
-    $('#character_cross').trigger('click');
     resetChatState();
     $(document.getElementById('rm_button_selected_ch')).children('h2').text('');
     restoreNeutralChat();
@@ -11036,12 +10638,8 @@ jQuery(async function () {
         select_rm_create();
     });
     $('#rm_button_selected_ch').on('click', function () {
-        if (selected_group) {
-            select_group_chats(selected_group, false);
-        } else {
-            selected_button = 'character_edit';
-            select_selected_character(this_chid);
-        }
+        selected_button = 'character_edit';
+        select_selected_character(this_chid);
         $('#character_search_bar').val('').trigger('input');
     });
 
@@ -11188,36 +10786,6 @@ jQuery(async function () {
         }
     });
 
-    $('#advanced_div').on('click', function () {
-        if (!is_advanced_char_open) {
-            is_advanced_char_open = true;
-            $('#character_popup').css({ 'display': 'flex', 'opacity': 0.0 }).addClass('open');
-            $('#character_popup').transition({
-                opacity: 1.0,
-                duration: animation_duration,
-                easing: animation_easing,
-            });
-        } else {
-            is_advanced_char_open = false;
-            $('#character_popup').css('display', 'none').removeClass('open');
-        }
-    });
-
-    $('#character_cross').on('click', function () {
-        is_advanced_char_open = false;
-        $('#character_popup').transition({
-            opacity: 0,
-            duration: animation_duration,
-            easing: animation_easing,
-        });
-        setTimeout(function () { $('#character_popup').css('display', 'none'); }, animation_duration);
-    });
-
-    $('#character_popup_ok').on('click', function () {
-        is_advanced_char_open = false;
-        $('#character_popup').css('display', 'none');
-    });
-
     $('#dialogue_popup_ok').on('click', async function (_e) {
         dialogueCloseStop = false;
         $('#shadow_popup').transition({
@@ -11270,77 +10838,17 @@ jQuery(async function () {
         read_avatar_load(inputElement);
     });
 
-    $('#form_create').on('submit', (e) => createOrEditCharacter(e.originalEvent));
-
-    $('#delete_button').on('click', async function () {
-        if (this_chid === undefined || !characters[this_chid]) {
-            toastr.warning('No character selected.');
-            return;
-        }
-
-        let deleteChats = false;
-
-        const confirm = await Popup.show.confirm(t`Delete the character?`, await renderTemplateAsync('deleteConfirm'), {
-            onClose: () => { deleteChats = !!$('#del_char_checkbox').prop('checked'); },
-        });
-        if (!confirm) {
-            return;
-        }
-
-        await deleteCharacter(characters[this_chid].avatar, { deleteChats: deleteChats });
+    $('#form_create').on('submit', (event) => {
+        event.preventDefault();
+        void createOrEditCharacter();
     });
 
-    //////// OPTIMIZED ALL CHAR CREATION/EDITING TEXTAREA LISTENERS ///////////////
-
-    $('#character_name_pole').on('input', function () {
-        if (menu_type == 'create') {
-            create_save.name = String($('#character_name_pole').val());
-        }
+    $('#character_name_pole, #description_textarea, #firstmessage_textarea').on('input', () => {
+        if (menu_type !== 'create') return;
+        create_save.name = String($('#character_name_pole').val());
+        create_save.description = String($('#description_textarea').val());
+        create_save.first_message = String($('#firstmessage_textarea').val());
     });
-
-    const elementsToUpdate = {
-        '#description_textarea': function () { create_save.description = String($('#description_textarea').val()); },
-        '#creator_notes_textarea': function () { create_save.creator_notes = String($('#creator_notes_textarea').val()); },
-        '#character_version_textarea': function () { create_save.character_version = String($('#character_version_textarea').val()); },
-        '#system_prompt_textarea': function () { create_save.system_prompt = String($('#system_prompt_textarea').val()); },
-        '#post_history_instructions_textarea': function () { create_save.post_history_instructions = String($('#post_history_instructions_textarea').val()); },
-        '#creator_textarea': function () { create_save.creator = String($('#creator_textarea').val()); },
-        '#tags_textarea': function () { create_save.tags = String($('#tags_textarea').val()); },
-        '#personality_textarea': function () { create_save.personality = String($('#personality_textarea').val()); },
-        '#scenario_pole': function () { create_save.scenario = String($('#scenario_pole').val()); },
-        '#mes_example_textarea': function () { create_save.mes_example = String($('#mes_example_textarea').val()); },
-        '#firstmessage_textarea': function () { create_save.first_message = String($('#firstmessage_textarea').val()); },
-        '#talkativeness_slider': function () { create_save.talkativeness = Number($('#talkativeness_slider').val()); },
-        '#depth_prompt_prompt': function () { create_save.depth_prompt_prompt = String($('#depth_prompt_prompt').val()); },
-        '#depth_prompt_depth': function () { create_save.depth_prompt_depth = Number($('#depth_prompt_depth').val()); },
-        '#depth_prompt_role': function () { create_save.depth_prompt_role = String($('#depth_prompt_role').val()); },
-    };
-
-    Object.keys(elementsToUpdate).forEach(function (id) {
-        $(id).on('input', function () {
-            if (menu_type == 'create') {
-                elementsToUpdate[id]();
-            } else {
-                saveCharacterDebounced();
-            }
-        });
-    });
-
-    $('#creator_notes_textarea').on('input', function () {
-        const notes = String($('#creator_notes_textarea').val());
-        const avatar = menu_type === 'create' ? '' : characters[this_chid]?.avatar;
-        $('#creator_notes_spoiler').html(formatCreatorNotes(notes, avatar));
-    });
-
-    $('#favorite_button').on('click', function () {
-        updateFavButtonState(!fav_ch_checked);
-        if (menu_type != 'create') {
-            saveCharacterDebounced();
-        }
-    });
-
-    /* $("#renameCharButton").on('click', renameCharacter); */
-
     $(document).on('click', '.renameChatButton', async function (e) {
         e.stopPropagation();
         const block = $(this).closest('.select_chat_block_wrapper').find('.select_chat_block');
@@ -11895,45 +11403,6 @@ jQuery(async function () {
         e.target.value = '';
     });
 
-    $('#export_button').on('click', function () {
-        isExportPopupOpen = !isExportPopupOpen;
-        $('#export_format_popup').toggle(isExportPopupOpen);
-        exportPopper.update();
-    });
-
-    $(document).on('click', '.export_format', async function () {
-        const format = $(this).data('format');
-
-        if (!format) {
-            return;
-        }
-
-        $('#export_format_popup').hide();
-        isExportPopupOpen = false;
-        exportPopper.update();
-
-        // Save before exporting
-        await createOrEditCharacter();
-        const body = { format, avatar_url: characters[this_chid].avatar };
-
-        const response = await fetch('/api/characters/export', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            body: JSON.stringify(body),
-        });
-
-        if (response.ok) {
-            const filename = characters[this_chid].avatar.replace('.png', `.${format}`);
-            const blob = await response.blob();
-            const a = document.createElement('a');
-            a.href = URL.createObjectURL(blob);
-            a.setAttribute('download', filename);
-            document.body.appendChild(a);
-            a.click();
-            URL.revokeObjectURL(a.href);
-            document.body.removeChild(a);
-        }
-    });
     //**************************CHAT IMPORT EXPORT*************************//
     $('#chat_import_button').on('click', function () {
         $('#chat_import_file').trigger('click');
@@ -11957,18 +11426,12 @@ jQuery(async function () {
                 continue;
             }
 
-            if (selected_group && format === 'json') {
-                toastr.warning(t`Only SillyTavern's own format is supported for group chat imports. Sorry!`);
-                continue;
-            }
-
             const formData = new FormData(formElement);
             formData.set('file_type', format);
             formData.set('avatar', file);
             formData.set('user_name', name1);
 
-            const importFn = selected_group ? importGroupChat : importCharacterChat;
-            const result = await importFn(formData, { refresh: false });
+            const result = await importCharacterChat(formData, { refresh: false });
             importedFileNames.push(...result);
         }
 
@@ -11981,18 +11444,10 @@ jQuery(async function () {
         targetElement.value = '';
     });
 
-    $('#rm_button_group_chats').on('click', function () {
-        selected_button = 'group_chats';
-        select_group_chats(null, false);
-    });
 
     $('#rm_button_back_from_group').on('click', function () {
         selected_button = 'characters';
         select_rm_characters();
-    });
-
-    $('#dupe_button').on('click', async function () {
-        await duplicateCharacter();
     });
 
     $(document).on('click', '.mes_stop', function () {
@@ -12018,17 +11473,7 @@ jQuery(async function () {
     $('html').on('touchstart mousedown', async function (e) {
         const clickTarget = $(e.target);
 
-        if (isExportPopupOpen
-            && clickTarget.closest('#export_button').length == 0
-            && clickTarget.closest('#export_format_popup').length == 0) {
-            $('#export_format_popup').hide();
-            isExportPopupOpen = false;
-            exportPopper.update();
-        }
-
         const forbiddenTargets = [
-            '#character_cross',
-            '#avatar-and-name-block',
             '#shadow_popup',
             '.popup',
             '#world_popup',
@@ -12179,7 +11624,6 @@ jQuery(async function () {
         }
     });
 
-    $(document).on('click', '.open_alternate_greetings', openAlternateGreetings);
     /* $('#set_character_world').on('click', openCharacterWorldPopup); */
 
     $(document).on('focus', 'input.auto-select, textarea.auto-select', function () {
@@ -12214,116 +11658,6 @@ jQuery(async function () {
                 }
             }
         }
-    });
-
-    $('#char-management-dropdown').on('change', async (e) => {
-        const targetElement = /** @type {HTMLSelectElement} */ (e.target);
-        const target = $(targetElement.selectedOptions).attr('id');
-        switch (target) {
-            case 'set_character_world':
-                await openCharacterWorldPopup();
-                break;
-            case 'set_chat_character_settings':
-                await setCharacterSettingsOverrides();
-                break;
-            case 'renameCharButton':
-                await renameCharacter();
-                break;
-            case 'import_character_info':
-                await importEmbeddedWorldInfo();
-                saveCharacterDebounced();
-                break;
-            case 'character_source': {
-                const source = getCharacterSource(this_chid);
-                if (source && isValidUrl(source)) {
-                    const url = new URL(source);
-                    const confirm = await Popup.show.confirm('Open Source', `<span>Do you want to open the link to ${url.hostname} in a new tab?</span><var>${url}</var>`);
-                    if (confirm) {
-                        window.open(source, '_blank');
-                    }
-                } else {
-                    toastr.info('This character doesn\'t seem to have a source.');
-                }
-            } break;
-            case 'replace_update': {
-                let onlineUrl = getCharacterSource(this_chid);
-
-                const POPUP_RESULT_URL = POPUP_RESULT.CUSTOM1, POPUP_RESULT_FILE = POPUP_RESULT.CUSTOM2;
-                const result = await Popup.show.confirm(t`Replace Character`,
-                    `<p>${t`Choose a new character card to replace this character with.`}</p>` +
-                    `<p>${t`You can also replace this character with the one from the online source.`}${onlineUrl ? `<br />This character was downloaded from: <var>${onlineUrl}</var>` : ''}</p>` +
-                    `<p>${t`All chats, assets and group memberships will be preserved, but local changes to the character data will be lost.`}<br />${t`Proceed?`}</p>`,
-                    {
-                        okButton: false,
-                        customButtons: [{
-                            text: t`Replace with URL`,
-                            result: POPUP_RESULT_URL,
-                            classes: ['popup-button-ok'],
-                        }, {
-                            text: t`Replace with File`,
-                            result: POPUP_RESULT_FILE,
-                            classes: ['popup-button-ok'],
-                        }],
-                        defaultResult: onlineUrl ? POPUP_RESULT_URL : POPUP_RESULT_FILE,
-                    });
-
-                // Remember the chat currently selected, so we can reload it after the replacement
-                const currentChatFile = characters[this_chid].chat;
-                async function postReplace() {
-                    await openCharacterChat(currentChatFile);
-                }
-
-                switch (result) {
-                    case POPUP_RESULT_FILE: {
-                        async function uploadReplacementCard(e) {
-                            const file = e.target.files[0];
-                            if (!file) {
-                                return;
-                            }
-
-                            try {
-                                const data = new Map();
-                                data.set(file, characters[this_chid].avatar);
-                                await processDroppedFiles([file], data);
-                                await postReplace();
-                            } catch {
-                                toastr.error('Failed to replace the character card.', 'Something went wrong');
-                            }
-                        }
-                        $('#character_replace_file').off('change').on('change', uploadReplacementCard).trigger('click');
-                        break;
-                    }
-                    case POPUP_RESULT_URL: {
-                        const inputUrl = await Popup.show.input(t`Replace Character from URL`,
-                            `<p>${t`Enter the URL of the character card to replace this character with.`}</p>` +
-                            (onlineUrl ? `<p>${t`This character was downloaded from: <var>${onlineUrl}</var>`}</p>` : ''),
-                            onlineUrl);
-                        if (!inputUrl) {
-                            break;
-                        }
-                        onlineUrl = inputUrl;
-                        await importFromExternalUrl(onlineUrl, { preserveFileName: characters[this_chid].avatar });
-                        await postReplace();
-                        break;
-                    }
-                }
-            } break;
-            case 'import_tags': {
-                await importTags(characters[this_chid], { importSetting: tag_import_setting.ASK });
-            } break;
-            /*case 'delete_button':
-                popup_type = "del_ch";
-                callPopup(`
-                        <h3>Delete the character?</h3>
-                        <b>THIS IS PERMANENT!<br><br>
-                        THIS WILL ALSO DELETE ALL<br>
-                        OF THE CHARACTER'S CHAT FILES.<br><br></b>`
-                );
-                break;*/
-            default:
-                await eventSource.emit(event_types.CHARACTER_MANAGEMENT_DROPDOWN, target);
-        }
-        $('#char-management-dropdown').prop('selectedIndex', 0);
     });
 
     $(window).on('beforeunload', () => {
@@ -12434,9 +11768,6 @@ jQuery(async function () {
         doCharListDisplaySwitch();
     });
 
-    $('#hideCharPanelAvatarButton').on('click', () => {
-        $('#avatar-and-name-block').slideToggle();
-    });
 
     $(document).on('click', '#show_more_messages', async function (event) {
         event.stopPropagation();

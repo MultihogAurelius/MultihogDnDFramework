@@ -2057,251 +2057,6 @@
     color: #0d0c22;
 }
 
-.rt-api-setup-gate {
-    position: fixed;
-    top: 0;
-    left: 0;
-    z-index: 10100;
-    display: flex;
-    flex-direction: column;
-    box-sizing: border-box;
-    width: 100vw;
-    width: 100dvw;
-    height: 100vh;
-    height: 100dvh;
-    overflow: hidden;
-    padding: 12px;
-    background: rgba(0, 0, 0, 0.78);
-}
-
-.rt-api-setup-card {
-    width: min(640px, 100%);
-    margin: 0 auto;
-    flex: 1 1 auto;
-    min-height: 0;
-    max-height: 100%;
-    overflow: hidden;
-    box-sizing: border-box;
-    background: var(--black80a, #1a1a2e);
-    border: 1px solid rgba(120, 80, 220, 0.55);
-    border-radius: 10px;
-    padding: 18px 18px 14px;
-    color: var(--rt-text, #eee);
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-}
-
-.rt-api-setup-scroll {
-    flex: 1 1 auto;
-    min-height: 0;
-    overflow-x: hidden;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    -webkit-overflow-scrolling: touch;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-}
-
-.rt-api-setup-kicker {
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: #f59e0b;
-}
-
-.rt-api-setup-card h2 {
-    margin: 0;
-    font-size: 1.15em;
-    line-height: 1.3;
-}
-
-.rt-api-setup-card p {
-    margin: 0;
-    font-size: 0.92em;
-    line-height: 1.45;
-    opacity: 0.92;
-}
-
-.rt-api-setup-list {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-}
-
-.rt-api-setup-item {
-    display: grid;
-    grid-template-columns: 22px 1fr;
-    gap: 10px;
-    align-items: start;
-    padding: 10px 10px 12px;
-    border-radius: 8px;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    background: rgba(255, 255, 255, 0.03);
-    text-align: left;
-    cursor: default;
-}
-
-.rt-api-setup-item.is-ok {
-    border-color: rgba(34, 197, 94, 0.4);
-    background: rgba(34, 197, 94, 0.08);
-}
-
-.rt-api-setup-item input[type="checkbox"] {
-    margin-top: 3px;
-    width: 16px;
-    height: 16px;
-    accent-color: #22c55e;
-    pointer-events: none;
-}
-
-.rt-api-setup-item-title {
-    display: block;
-    font-weight: 700;
-    font-size: 0.95em;
-    line-height: 1.3;
-}
-
-.rt-api-setup-item-why {
-    display: block;
-    margin-top: 6px;
-    font-size: 0.84em;
-    line-height: 1.4;
-    opacity: 0.88;
-    font-weight: 400;
-}
-
-.rt-api-setup-item-why a {
-    color: #93c5fd;
-    text-decoration: underline;
-}
-
-.rt-api-setup-shot {
-    display: block;
-    width: 100%;
-    height: auto;
-    margin-top: 8px;
-    border-radius: 6px;
-    border: 1px solid rgba(255, 255, 255, 0.18);
-    background: #111;
-}
-
-.rt-api-setup-gm-block {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding: 10px 10px 12px;
-    border-radius: 8px;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    background: rgba(255, 255, 255, 0.03);
-}
-
-.rt-api-setup-gm-row {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    align-items: center;
-}
-
-.rt-api-setup-gm-label {
-    font-size: 0.84em;
-    font-weight: 700;
-    opacity: 0.9;
-}
-
-.rt-api-setup-gm-name {
-    flex: 1 1 140px;
-    min-width: 120px;
-    font-size: 0.88em;
-}
-
-.rt-api-setup-create-gm {
-    flex: 1 1 160px;
-    padding: 9px 10px;
-    border-radius: 6px;
-    cursor: pointer;
-    font-weight: 700;
-    font-size: 0.88em;
-    color: inherit;
-    background: rgba(34, 197, 94, 0.18);
-    border: 1px solid rgba(34, 197, 94, 0.55);
-}
-
-.rt-api-setup-gm-note {
-    margin: 0;
-    font-size: 0.82em;
-    line-height: 1.45;
-    opacity: 0.88;
-}
-
-.rt-api-setup-status {
-    font-size: 0.9em;
-    line-height: 1.4;
-    padding: 8px 10px;
-    border-radius: 6px;
-}
-
-.rt-api-setup-status-ok {
-    background: rgba(34, 197, 94, 0.16);
-    border: 1px solid rgba(34, 197, 94, 0.4);
-}
-
-.rt-api-setup-status-bad {
-    background: rgba(239, 68, 68, 0.16);
-    border: 1px solid rgba(239, 68, 68, 0.45);
-}
-
-.rt-api-setup-actions {
-    display: flex;
-    flex-wrap: wrap;
-    flex-shrink: 0;
-    gap: 8px;
-}
-
-.rt-api-setup-actions button {
-    flex: 1 1 160px;
-    padding: 9px 10px;
-    border-radius: 6px;
-    cursor: pointer;
-    font-weight: 700;
-    font-size: 0.88em;
-    color: inherit;
-}
-
-.rt-api-setup-apply,
-.rt-api-setup-switch {
-    background: rgba(88, 101, 242, 0.28);
-    border: 1px solid #5865f2;
-}
-
-.rt-api-setup-show {
-    background: rgba(255, 255, 255, 0.06);
-    border: 1px solid rgba(255, 255, 255, 0.22);
-}
-
-.rt-api-setup-continue {
-    background: rgba(34, 197, 94, 0.22);
-    border: 1px solid rgba(34, 197, 94, 0.65);
-}
-
-.rt-api-setup-foot {
-    flex-shrink: 0;
-    font-size: 0.78em;
-    opacity: 0.65;
-}
-
-@keyframes rt-api-setup-pulse {
-    0%, 100% { box-shadow: 0 0 0 0 rgba(88, 101, 242, 0.85); }
-    50% { box-shadow: 0 0 0 7px rgba(88, 101, 242, 0.15); }
-}
-
-#main_api.rt-api-setup-pulse {
-    outline: 3px solid #5865f2;
-    animation: rt-api-setup-pulse 0.9s ease-in-out 6;
-}
-
 .rt-empty-icon {
     font-size: 2.15em;
     margin-bottom: 4px;
@@ -10407,7 +10162,7 @@ dialog .rt-dungeon-graph-asset-tip,
     background: transparent;
 }
 
-.rt-settings-overlay .rt-so-panel {
+:is(.rt-settings-overlay .rt-so-panel, .rt-help-popup) {
     --rt-so-fg: #e8eaef;
     --rt-so-fg-muted: rgba(232, 234, 239, 0.88);
     --rt-so-bg: #141820;
@@ -10429,6 +10184,9 @@ dialog .rt-dungeon-graph-asset-tip,
     --SmartThemeUserMesBlurTintColor: var(--rt-so-bg-elev);
     /* ST draws checkbox ticks via this var; keep it distinct from the box fill. */
     --SmartThemeCheckboxTickColor: var(--rt-so-accent);
+}
+
+.rt-settings-overlay .rt-so-panel {
     /* Flex-centered by the overlay — avoid top:50%+translate which clips on mobile vh. */
     position: relative;
     left: auto;
@@ -10465,7 +10223,7 @@ dialog .rt-dungeon-graph-asset-tip,
     margin: 0;
 }
 
-.rt-settings-overlay.rt-so-mode-light .rt-so-panel {
+:is(.rt-settings-overlay.rt-so-mode-light .rt-so-panel, .rt-help-popup.rt-so-mode-light) {
     --rt-so-fg: #12151c;
     --rt-so-fg-muted: rgba(18, 21, 28, 0.86);
     --rt-so-bg: #f4f6f9;
@@ -10478,7 +10236,49 @@ dialog .rt-dungeon-graph-asset-tip,
     --rt-so-btn-bg: rgba(20, 28, 40, 0.06);
     --rt-so-btn-hover: rgba(20, 28, 40, 0.12);
     --rt-so-drawer: rgba(20, 28, 40, 0.04);
+}
+
+.rt-settings-overlay.rt-so-mode-light .rt-so-panel {
     box-shadow: 0 18px 50px rgba(20, 28, 40, 0.22), 0 0 0 1px rgba(20, 28, 40, 0.08);
+}
+
+.rt-help-section {
+    display: grid;
+    gap: 10px;
+    line-height: 1.5;
+}
+
+.rt-help-section :is(h3, h4, p) {
+    margin: 0;
+}
+
+.rt-help-article {
+    padding: 10px 12px;
+    border: 1px solid var(--rt-so-border);
+    border-radius: 8px;
+    background: var(--rt-so-bg-elev);
+}
+
+.rt-help-article p {
+    margin-top: 4px;
+    color: var(--rt-so-fg-muted);
+}
+
+dialog.popup.rt-help-popup {
+    width: 540px;
+    min-height: 0;
+    color: var(--rt-so-fg);
+    background: var(--rt-so-bg);
+}
+
+.rt-help-popup .menu_button {
+    background: var(--rt-so-btn-bg);
+    color: var(--rt-so-fg);
+    border-color: var(--rt-so-border);
+}
+
+.rt-help-popup .menu_button:hover {
+    background: var(--rt-so-btn-hover);
 }
 
 .rt-settings-overlay .rt-so-panel.rt-so-panel-dragging {

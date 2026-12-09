@@ -50,7 +50,6 @@ import {
     sendMessageAsUser,
     sendSystemMessage,
     setActiveCharacter,
-    setActiveGroup,
     setCharacterId,
     setCharacterName,
     setExtensionPrompt,
@@ -70,13 +69,13 @@ import { getMessageTimeStamp, isMobile } from './RossAscends-mods.js';
 import { hideChatMessageRange } from './chats.js';
 import { getContext, saveMetadataDebounced } from './extensions.js';
 import { getRegexedString, regex_placement } from './extensions/regex/engine.js';
-import { findGroupMemberId, groups, is_group_generating, openGroupById, regenerateGroup, resetSelectedGroup, saveGroupChat, selected_group, getGroupMembers } from './group-chats.js';
+import { is_group_generating, regenerateGroup, resetSelectedGroup, selected_group } from './group-chats.js';
 import { chat_completion_sources, MINIMAX_ENDPOINT, oai_settings, POLLINATIONS_ENDPOINT, promptManager, SILICONFLOW_ENDPOINT, ZAI_ENDPOINT } from './openai.js';
 import { user_avatar } from './personas.js';
 import { addEphemeralStoppingString, chat_styles, context_presets, flushEphemeralStoppingStrings, playMessageSound, power_user } from './power-user.js';
 import { SERVER_INPUTS, textgen_types, textgenerationwebui_settings } from './textgen-settings.js';
 import { decodeTextTokens, getAvailableTokenizers, getFriendlyTokenizerName, getTextTokens, getTokenCountAsync, selectTokenizer } from './tokenizers.js';
-import { debounce, delay, equalsIgnoreCaseAndAccents, findChar, getCharIndex, isFalseBoolean, isTrueBoolean, onlyUnique, regexFromString, showFontAwesomePicker, stringToRange, trimToEndSentence, trimToStartSentence, waitUntilCondition } from './utils.js';
+import { debounce, delay, findChar, getCharIndex, isFalseBoolean, isTrueBoolean, onlyUnique, regexFromString, showFontAwesomePicker, stringToRange, trimToEndSentence, trimToStartSentence, waitUntilCondition } from './utils.js';
 import { registerVariableCommands, resolveVariable } from './variables.js';
 import { registerActionLoaderSlashCommands } from './action-loader-slashcommands.js';
 import { background_settings } from './backgrounds.js';
@@ -654,7 +653,7 @@ export function initDefaultSlashCommands() {
             return '';
         },
         aliases: ['chat-history', 'manage-chats'],
-        helpString: t`Opens the chat manager for the current character/group.`,
+        helpString: t`Opens the chat manager for the current character.`,
     }));
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: '?',
@@ -726,7 +725,7 @@ export function initDefaultSlashCommands() {
             }),
             SlashCommandNamedArgument.fromProps({
                 name: 'preferCurrent',
-                description: t`Prefer current character or characters in a group, if multiple characters match`,
+                description: t`Prefer the current character if multiple characters match`,
                 typeList: [ARGUMENT_TYPE.BOOLEAN],
                 defaultValue: 'true',
             }),
@@ -870,12 +869,6 @@ export function initDefaultSlashCommands() {
             typeList: [ARGUMENT_TYPE.BOOLEAN],
             defaultValue: 'true',
             enumProvider: commonEnumProviders.boolean('trueFalse'),
-        }),
-        SlashCommandNamedArgument.fromProps({
-            name: 'talkativeness',
-            description: t`How often the character speaks in group chats (0.0 to 1.0)`,
-            typeList: [ARGUMENT_TYPE.NUMBER],
-            isRequired: requiredFields.includes('talkativeness'),
         }),
         SlashCommandNamedArgument.fromProps({
             name: 'world',
@@ -1072,7 +1065,6 @@ export function initDefaultSlashCommands() {
                     new SlashCommandEnumValue('creator', t`Creator name`, enumTypes.enum),
                     new SlashCommandEnumValue('character_version', t`Character version`, enumTypes.enum),
                     new SlashCommandEnumValue('tags', t`Character tags`, enumTypes.enum),
-                    new SlashCommandEnumValue('talkativeness', t`Talkativeness`, enumTypes.enum),
                     new SlashCommandEnumValue('avatar', t`Avatar filename`, enumTypes.enum),
                     new SlashCommandEnumValue('fav', t`Favorite status`, enumTypes.enum),
                 ],
@@ -1590,7 +1582,7 @@ export function initDefaultSlashCommands() {
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'go',
         callback: goToCharacterCallback,
-        returns: t`The character/group name`,
+        returns: t`The character name`,
         unnamedArgumentList: [
             SlashCommandArgument.fromProps({
                 description: t`Character name - or unique character identifier (avatar key)`,
@@ -1599,7 +1591,7 @@ export function initDefaultSlashCommands() {
                 enumProvider: commonEnumProviders.characters('all'),
             }),
         ],
-        helpString: t`Opens up a chat with the character or group by its name`,
+        helpString: t`Opens a chat with the character by name`,
         aliases: ['char'],
     }));
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
@@ -1815,17 +1807,9 @@ export function initDefaultSlashCommands() {
                 'false',
             ),
         ],
-        unnamedArgumentList: [
-            SlashCommandArgument.fromProps({
-                description: t`group member index (starts with 0) or name`,
-                typeList: [ARGUMENT_TYPE.NUMBER, ARGUMENT_TYPE.STRING],
-                isRequired: false,
-                enumProvider: commonEnumProviders.groupMembers(),
-            }),
-        ],
         helpString: `
         <div>
-            ${t`Triggers a message generation. If in group, can trigger a message for the specified group member index or name.`}
+            ${t`Triggers a message generation.`}
         </div>
         <div>
             ${t`If <code>await=true</code> named argument is passed, the command will await for the triggered generation before continuing.`}
@@ -1877,199 +1861,6 @@ export function initDefaultSlashCommands() {
             }),
         ],
         helpString: t`Unhides a message from the prompt.`,
-    }));
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'member-get',
-        aliases: ['getmember', 'memberget'],
-        callback: (async ({ field = 'name' }, arg) => {
-            if (!selected_group) {
-                toastr.warning(t`Cannot run /member-get command outside of a group chat.`);
-                return '';
-            }
-            if (field === '') {
-                toastr.warning(t`'/member-get field=' argument required!`);
-                return '';
-            }
-            field = field.toString();
-            arg = arg.toString();
-            if (!['name', 'index', 'id', 'avatar'].includes(field)) {
-                toastr.warning(t`'/member-get field=' argument required!`);
-                return '';
-            }
-            const isId = !isNaN(parseInt(arg));
-            const groupMember = findGroupMemberId(arg, true);
-            if (!groupMember) {
-                toastr.warning(t`No group member found using ${isId ? 'id' : 'string'} ${arg}`);
-                return '';
-            }
-            return groupMember[field];
-        }),
-        namedArgumentList: [
-            SlashCommandNamedArgument.fromProps({
-                name: 'field',
-                description: t`Whether to retrieve the name, index, id, or avatar.`,
-                typeList: [ARGUMENT_TYPE.STRING],
-                isRequired: true,
-                defaultValue: 'name',
-                enumList: [
-                    new SlashCommandEnumValue('name', t`Character name`),
-                    new SlashCommandEnumValue('index', t`Group member index`),
-                    new SlashCommandEnumValue('avatar', t`Character avatar`),
-                    new SlashCommandEnumValue('id', t`Character index`),
-                ],
-            }),
-        ],
-        unnamedArgumentList: [
-            SlashCommandArgument.fromProps({
-                description: t`member index (starts with 0), name, or avatar`,
-                typeList: [ARGUMENT_TYPE.NUMBER, ARGUMENT_TYPE.STRING],
-                isRequired: true,
-                enumProvider: commonEnumProviders.groupMembers(),
-            }),
-        ],
-        helpString: t`Retrieves a group member's name, index, id, or avatar.`,
-    }));
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'member-disable',
-        callback: disableGroupMemberCallback,
-        aliases: ['disable', 'disablemember', 'memberdisable'],
-        unnamedArgumentList: [
-            SlashCommandArgument.fromProps({
-                description: t`member index (starts with 0) or name`,
-                typeList: [ARGUMENT_TYPE.NUMBER, ARGUMENT_TYPE.STRING],
-                isRequired: true,
-                enumProvider: commonEnumProviders.groupMembers(),
-            }),
-        ],
-        helpString: t`Disables a group member from being drafted for replies.`,
-    }));
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'member-enable',
-        aliases: ['enable', 'enablemember', 'memberenable'],
-        callback: enableGroupMemberCallback,
-        unnamedArgumentList: [
-            SlashCommandArgument.fromProps({
-                description: t`member index (starts with 0) or name`,
-                typeList: [ARGUMENT_TYPE.NUMBER, ARGUMENT_TYPE.STRING],
-                isRequired: true,
-                enumProvider: commonEnumProviders.groupMembers(),
-            }),
-        ],
-        helpString: t`Enables a group member to be drafted for replies.`,
-    }));
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'member-add',
-        callback: addGroupMemberCallback,
-        aliases: ['addmember', 'memberadd'],
-        unnamedArgumentList: [
-            SlashCommandArgument.fromProps({
-                description: t`Character name - or unique character identifier (avatar key)`,
-                typeList: [ARGUMENT_TYPE.STRING],
-                isRequired: true,
-                enumProvider: () => selected_group ? commonEnumProviders.characters('character')() : [],
-            }),
-        ],
-        helpString: `
-        <div>
-            ${t`Adds a new group member to the group chat.`}
-        </div>
-        <div>
-            <strong>${t`Example:`}</strong>
-            <ul>
-                <li>
-                    <pre><code>/member-add John Doe</code></pre>
-                </li>
-            </ul>
-        </div>
-    `,
-    }));
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'member-remove',
-        callback: removeGroupMemberCallback,
-        aliases: ['removemember', 'memberremove'],
-        unnamedArgumentList: [
-            SlashCommandArgument.fromProps({
-                description: t`member index (starts with 0) or name`,
-                typeList: [ARGUMENT_TYPE.NUMBER, ARGUMENT_TYPE.STRING],
-                isRequired: true,
-                enumProvider: commonEnumProviders.groupMembers(),
-            }),
-        ],
-        helpString: `
-        <div>
-            ${t`Removes a group member from the group chat.`}
-        </div>
-        <div>
-            <strong>${t`Example:`}</strong>
-            <ul>
-                <li>
-                    <pre><code>/member-remove 2</code></pre>
-                    <pre><code>/member-remove John Doe</code></pre>
-                </li>
-            </ul>
-        </div>
-    `,
-    }));
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'member-up',
-        callback: moveGroupMemberUpCallback,
-        aliases: ['upmember', 'memberup'],
-        unnamedArgumentList: [
-            SlashCommandArgument.fromProps({
-                description: t`member index (starts with 0) or name`,
-                typeList: [ARGUMENT_TYPE.NUMBER, ARGUMENT_TYPE.STRING],
-                isRequired: true,
-                enumProvider: commonEnumProviders.groupMembers(),
-            }),
-        ],
-        helpString: t`Moves a group member up in the group chat list.`,
-    }));
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'member-down',
-        callback: moveGroupMemberDownCallback,
-        aliases: ['downmember', 'memberdown'],
-        unnamedArgumentList: [
-            SlashCommandArgument.fromProps({
-                description: t`member index (starts with 0) or name`,
-                typeList: [ARGUMENT_TYPE.NUMBER, ARGUMENT_TYPE.STRING],
-                isRequired: true,
-                enumProvider: commonEnumProviders.groupMembers(),
-            }),
-        ],
-        helpString: t`Moves a group member down in the group chat list.`,
-    }));
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'member-peek',
-        aliases: ['peek', 'memberpeek', 'peekmember'],
-        callback: peekCallback,
-        unnamedArgumentList: [
-            SlashCommandArgument.fromProps({
-                description: t`member index (starts with 0) or name`,
-                typeList: [ARGUMENT_TYPE.NUMBER, ARGUMENT_TYPE.STRING],
-                isRequired: true,
-                enumProvider: commonEnumProviders.groupMembers(),
-            }),
-        ],
-        helpString: `
-        <div>
-            ${t`Shows a group member character card without switching chats.`}
-        </div>
-        <div>
-            <strong>${t`Examples:`}</strong>
-            <ul>
-                <li>
-                    <pre><code>/peek Gloria</code></pre>
-                    ${t`Shows the character card for the character named "Gloria".`}
-                </li>
-            </ul>
-        </div>
-    `,
-    }));
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'member-count',
-        callback: countGroupMemberCallback,
-        aliases: ['countmember', 'membercount'],
-        helpString: t`Returns the total number of group members in the group chat list.`,
     }));
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'delswipe',
@@ -4797,194 +4588,7 @@ async function unhideMessageCallback(args, value) {
     return '';
 }
 
-/**
- * Copium for running group actions when the member is offscreen.
- * @param {number} chid - character ID
- * @param {string} action - one of 'enable', 'disable', 'up', 'down', 'view', 'remove'
- * @returns {void}
- */
-function performGroupMemberAction(chid, action) {
-    const memberSelector = `.group_member[data-chid="${chid}"]`;
-    // Do not optimize. Paginator gets recreated on every action
-    const paginationSelector = '#rm_group_members_pagination';
-    const pageSizeSelector = '#rm_group_members_pagination select';
-    let wasOffscreen = false;
-    let paginationValue = null;
-    let pageValue = null;
-
-    if ($(memberSelector).length === 0) {
-        wasOffscreen = true;
-        paginationValue = Number($(pageSizeSelector).val());
-        pageValue = $(paginationSelector).pagination('getCurrentPageNum');
-        $(pageSizeSelector).val($(pageSizeSelector).find('option').last().val()).trigger('change');
-    }
-
-    $(memberSelector).find(`[data-action="${action}"]`).trigger('click');
-
-    if (wasOffscreen) {
-        $(pageSizeSelector).val(paginationValue).trigger('change');
-        if ($(paginationSelector).length) {
-            $(paginationSelector).pagination('go', pageValue);
-        }
-    }
-}
-
-async function disableGroupMemberCallback(_, arg) {
-    if (!selected_group) {
-        toastr.warning(t`Cannot run /member-disable command outside of a group chat.`);
-        return '';
-    }
-
-    const chid = findGroupMemberId(arg);
-
-    if (chid === undefined) {
-        console.warn(`WARN: No group member found for argument ${arg}`);
-        return '';
-    }
-
-    performGroupMemberAction(chid, 'disable');
-    return '';
-}
-
-async function enableGroupMemberCallback(_, arg) {
-    if (!selected_group) {
-        toastr.warning(t`Cannot run /member-enable command outside of a group chat.`);
-        return '';
-    }
-
-    const chid = findGroupMemberId(arg);
-
-    if (chid === undefined) {
-        console.warn(`WARN: No group member found for argument ${arg}`);
-        return '';
-    }
-
-    performGroupMemberAction(chid, 'enable');
-    return '';
-}
-
-async function moveGroupMemberUpCallback(_, arg) {
-    if (!selected_group) {
-        toastr.warning(t`Cannot run /member-up command outside of a group chat.`);
-        return '';
-    }
-
-    const chid = findGroupMemberId(arg);
-
-    if (chid === undefined) {
-        console.warn(`WARN: No group member found for argument ${arg}`);
-        return '';
-    }
-
-    performGroupMemberAction(chid, 'up');
-    return '';
-}
-
-async function moveGroupMemberDownCallback(_, arg) {
-    if (!selected_group) {
-        toastr.warning(t`Cannot run /member-down command outside of a group chat.`);
-        return '';
-    }
-
-    const chid = findGroupMemberId(arg);
-
-    if (chid === undefined) {
-        console.warn(`WARN: No group member found for argument ${arg}`);
-        return '';
-    }
-
-    performGroupMemberAction(chid, 'down');
-    return '';
-}
-
-async function peekCallback(_, arg) {
-    if (!selected_group) {
-        toastr.warning(t`Cannot run /member-peek command outside of a group chat.`);
-        return '';
-    }
-
-    if (is_group_generating) {
-        toastr.warning(t`Cannot run /member-peek command while the group reply is generating.`);
-        return '';
-    }
-
-    const chid = findGroupMemberId(arg);
-
-    if (chid === undefined) {
-        console.warn(`WARN: No group member found for argument ${arg}`);
-        return '';
-    }
-
-    performGroupMemberAction(chid, 'view');
-    return '';
-}
-
-async function countGroupMemberCallback() {
-    if (!selected_group) {
-        toastr.warning(t`Cannot run /member-count command outside of a group chat.`);
-        return '';
-    }
-
-    return String(getGroupMembers(selected_group).length);
-}
-
-async function removeGroupMemberCallback(_, arg) {
-    if (!selected_group) {
-        toastr.warning(t`Cannot run /member-remove command outside of a group chat.`);
-        return '';
-    }
-
-    const chid = findGroupMemberId(arg);
-
-    if (chid === undefined) {
-        console.warn(`WARN: No group member found for argument ${arg}`);
-        return '';
-    }
-
-    performGroupMemberAction(chid, 'remove');
-    return '';
-}
-
-async function addGroupMemberCallback(_, name) {
-    if (!selected_group) {
-        toastr.warning(t`Cannot run /memberadd command outside of a group chat.`);
-        return '';
-    }
-
-    if (!name) {
-        console.warn('WARN: No argument provided for /memberadd command');
-        return '';
-    }
-
-    const character = findChar({ name: name, preferCurrentChar: false });
-    if (!character) {
-        console.warn(`WARN: No character found for argument ${name}`);
-        return '';
-    }
-
-    const group = groups.find(x => x.id === selected_group);
-
-    if (!group || !Array.isArray(group.members)) {
-        console.warn(`WARN: No group found for ID ${selected_group}`);
-        return '';
-    }
-
-    const avatar = character.avatar;
-
-    if (group.members.includes(avatar)) {
-        toastr.warning(t`${character.name} is already a member of this group.`);
-        return '';
-    }
-
-    group.members.push(avatar);
-    await saveGroupChat(selected_group, true);
-
-    // Trigger to reload group UI
-    $('#rm_button_selected_ch').trigger('click');
-    return character.name;
-}
-
-async function triggerGenerationCallback(args, value) {
+async function triggerGenerationCallback(args) {
     const shouldAwait = isTrueBoolean(args?.await);
     const outerPromise = new Promise((outerResolve) => setTimeout(async () => {
         try {
@@ -4998,18 +4602,7 @@ async function triggerGenerationCallback(args, value) {
 
         // Prevent generate recursion
         $('#send_textarea').val('')[0].dispatchEvent(new Event('input', { bubbles: true }));
-
-        let chid = undefined;
-
-        if (selected_group && value) {
-            chid = findGroupMemberId(value);
-
-            if (chid === undefined) {
-                console.warn(`WARN: No group member found for argument ${value}`);
-            }
-        }
-
-        outerResolve(new Promise(innerResolve => setTimeout(() => innerResolve(Generate('normal', { force_chid: chid })), 100)));
+        outerResolve(new Promise(innerResolve => setTimeout(() => innerResolve(Generate('normal')), 100)));
     }, 1));
 
     if (shouldAwait) {
@@ -5093,15 +4686,7 @@ async function goToCharacterCallback(_, name) {
         const chid = getCharIndex(character);
         await openChat(String(chid));
         setActiveCharacter(character.avatar);
-        setActiveGroup(null);
         return character.name;
-    }
-    const group = groups.find(it => equalsIgnoreCaseAndAccents(it.name, name));
-    if (group) {
-        await openGroupById(group.id);
-        setActiveCharacter(null);
-        setActiveGroup(group.id);
-        return group.name;
     }
     console.warn(`No matches found for name "${name}"`);
     return '';

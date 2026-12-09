@@ -107,13 +107,11 @@ const default_impersonation_prompt = '[Write your next reply from the point of v
 const default_enhance_definitions_prompt = 'If you have more knowledge of {{char}}, add to the character\'s lore and personality to enhance them but keep the Character Sheet\'s definitions absolute.';
 const default_wi_format = '{0}';
 const default_new_chat_prompt = '[Start a new Chat]';
-const default_new_group_chat_prompt = '[Start a new group chat. Group members: {{group}}]';
 const default_new_example_chat_prompt = '[Example Chat]';
 const default_continue_nudge_prompt = '[Continue your last message without repeating its original content.]';
 const default_bias = 'Default (none)';
 const default_personality_format = '{{personality}}';
 const default_scenario_format = '{{scenario}}';
-const default_group_nudge_prompt = '[Write the next reply only as {{char}}.]';
 const default_bias_presets = {
     [default_bias]: [],
     'Anti-bond': [
@@ -365,7 +363,6 @@ export const settingsToUpdate = {
     send_if_empty: ['#send_if_empty_textarea', 'send_if_empty', false, false],
     impersonation_prompt: ['#impersonation_prompt_textarea', 'impersonation_prompt', false, false],
     new_chat_prompt: ['#newchat_prompt_textarea', 'new_chat_prompt', false, false],
-    new_group_chat_prompt: ['#newgroupchat_prompt_textarea', 'new_group_chat_prompt', false, false],
     new_example_chat_prompt: ['#newexamplechat_prompt_textarea', 'new_example_chat_prompt', false, false],
     continue_nudge_prompt: ['#continue_nudge_prompt_textarea', 'continue_nudge_prompt', false, false],
     bias_preset_selected: ['#openai_logit_bias_preset', 'bias_preset_selected', false, false],
@@ -373,7 +370,6 @@ export const settingsToUpdate = {
     wi_format: ['#wi_format_textarea', 'wi_format', false, false],
     scenario_format: ['#scenario_format_textarea', 'scenario_format', false, false],
     personality_format: ['#personality_format_textarea', 'personality_format', false, false],
-    group_nudge_prompt: ['#group_nudge_prompt_textarea', 'group_nudge_prompt', false, false],
     stream_openai: ['#stream_toggle', 'stream_openai', true, false],
     prompts: ['', 'prompts', false, false],
     prompt_order: ['', 'prompt_order', false, false],
@@ -420,20 +416,18 @@ const default_settings = {
     top_a_openai: 0,
     repetition_penalty_openai: 1,
     stream_openai: false,
-    openai_max_context: max_4k,
-    openai_max_tokens: 300,
+    openai_max_context: 100_000,
+    openai_max_tokens: 20_000,
     ...chatCompletionDefaultPrompts,
     ...promptManagerDefaultPromptOrders,
     send_if_empty: '',
     impersonation_prompt: default_impersonation_prompt,
     new_chat_prompt: default_new_chat_prompt,
-    new_group_chat_prompt: default_new_group_chat_prompt,
     new_example_chat_prompt: default_new_example_chat_prompt,
     continue_nudge_prompt: default_continue_nudge_prompt,
     bias_preset_selected: default_bias,
     bias_presets: default_bias_presets,
     wi_format: default_wi_format,
-    group_nudge_prompt: default_group_nudge_prompt,
     scenario_format: default_scenario_format,
     personality_format: default_personality_format,
     sort_models: 'alphabetically',
@@ -891,17 +885,8 @@ async function populateChatHistory(messages, prompts, chatCompletion, type = nul
     chatCompletion.add(new MessageCollection('chatHistory'), prompts.index('chatHistory'));
 
     // Reserve budget for new chat message
-    const newChat = selected_group ? oai_settings.new_group_chat_prompt : oai_settings.new_chat_prompt;
-    const newChatMessage = await Message.createAsync('system', substituteParams(newChat), 'newMainChat');
+    const newChatMessage = await Message.createAsync('system', substituteParams(oai_settings.new_chat_prompt), 'newMainChat');
     chatCompletion.reserveBudget(newChatMessage);
-
-    // Reserve budget for group nudge
-    let groupNudgeMessage = null;
-    const noGroupNudgeTypes = ['impersonate'];
-    if (selected_group && prompts.has('groupNudge') && !noGroupNudgeTypes.includes(type)) {
-        groupNudgeMessage = await Message.fromPromptAsync(prompts.get('groupNudge'));
-        chatCompletion.reserveBudget(groupNudgeMessage);
-    }
 
     // Reserve budget for continue nudge
     let continueMessageCollection = null;
@@ -1078,12 +1063,6 @@ async function populateChatHistory(messages, prompts, chatCompletion, type = nul
     // Insert and free new chat
     chatCompletion.freeBudget(newChatMessage);
     chatCompletion.insertAtStart(newChatMessage, 'chatHistory');
-
-    // Reserve budget for group nudge
-    if (selected_group && groupNudgeMessage) {
-        chatCompletion.freeBudget(groupNudgeMessage);
-        chatCompletion.insertAtEnd(groupNudgeMessage, 'chatHistory');
-    }
 
     // Insert and free continue nudge
     if (type === 'continue' && continueMessageCollection) {
@@ -1368,7 +1347,6 @@ async function populateChatCompletion(prompts, chatCompletion, { bias, quietProm
 async function preparePromptsForChatCompletion({ scenario, charPersonality, name2, worldInfoBefore, worldInfoAfter, charDescription, quietPrompt, bias, extensionPrompts, systemPromptOverride, jailbreakPromptOverride, type }) {
     const scenarioText = scenario && oai_settings.scenario_format ? substituteParams(oai_settings.scenario_format) : (scenario || '');
     const charPersonalityText = charPersonality && oai_settings.personality_format ? substituteParams(oai_settings.personality_format) : (charPersonality || '');
-    const groupNudge = substituteParams(oai_settings.group_nudge_prompt);
     const impersonationPrompt = oai_settings.impersonation_prompt ? substituteParams(oai_settings.impersonation_prompt) : '';
 
     // Create entries for system prompts
@@ -1382,7 +1360,6 @@ async function preparePromptsForChatCompletion({ scenario, charPersonality, name
         // Unordered prompts without marker
         { role: 'system', content: impersonationPrompt, identifier: 'impersonate' },
         { role: 'system', content: quietPrompt, identifier: 'quietPrompt' },
-        { role: 'system', content: groupNudge, identifier: 'groupNudge' },
         { role: 'assistant', content: bias, identifier: 'bias' },
     ];
 
@@ -3840,7 +3817,7 @@ export class ChatCompletion {
      * @returns {Promise<void>}
      */
     async squashSystemMessages() {
-        const excludeList = ['newMainChat', 'newChat', 'groupNudge'];
+        const excludeList = ['newMainChat', 'newChat'];
         this.messages.collection = this.messages.flatten();
 
         let lastMessage = null;
@@ -5937,7 +5914,7 @@ async function onModelChange() {
 }
 
 async function onNewPresetClick() {
-    const name = await Popup.show.input(t`Preset name:`, t`Hint: Use a character/group name to bind preset to a specific chat.`, oai_settings.preset_settings_openai);
+    const name = await Popup.show.input(t`Preset name:`, t`Use a character name to bind the preset to that character's chats.`, oai_settings.preset_settings_openai);
 
     if (!name) {
         return;
@@ -6777,11 +6754,6 @@ export function initOpenAI() {
         saveSettingsDebounced();
     });
 
-    $('#newgroupchat_prompt_textarea').on('input', function () {
-        oai_settings.new_group_chat_prompt = String($('#newgroupchat_prompt_textarea').val());
-        saveSettingsDebounced();
-    });
-
     $('#newexamplechat_prompt_textarea').on('input', function () {
         oai_settings.new_example_chat_prompt = String($('#newexamplechat_prompt_textarea').val());
         saveSettingsDebounced();
@@ -6807,11 +6779,6 @@ export function initOpenAI() {
         saveSettingsDebounced();
     });
 
-    $('#group_nudge_prompt_textarea').on('input', function () {
-        oai_settings.group_nudge_prompt = String($('#group_nudge_prompt_textarea').val());
-        saveSettingsDebounced();
-    });
-
     $('#update_oai_preset').on('click', async function () {
         const name = oai_settings.preset_settings_openai;
         await saveOpenAIPreset(name, oai_settings, false);
@@ -6827,12 +6794,6 @@ export function initOpenAI() {
     $('#newchat_prompt_restore').on('click', function () {
         oai_settings.new_chat_prompt = default_new_chat_prompt;
         $('#newchat_prompt_textarea').val(oai_settings.new_chat_prompt);
-        saveSettingsDebounced();
-    });
-
-    $('#newgroupchat_prompt_restore').on('click', function () {
-        oai_settings.new_group_chat_prompt = default_new_group_chat_prompt;
-        $('#newgroupchat_prompt_textarea').val(oai_settings.new_group_chat_prompt);
         saveSettingsDebounced();
     });
 
@@ -6863,12 +6824,6 @@ export function initOpenAI() {
     $('#personality_format_restore').on('click', function () {
         oai_settings.personality_format = default_personality_format;
         $('#personality_format_textarea').val(oai_settings.personality_format);
-        saveSettingsDebounced();
-    });
-
-    $('#group_nudge_prompt_restore').on('click', function () {
-        oai_settings.group_nudge_prompt = default_group_nudge_prompt;
-        $('#group_nudge_prompt_textarea').val(oai_settings.group_nudge_prompt);
         saveSettingsDebounced();
     });
 

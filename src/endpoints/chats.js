@@ -29,7 +29,6 @@ const isBackupEnabled = !!getConfigValue('backups.chat.enabled', true, 'boolean'
 const maxTotalChatBackups = Number(getConfigValue('backups.chat.maxTotalBackups', -1, 'number'));
 const throttleInterval = Number(getConfigValue('backups.chat.throttleInterval', 10_000, 'number'));
 const checkIntegrity = !!getConfigValue('backups.chat.checkIntegrity', true, 'boolean');
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export const CHAT_BACKUPS_PREFIX = 'chat_';
 
@@ -49,7 +48,7 @@ function sendChatStateError(response, error) {
 
 function ownerFromBody(body = {}) {
     if (body.kind === 'group' || body.is_group || body.groupId || body.group_id) {
-        return { kind: 'group', ownerKey: String(body.ownerKey || body.groupId || body.group_id || '') };
+        throw new ChatStateError('Group chats are unsupported.', 'GROUP_CHAT_UNSUPPORTED', 400);
     }
     return {
         kind: 'character',
@@ -535,7 +534,7 @@ router.post('/list', (request, response) => {
     try {
         const owner = ownerFromBody(request.body);
         return response.json({ chats: sqliteChats(request).listChats({
-            kind: request.body?.allOwners ? undefined : owner.kind,
+            kind: owner.kind,
             ownerKey: request.body?.allOwners ? undefined : owner.ownerKey,
             includeDeleted: request.body?.includeDeleted === true,
         }) });
@@ -630,7 +629,7 @@ router.post('/purge', (request, response) => {
 });
 
 router.post('/messages/search', (request, response) => {
-    try { return response.json({ results: sqliteChats(request).search(request.body?.query, request.body || {}) }); }
+    try { return response.json({ results: sqliteChats(request).search(request.body?.query, { ...request.body, kind: 'character' }) }); }
     catch (error) { return sendChatStateError(response, error); }
 });
 
@@ -728,7 +727,7 @@ router.post('/get', validateAvatarUrlMiddleware, function (request, response) {
         const chat = request.body?.chatId
             ? repository.getChat(request.body.chatId)
             : repository.findChat('character', String(request.body.avatar_url || '').replace(/\.png$/i, ''), request.body.file_name);
-        if (!chat) return response.status(404).json({ error: 'Chat not found.', code: 'CHAT_NOT_FOUND' });
+        if (chat?.kind !== 'character') return response.status(404).json({ error: 'Chat not found.', code: 'CHAT_NOT_FOUND' });
         const publicChat = { ...chat };
         delete publicChat.drafts;
         if (request.body?.format === 'envelope') return response.json(publicChat);
@@ -779,9 +778,8 @@ router.post('/export', validateAvatarUrlMiddleware, async function (request, res
         const owner = ownerFromBody(request.body);
         const chat = request.body?.chatId
             ? repository.getChat(request.body.chatId)
-            : repository.findChat(owner.kind, owner.ownerKey, requestedName)
-                || (owner.kind === 'group' ? repository.findAnyChatByName('group', requestedName) : null);
-        if (!chat) return response.status(404).json({ message: 'Could not find the requested chat.' });
+            : repository.findChat(owner.kind, owner.ownerKey, requestedName);
+        if (chat?.kind !== 'character') return response.status(404).json({ message: 'Could not find the requested chat.' });
         const exportfilename = request.body.exportfilename || `${sanitize(chat.name)}.${request.body.format || 'jsonl'}`;
         if (request.body.format === 'jsonl') {
             const header = { chat_metadata: { ...chat.metadata, storage: {
@@ -796,24 +794,6 @@ router.post('/export', validateAvatarUrlMiddleware, async function (request, res
         return response.status(200).json({ message: `Chat saved to ${exportfilename}`, result });
     } catch (err) {
         return sendChatStateError(response, err);
-    }
-});
-
-router.post('/group/import', function (request, response) {
-    try {
-        const filedata = request.file;
-        const groupId = String(request.body?.groupId || request.body?.group_id || '');
-        if (!filedata || !groupId) return response.status(400).json({ error: 'A file and groupId are required.' });
-        const pathToUpload = path.join(filedata.destination, filedata.filename);
-        const parsed = parseImportedJsonl(fs.readFileSync(pathToUpload, 'utf8'));
-        const importedMessages = parsed.messages.map(message => ({ ...message, message_id: undefined }));
-        const chatname = uniqueImportedName(sqliteChats(request), 'group', groupId, humanizedDateTime());
-        const created = sqliteChats(request).createChat({ kind: 'group', ownerKey: groupId, name: chatname,
-            metadata: parsed.metadata, messages: importedMessages, mutationId: crypto.randomUUID() });
-        fs.unlinkSync(pathToUpload);
-        return response.send({ res: created.chatId, chatId: created.chatId, name: created.name });
-    } catch (error) {
-        return sendChatStateError(response, error);
     }
 });
 
@@ -949,85 +929,11 @@ router.post('/import', validateAvatarUrlMiddleware, function (request, response)
     }
 });
 
-router.post('/group/get', (request, response) => {
-    try {
-        if (!request.body?.id && !request.body?.chatId) return response.sendStatus(400);
-        const repository = sqliteChats(request);
-        const chat = request.body.chatId || UUID_PATTERN.test(String(request.body.id || ''))
-            ? repository.getChat(request.body.chatId || request.body.id)
-            : repository.findChat('group', String(request.body.groupId || ''), request.body.id)
-                || repository.findAnyChatByName('group', request.body.id);
-        if (!chat) return response.status(404).json({ error: 'Chat not found.', code: 'CHAT_NOT_FOUND' });
-        const publicChat = { ...chat };
-        delete publicChat.drafts;
-        if (request.body?.format === 'envelope') return response.json(publicChat);
-        response.setHeader('X-Chat-ID', chat.chatId);
-        response.setHeader('X-Chat-Revision', String(chat.revision));
-        response.setHeader('X-Chat-Load-Token', chat.loadToken);
-        return response.json([{
-            chat_metadata: { ...chat.metadata, storage: { chatId: chat.chatId, revision: chat.revision,
-                name: chat.name } },
-            user_name: 'unused', character_name: 'unused',
-        }, ...chat.messages]);
-    } catch (error) { return sendChatStateError(response, error); }
-});
-
-router.post('/group/info', async (request, response) => {
-    try {
-        if (!request.body?.id && !request.body?.chatId) return response.sendStatus(400);
-        const repository = sqliteChats(request);
-        const chat = repository.getChat(request.body.chatId || request.body.id);
-        const summary = repository.listChats({ kind: 'group', ownerKey: chat.owner.key })
-            .find(item => item.chatId === chat.chatId);
-        return response.send(getDatabaseChatInfo(repository, summary, { group: chat.owner.key }, true));
-    } catch (error) {
-        return sendChatStateError(response, error);
-    }
-});
-
-router.post('/group/delete', (request, response) => {
-    try {
-        if (!request.body?.chatId || !request.body?.mutationId
-            || !Number.isInteger(request.body?.expectedRevision) || !request.body?.loadToken) {
-            return response.status(428).json({ error: 'Revisioned group chat delete contract is required.', code: 'REVISION_CONTRACT_REQUIRED' });
-        }
-        return response.json({ ok: true, ...sqliteChats(request).deleteChat(request.body) });
-    } catch (error) {
-        return sendChatStateError(response, error);
-    }
-});
-
-router.post('/group/save', async function (request, response) {
-    try {
-        const chatData = request.body.chat;
-        if (!request.body?.chatId || !request.body?.mutationId
-            || !Number.isInteger(request.body?.expectedRevision) || !request.body?.loadToken) {
-            return response.status(428).json({ error: 'Revisioned SQLite chat save contract is required.', code: 'REVISION_CONTRACT_REQUIRED' });
-        }
-        if (!Array.isArray(chatData)) return response.status(400).json({ error: 'chat must be an array.' });
-        const header = chatData[0]?.chat_metadata ? chatData[0] : null;
-        const result = sqliteChats(request).commitChat({
-            chatId: request.body.chatId,
-            expectedRevision: request.body.expectedRevision,
-            mutationId: request.body.mutationId,
-            loadToken: request.body.loadToken,
-            operations: [{ type: 'snapshot.replace', metadata: header?.chat_metadata,
-                messages: header ? chatData.slice(1) : chatData,
-                allowClear: request.body.clearConfirmation === 'CLEAR_CHAT' }],
-        });
-        return response.json({ ok: true, ...result });
-    } catch (error) {
-        return sendChatStateError(response, error);
-    }
-});
-
 router.post('/search', validateAvatarUrlMiddleware, async function (request, response) {
     try {
-        const { query, avatar_url, group_id } = request.body;
+        const { query } = request.body;
         const repository = sqliteChats(request);
-        const owner = group_id
-            ? { kind: 'group', ownerKey: String(group_id) }
-            : { kind: 'character', ownerKey: String(avatar_url || '').replace(/\.png$/i, '') };
+        const owner = ownerFromBody(request.body);
         const fragments = String(query || '').trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
         const chats = repository.listChats(owner);
         const results = [];
@@ -1059,11 +965,11 @@ router.post('/recent', async function (request, response) {
     try {
         const repository = sqliteChats(request);
         const pinnedChats = Array.isArray(request.body.pinned) ? request.body.pinned : [];
-        const allChats = repository.listChats();
+        const allChats = repository.listChats({ kind: 'character' });
         const max = parseInt(request.body.max ?? Number.MAX_SAFE_INTEGER) + pinnedChats.length;
         const isPinned = chat => pinnedChats.some(p => p.chatId === chat.chatId
             || (String(p.file_name || '').replace(/\.jsonl$/i, '') === chat.name
-                && (p.avatar === `${chat.owner.key}.png` || String(p.group) === chat.owner.key)));
+                && (p.avatar === `${chat.owner.key}.png`)));
         const recentChats = allChats.sort((a, b) => {
             const isAPinned = isPinned(a);
             const isBPinned = isPinned(b);
@@ -1072,7 +978,7 @@ router.post('/recent', async function (request, response) {
             return b.updatedAt - a.updatedAt;
         }).slice(0, max);
         return response.send(recentChats.map(chat => getDatabaseChatInfo(repository, chat,
-            chat.kind === 'group' ? { group: chat.owner.key } : { avatar: `${chat.owner.key}.png` },
+            { avatar: `${chat.owner.key}.png` },
             !!request.body.metadata)));
     } catch (error) {
         return sendChatStateError(response, error);

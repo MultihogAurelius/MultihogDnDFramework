@@ -187,7 +187,6 @@ export const power_user = {
     send_on_enter: send_on_enter_options.AUTO,
     console_log_prompts: false,
     request_token_probabilities: false,
-    show_group_chat_queue: false,
     allow_name1_display: false,
     allow_name2_display: false,
     hotswap_enabled: true,
@@ -201,8 +200,8 @@ export const power_user = {
     expand_message_actions: false,
     enableZenSliders: false,
     enableLabMode: false,
-    prefer_character_prompt: true,
-    prefer_character_jailbreak: true,
+    prefer_character_prompt: false,
+    prefer_character_jailbreak: false,
     quick_continue: false,
     quick_impersonate: false,
     continue_on_send: false,
@@ -213,7 +212,6 @@ export const power_user = {
     enable_md_hotkeys: false,
     tag_import_setting: tag_import_setting.ASK,
     tag_sort_mode: tag_sort_mode.MANUAL,
-    disable_group_trimming: false,
     single_line: false,
 
     instruct: {
@@ -980,27 +978,6 @@ function switchWaifuMode() {
     scrollChatToBottom();
 }
 
-function switchSpoilerMode() {
-    if (power_user.spoiler_free_mode) {
-        $('#descriptionWrapper').hide();
-        $('#firstMessageWrapper').hide();
-        $('#spoiler_free_desc').addClass('flex1');
-        $('#creators_note_desc_hidden').show();
-    } else {
-        $('#descriptionWrapper').show();
-        $('#firstMessageWrapper').show();
-        $('#spoiler_free_desc').removeClass('flex1');
-        $('#creators_note_desc_hidden').hide();
-    }
-}
-
-function peekSpoilerMode() {
-    $('#descriptionWrapper').toggle();
-    $('#firstMessageWrapper').toggle();
-    $('#spoiler_free_desc').toggleClass('flex1');
-    $('#creators_note_desc_hidden').toggle();
-}
-
 function switchMovingUI() {
     $('.drawer-content.maximized').each(function () {
         $(this).find('.inline-drawer-maximize').trigger('click');
@@ -1699,7 +1676,6 @@ export async function loadPowerUserSettings(settings, data) {
 
     $('#console_log_prompts').prop('checked', power_user.console_log_prompts);
     $('#request_token_probabilities').prop('checked', power_user.request_token_probabilities);
-    $('#show_group_chat_queue').prop('checked', power_user.show_group_chat_queue);
     $('#auto_fix_generated_markdown').prop('checked', power_user.auto_fix_generated_markdown);
     $('#auto_scroll_chat_to_bottom').prop('checked', power_user.auto_scroll_chat_to_bottom);
     $('#bogus_folders').prop('checked', power_user.bogus_folders);
@@ -1707,11 +1683,9 @@ export async function loadPowerUserSettings(settings, data) {
     $(`#tokenizer option[value="${power_user.tokenizer}"]`).prop('selected', true);
     $(`#send_on_enter option[value=${power_user.send_on_enter}]`).prop('selected', true);
     $('#confirm_message_delete').prop('checked', power_user.confirm_message_delete !== undefined ? !!power_user.confirm_message_delete : true);
-    $('#spoiler_free_mode').prop('checked', power_user.spoiler_free_mode);
     $('#collapse-newlines-checkbox').prop('checked', power_user.collapse_newlines);
     $('#always-force-name2-checkbox').prop('checked', power_user.always_force_name2);
     $('#trim_sentences_checkbox').prop('checked', power_user.trim_sentences);
-    $('#disable_group_trimming').prop('checked', power_user.disable_group_trimming);
     $('#markdown_escape_strings').val(power_user.markdown_escape_strings);
     $('#fast_ui_mode').prop('checked', power_user.fast_ui_mode);
     $('#waifuMode').prop('checked', power_user.waifuMode);
@@ -1736,8 +1710,6 @@ export async function loadPowerUserSettings(settings, data) {
     $('#messageModelIconEnabled').prop('checked', power_user.timestamp_model_icon);
     $('#mesIDDisplayEnabled').prop('checked', power_user.mesIDDisplay_enabled);
     $('#hideChatAvatarsEnabled').prop('checked', power_user.hideChatAvatars_enabled);
-    $('#prefer_character_prompt').prop('checked', power_user.prefer_character_prompt);
-    $('#prefer_character_jailbreak').prop('checked', power_user.prefer_character_jailbreak);
     $('#enableZenSliders').prop('checked', power_user.enableZenSliders).trigger('input');
     $('#enableLabMode').prop('checked', power_user.enableLabMode).trigger('input', { fromInit: true });
     $(`input[name="avatar_style"][value="${power_user.avatar_style}"]`).prop('checked', true);
@@ -1745,7 +1717,6 @@ export async function loadPowerUserSettings(settings, data) {
     $(`#toastr_position option[value=${power_user.toastr_position}]`).prop('selected', true).trigger('change');
     $('#chat_width_slider').val(power_user.chat_width);
     $('#token_padding').val(power_user.token_padding);
-    $('#aux_field').val(power_user.aux_field);
     $('#tag_import_setting').val(power_user.tag_import_setting);
 
     $('#stscript_autocomplete_state').val(power_user.stscript.autocomplete.state).trigger('input');
@@ -1837,7 +1808,6 @@ export async function loadPowerUserSettings(settings, data) {
     await loadReasoningTemplates(data);
     loadMaxContextUnlocked();
     switchWaifuMode();
-    switchSpoilerMode();
     loadMovingUIState();
     loadCharListState();
     toggleMDHotkeyIconDisplay();
@@ -3151,7 +3121,6 @@ export function forceCharacterEditorTokenize() {
         $(document.getElementById($(this).data('token-counter'))).data('last-value-hash', '');
     });
     $('#rm_ch_create_block').trigger('input');
-    $('#character_popup').trigger('input');
 }
 
 jQuery(() => {
@@ -3655,11 +3624,6 @@ jQuery(() => {
         saveSettingsDebounced();
     });
 
-    $('#show_group_chat_queue').on('input', function () {
-        power_user.show_group_chat_queue = !!$(this).prop('checked');
-        saveSettingsDebounced();
-    });
-
     $('#auto_scroll_chat_to_bottom').on('input', function () {
         power_user.auto_scroll_chat_to_bottom = !!$(this).prop('checked');
         saveSettingsDebounced();
@@ -3795,18 +3759,6 @@ jQuery(() => {
         saveSettingsDebounced();
     });
 
-    $('#prefer_character_prompt').on('input', function () {
-        const value = !!$(this).prop('checked');
-        power_user.prefer_character_prompt = value;
-        saveSettingsDebounced();
-    });
-
-    $('#prefer_character_jailbreak').on('input', function () {
-        const value = !!$(this).prop('checked');
-        power_user.prefer_character_jailbreak = value;
-        saveSettingsDebounced();
-    });
-
     $('#continue_on_send').on('input', function () {
         const value = !!$(this).prop('checked');
         power_user.continue_on_send = value;
@@ -3856,18 +3808,6 @@ jQuery(() => {
         power_user.enable_md_hotkeys = value;
         toggleMDHotkeyIconDisplay();
         saveSettingsDebounced();
-    });
-
-    $('#spoiler_free_mode').on('input', function () {
-        power_user.spoiler_free_mode = !!$(this).prop('checked');
-        switchSpoilerMode();
-        saveSettingsDebounced();
-    });
-
-    $('#spoiler_free_desc_button').on('click', function (e) {
-        e.stopPropagation();
-        peekSpoilerMode();
-        $(this).toggleClass('fa-eye fa-eye-slash');
     });
 
     $('#custom_stopping_strings').on('input', function () {
@@ -3928,11 +3868,6 @@ jQuery(() => {
         });
     });
 
-    $('#disable_group_trimming').on('input', function () {
-        power_user.disable_group_trimming = !!$(this).prop('checked');
-        saveSettingsDebounced();
-    });
-
     $('#debug_menu').on('click', function () {
         showDebugMenu();
     });
@@ -3945,13 +3880,6 @@ jQuery(() => {
 
     $('#zoomed_avatar_magnification').on('input', function () {
         power_user.zoomed_avatar_magnification = !!$(this).prop('checked');
-        printCharactersDebounced();
-        saveSettingsDebounced();
-    });
-
-    $('#aux_field').on('change', function () {
-        const value = $(this).find(':selected').val();
-        power_user.aux_field = String(value);
         printCharactersDebounced();
         saveSettingsDebounced();
     });

@@ -1118,9 +1118,10 @@ router.post('/edit', validateAvatarUrlMiddleware, async function (request, respo
         } else {
             const crop = tryParse(request.query.crop);
             const newAvatarPath = path.join(request.file.destination, request.file.filename);
-            invalidateThumbnail(request.user.directories, 'avatar', request.body.avatar_url);
-            await writeCharacterData(newAvatarPath, char, targetFile, request, crop);
+            const written = await writeCharacterData(newAvatarPath, char, targetFile, request, crop);
             fs.unlinkSync(newAvatarPath);
+            if (!written) return response.sendStatus(500);
+            invalidateThumbnail(request.user.directories, 'avatar', request.body.avatar_url);
 
             // Bust cache to reload the new avatar
             cacheBuster.bust(request, response);

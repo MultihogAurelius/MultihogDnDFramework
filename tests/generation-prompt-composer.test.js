@@ -43,7 +43,10 @@ describe('first-party prompt composer', () => {
         const snapshot = {
             profile: { config: { systemPrompt: 'You are the GM.' } },
             promptManager: { jailbreak: 'Stay in the scene.' },
-            character: { name: 'Game Master', description: 'A patient referee.', personality: 'Dry.' },
+            character: {
+                name: 'Game Master', description: 'A patient referee.', personality: 'Deprecated personality.',
+                scenario: 'Deprecated scenario.', systemPrompt: 'Deprecated card instructions.',
+            },
             persona: { name: 'Cormac', description: 'A river scout.' },
             components: {
                 'global-config': { value: { enabled: true, rngEnabled: false } },
@@ -76,6 +79,7 @@ describe('first-party prompt composer', () => {
         expect(messages[0].role).toBe('system');
         expect(messages[0].content).toContain('You are the GM.');
         expect(messages[0].content).toContain('A patient referee.');
+        expect(messages[0].content).not.toContain('Deprecated');
         expect(messages[0].content).toContain('A river scout.');
         expect(messages[1]).toMatchObject({ role: 'assistant', content: 'The river hisses.' });
         expect(messages[2].content).toContain('[PLAYER_CHARACTER]');

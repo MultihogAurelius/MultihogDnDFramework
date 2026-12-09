@@ -35,8 +35,6 @@
     <link rel="apple-touch-icon" sizes="144x144" href="img/apple-icon-144x144.png" />
     <link rel="stylesheet" type="text/css" href="style.css">
     <link rel="stylesheet" type="text/css" href="css/st-tailwind.css">
-    <link rel="stylesheet" type="text/css" href="css/rm-groups.css">
-    <link rel="stylesheet" type="text/css" href="css/group-avatars.css">
     <link rel="stylesheet" type="text/css" href="css/toggle-dependent.css">
     <link rel="stylesheet" type="text/css" href="css/world-info.css">
     <link rel="stylesheet" type="text/css" href="css/extensions-panel.css">
@@ -804,29 +802,14 @@
                                 </div>
                                 <div class="inline-drawer m-t-1 wide100p">
                                     <div class="inline-drawer-toggle inline-drawer-header">
-                                        <b data-i18n="Quick Prompts Edit">Quick Prompts Edit</b>
+                                        <b id="system_prompt_quick_edit_title" data-i18n="System Prompt Quick Edit">System Prompt Quick Edit</b>
                                         <div class="fa-solid fa-circle-chevron-down inline-drawer-icon down"></div>
                                     </div>
                                     <div class="inline-drawer-content">
                                         <div class="range-block m-t-1">
-                                            <div class="justifyLeft" data-i18n="Main">Main</div>
-                                            <i class="editor_maximize fa-solid fa-maximize right_menu_button" data-for="main_prompt_quick_edit_textarea" data-i18n="[title]Expand the editor"></i>
+                                            <i class="editor_maximize fa-solid fa-maximize right_menu_button" style="margin-inline-start: auto;" data-for="main_prompt_quick_edit_textarea" data-i18n="[title]Expand the editor"></i>
                                             <div class="wide100p">
-                                                <textarea id="main_prompt_quick_edit_textarea" class="text_pole textarea_compact autoSetHeight" rows="6" placeholder="&mdash;" data-pm-prompt="main"></textarea>
-                                            </div>
-                                        </div>
-                                        <div class="range-block m-t-1">
-                                            <div class="justifyLeft" data-i18n="Auxiliary">Auxiliary</div>
-                                            <i class="editor_maximize fa-solid fa-maximize right_menu_button" data-for="nsfw_prompt_quick_edit_textarea" data-i18n="[title]Expand the editor"></i>
-                                            <div class="wide100p">
-                                                <textarea id="nsfw_prompt_quick_edit_textarea" class="text_pole textarea_compact autoSetHeight" rows="6" placeholder="&mdash;" data-pm-prompt="nsfw"></textarea>
-                                            </div>
-                                        </div>
-                                        <div class="range-block m-t-1">
-                                            <div class="justifyLeft" data-i18n="Post-History Instructions">Post-History Instructions</div>
-                                            <i class="editor_maximize fa-solid fa-maximize right_menu_button" data-for="jailbreak_prompt_quick_edit_textarea" data-i18n="[title]Expand the editor"></i>
-                                            <div class="wide100p">
-                                                <textarea id="jailbreak_prompt_quick_edit_textarea" class="text_pole textarea_compact autoSetHeight" rows="6" placeholder="&mdash;" data-pm-prompt="jailbreak"></textarea>
+                                                <textarea id="main_prompt_quick_edit_textarea" class="text_pole textarea_compact autoSetHeight" rows="6" placeholder="&mdash;" data-pm-prompt="main" aria-labelledby="system_prompt_quick_edit_title"></textarea>
                                             </div>
                                         </div>
                                     </div>
@@ -897,22 +880,6 @@
                                         </div>
                                         <div class="range-block m-t-1">
                                             <div class="range-block-title openai_restorable">
-                                                <span data-i18n="Group Nudge Prompt Template">Group Nudge prompt template</span>
-                                                <div id="group_nudge_prompt_restore" data-i18n="[title]Restore default format" title="Restore default format" class="right_menu_button">
-                                                    <div class="fa-solid fa-clock-rotate-left"></div>
-                                                </div>
-                                            </div>
-                                            <div class="toggle-description justifyLeft">
-                                                <span data-i18n="Sent at the end of the group chat history to force reply from a specific character.">
-                                                    Sent at the end of the group chat history to force reply from a specific character.
-                                                </span>
-                                            </div>
-                                            <div class="wide100p">
-                                                <textarea id="group_nudge_prompt_textarea" class="text_pole textarea_compact autoSetHeight" rows="3" placeholder="&mdash;"></textarea>
-                                            </div>
-                                        </div>
-                                        <div class="range-block m-t-1">
-                                            <div class="range-block-title openai_restorable">
                                                 <span data-i18n="New Chat">New Chat</span>
                                                 <div id="newchat_prompt_restore" data-i18n="[title]Restore new chat prompt" title="Restore new chat prompt" class="right_menu_button">
                                                     <div class="fa-solid fa-clock-rotate-left"></div>
@@ -925,22 +892,6 @@
                                             </div>
                                             <div class="wide100p">
                                                 <textarea id="newchat_prompt_textarea" class="text_pole textarea_compact autoSetHeight" name="new_chat" rows="3" placeholder="&mdash;"></textarea>
-                                            </div>
-                                        </div>
-                                        <div class="range-block m-t-1">
-                                            <div class="range-block-title openai_restorable">
-                                                <span data-i18n="New Group Chat">New Group Chat</span>
-                                                <div id="newgroupchat_prompt_restore" title="Restore default prompt" data-i18n="[title]Restore new group chat prompt" class="right_menu_button">
-                                                    <div class="fa-solid fa-clock-rotate-left"></div>
-                                                </div>
-                                            </div>
-                                            <div class="toggle-description justifyLeft">
-                                                <span data-i18n="Set at the beginning of the chat history to indicate that a new group chat is about to start.">
-                                                    Set at the beginning of the chat history to indicate that a new group chat is about to start.
-                                                </span>
-                                            </div>
-                                            <div class="wide100p">
-                                                <textarea id="newgroupchat_prompt_textarea" class="text_pole textarea_compact autoSetHeight" name="new_group_chat" rows="3" placeholder="&mdash;"></textarea>
                                             </div>
                                         </div>
                                         <div class="range-block m-t-1">
@@ -1892,15 +1843,15 @@
                                             <label class="checkbox_label flexWrap alignItemsCenter" for="character_names_none">
                                                 <input type="radio" id="character_names_none" name="character_names" value="-1">
                                                 <span data-i18n="None">None</span>
-                                                <small class="flexBasis100p" data-i18n="character_names_none">
-                                                    Never add character name prefixes. May behave poorly in groups, choose with caution.
+                                                <small class="flexBasis100p" data-i18n="Never add character name prefixes.">
+                                                    Never add character name prefixes.
                                                 </small>
                                             </label>
                                             <label class="checkbox_label flexWrap alignItemsCenter" for="character_names_default">
                                                 <input type="radio" id="character_names_default" name="character_names" value="0">
                                                 <span data-i18n="Default">Default</span>
-                                                <small class="flexBasis100p" data-i18n="character_names_default">
-                                                    Add prefixes for groups and past personas. Otherwise, make sure you provide names in the prompt.
+                                                <small class="flexBasis100p" data-i18n="Add prefixes for past personas.">
+                                                    Add prefixes for past personas.
                                                 </small>
                                             </label>
                                             <label class="checkbox_label flexWrap alignItemsCenter" for="character_names_completion">
@@ -4590,7 +4541,7 @@
                                             </small>
                                             <select id="instruct_names_behavior">
                                                 <option value="none" data-i18n="Never">Never</option>
-                                                <option value="force" data-i18n="Groups and Past Personas">Groups and Past Personas</option>
+                                                <option value="force" data-i18n="Past Personas">Past Personas</option>
                                                 <option value="always" data-i18n="Always">Always</option>
                                             </select>
                                         </div>
@@ -4943,7 +4894,7 @@
                         <div name="themeElements" class="flex-container flexFlowColumn flexNoGap">
                             <!-- <h4><span data-i18n="UI Colors">Theme Settings</span></h4> -->
                             <div name="AvatarAndChatDisplay" class="flex-container flexFlowColumn">
-                                <div class="flex-container alignItemsBaseline" title="This style applies to all avatars globaly, including your Persona, Character Management, Account selection, etc." data-i18n="[title]This style applies to all avatars globaly, including your Persona, Character Management, Account selection, etc.">
+                                <div class="flex-container alignItemsBaseline" title="Apply this style to all avatars." data-i18n="[title]Apply this style to all avatars.">
                                     <span data-i18n="Avatar Style:">Avatars:</span>
                                     <select id="avatar_style" class="widthNatural flex1 margin0 text_pole">
                                         <option value="0" data-i18n="Circle">Circle</option>
@@ -5144,7 +5095,7 @@
                                     <input id="show_swipe_num_all_messages" type="checkbox" />
                                     <small data-i18n="Swipe # for All Messages">Swipe # for All Messages</small>
                                 </label>
-                                <label for="hotswapEnabled" class="checkbox_label" title="In the Character Management panel, show quick selection buttons for favorited characters." data-i18n="[title]In the Character Management panel, show quick selection buttons for favorited characters">
+                                <label for="hotswapEnabled" class="checkbox_label" title="In the Narrator Configuration panel, show quick selection buttons for favorite narrators." data-i18n="[title]In the Narrator Configuration panel, show quick selection buttons for favorite narrators">
                                     <input id="hotswapEnabled" type="checkbox" />
                                     <small data-i18n="Characters Hotswap">Characters Hotswap</small>
                                 </label>
@@ -5167,16 +5118,7 @@
                     </div>
                     <div name="UserSettingsSecondColumn" id="UI-Customization" class="flex-container flexFlowColumn wide100p flexNoGap flex1">
                         <div name="CharacterHandlingToggles">
-                            <h4 data-i18n="Character Handling">
-                                Character Handling
-                            </h4>
-                            <div class="flex-container alignitemscenter" title="If set in the advanced character definitions, this field will be displayed in the characters list." data-i18n="[title]If set in the advanced character definitions, this field will be displayed in the characters list.">
-                                <label for="aux_field"><small data-i18n="Char List Subheader">Char List Subheader</small></label>
-                                <select id="aux_field" class="widthNatural flex1 margin0">
-                                    <option data-i18n="Character Version" value="character_version">Character Version</option>
-                                    <option data-i18n="Created by" value="creator">Created by</option>
-                                </select>
-                            </div>
+                            <h4 data-i18n="Narrator Library">Narrator Library</h4>
                             <div class="flex-container alignitemscenter" title="Defines on importing cards which action should be chosen for importing its listed tags. 'Ask' will always display the dialog." data-i18n="[title]Defines on importing cards which action should be chosen for importing its listed tags. 'Ask' will always display the dialog.">
                                 <label for="tag_import_setting"><small data-i18n="Import Card Tags">Import Card Tags</small></label>
                                 <select id="tag_import_setting" class="widthNatural flex1 margin0">
@@ -5190,14 +5132,6 @@
                                 <input id="fuzzy_search_checkbox" type="checkbox" />
                                 <small data-i18n="Advanced Character Search">Advanced Character Search</small>
                             </label>
-                            <label for="prefer_character_prompt" title="If checked and the character card contains a prompt override (System Prompt), use that instead." data-i18n="[title]If checked and the character card contains a prompt override (System Prompt), use that instead" class="checkbox_label">
-                                <input id="prefer_character_prompt" type="checkbox" />
-                                <small data-i18n="Prefer Character Card Prompt">Prefer Char. Prompt</small>
-                            </label>
-                            <label for="prefer_character_jailbreak" title="If checked and the character card contains a Post-History Instructions override, use that instead." data-i18n="[title]If checked and the character card contains a Post-History Instructions override, use that instead" class="checkbox_label">
-                                <input id="prefer_character_jailbreak" type="checkbox" />
-                                <small data-i18n="Prefer Character Card Instructions">Prefer Char. Instructions</small>
-                            </label>
                             <label class="checkbox_label" for="never_resize_avatars" title="Avoid cropping and resizing imported character images. When off, crop/resize to 512x768.&#10;This will disable the upload cropping popup for avatars." data-i18n="[title]never_resize_avatars_tooltip">
                                 <input id="never_resize_avatars" type="checkbox" />
                                 <small data-i18n="Never resize avatars">Never resize avatars</small>
@@ -5209,10 +5143,6 @@
                             <label class="checkbox_label" for="show_card_avatar_urls" title="Show actual file names on the disk, in the characters list display only." data-i18n="[title]Show actual file names on the disk, in the characters list display only">
                                 <input id="show_card_avatar_urls" type="checkbox" />
                                 <small data-i18n="Show avatar filenames">Show avatar filenames</small>
-                            </label>
-                            <label class="checkbox_label" for="spoiler_free_mode" title="Hide character definitions from the editor panel behind a spoiler button." data-i18n="[title]Hide character definitions from the editor panel behind a spoiler button">
-                                <input id="spoiler_free_mode" type="checkbox" />
-                                <small data-i18n="Spoiler Free Mode">Spoiler Free Mode</small>
                             </label>
 
                         </div>
@@ -5457,10 +5387,6 @@
                                     <small data-i18n="Experimental Macro Engine">Experimental Macro Engine</small>
                                     <i class="fa-solid fa-flask" title="Experimental feature. Currently in development to test." data-i18n="[title]Experimental feature. Currently in development to test."></i>
                                 </label>
-                                <label class="checkbox_label" for="disable_group_trimming" title="Allow AI messages in groups to contain lines spoken by other group members." data-i18n="[title]Allow AI messages in groups to contain lines spoken by other group members">
-                                    <input id="disable_group_trimming" type="checkbox" />
-                                    <small data-i18n="Relax message trim in Groups">Relax message trim in Groups</small>
-                                </label>
                                 <label class="checkbox_label" for="console_log_prompts">
                                     <input id="console_log_prompts" type="checkbox" />
                                     <small data-i18n="Log prompts to console">Log prompts to console</small>
@@ -5468,10 +5394,6 @@
                                 <label class="checkbox_label" for="request_token_probabilities" title="Requests logprobs from the API for the Token Probabilities feature." data-i18n="[title]Requests logprobs from the API for the Token Probabilities feature">
                                     <input id="request_token_probabilities" type="checkbox" />
                                     <small data-i18n="Request token probabilities">Request token probabilities</small>
-                                </label>
-                                <label class="checkbox_label" for="show_group_chat_queue" title="In group chat, highlight the character(s) that are currently queued to generate responses and the order in which they will respond." data-i18n="[title]In group chat, highlight the character(s) that are currently queued to generate responses and the order in which they will respond.">
-                                    <input id="show_group_chat_queue" type="checkbox" />
-                                    <small data-i18n="Show group chat queue">Show group chat queue</small>
                                 </label>
                                 <label class="checkbox_label" for="pin_styles" title="Always render style tags from greetings, even if the message is unloaded due to lazy loading." data-i18n="[title]Always render style tags from greetings, even if the message is unloaded due to lazy loading.">
                                     <input id="pin_styles" type="checkbox" />
@@ -6099,8 +6021,6 @@
                                     <option data-field="date_last_chat" data-order="desc" data-i18n="Recent">Recent</option>
                                     <option data-field="chat_size" data-order="desc" data-i18n="Most chats">Most chats</option>
                                     <option data-field="chat_size" data-order="asc" data-i18n="Least chats">Least chats</option>
-                                    <option data-field="data_size" data-order="desc" data-i18n="Most tokens">Most tokens</option>
-                                    <option data-field="data_size" data-order="asc" data-i18n="Least tokens">Least tokens</option>
                                     <option data-field="name" data-order="random" data-i18n="Random">Random</option>
                                 </select>
                                 <div id="rm_button_search" class="right_menu_button fa-fw fa-solid fa-search" title="Toggle search bar" data-i18n="[title]Toggle search bar"></div>
@@ -6131,10 +6051,6 @@
     <div name="templatesAndPopupsWrapper"> <!--this div is just for IDE sanity for quick collapsing-->
         <!-- Point to this element when you need a no-op selector -->
         <template id="NULL_SELECTOR" class="displayNone"></template>
-        <div id="export_format_popup" class="list-group">
-            <div class="export_format list-group-item" data-format="png">PNG</div>
-            <div class="export_format list-group-item" data-format="json">JSON</div>
-        </div>
         <div id="zoomed_avatar_template" class="template_element">
             <div class="zoomed_avatar">
                 <div class="panelControlBar flex-container">
@@ -6214,176 +6130,6 @@
                 </div>
             </div>
         </div>
-        <div id="character_popup" class="flex-container flexFlowColumn flexNoGap">
-            <div id="character_popup_text">
-                <h3 id="character_popup-button-h3" class="margin0"></h3> <span data-i18n="Advanced Definitions">- Advanced
-                    Definitions</span>
-            </div>
-            <hr class="margin-bot-10px">
-            <div id="character_cross" class="fa-solid fa-circle-xmark"></div>
-            <div class="inline-drawer">
-                <div class="inline-drawer-toggle inline-drawer-header">
-                    <h4>
-                        <span data-i18n="Prompt Overrides">Prompt Overrides</span>
-                        <small data-i18n="(For Chat Completion and Instruct Mode)">(For Chat Completion and Instruct Mode)</small>
-                    </h4>
-                    <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
-                </div>
-                <div class="inline-drawer-content">
-                    <small data-i18n="Insert {{original}} into either box to include the respective default prompt from system settings.">Insert {{original}} into either box to include the respective default prompt from system settings.</small>
-                    <div>
-                        <h4 class="flex-container alignItemsBaseline">
-                            <span data-i18n="Main Prompt">Main Prompt</span>
-                            <i class="editor_maximize fa-solid fa-maximize right_menu_button" data-for="system_prompt_textarea" title="Expand the editor" data-i18n="[title]Expand the editor"></i>
-                        </h4>
-                        <textarea id="system_prompt_textarea" name="system_prompt" data-macros data-i18n="[placeholder]Any contents here will replace the default Main Prompt used for this character. (v2 spec: system_prompt)" placeholder="Any contents here will replace the default Main Prompt used for this character.&#10;(v2 spec: system_prompt)" form="form_create" class="text_pole" autocomplete="off" rows="3"></textarea>
-                        <div class="extension_token_counter">
-                            <span data-i18n="extension_token_counter">Tokens:</span> <span data-token-counter="system_prompt_textarea">counting...</span>
-                        </div>
-                    </div>
-                    <div>
-                        <h4 class="flex-container alignItemsBaseline">
-                            <span data-i18n="Post-History Instructions">Post-History Instructions</span>
-                            <i class="editor_maximize fa-solid fa-maximize right_menu_button" data-for="post_history_instructions_textarea" title="Expand the editor" data-i18n="[title]Expand the editor"></i>
-                        </h4>
-                        <textarea id="post_history_instructions_textarea" name="post_history_instructions" data-macros data-i18n="[placeholder]Any contents here will replace the default Post-History Instructions used for this character. (v2 spec: post_history_instructions)" placeholder="Any contents here will replace the default Post-History Instructions used for this character.&#10;(v2 spec: post_history_instructions)" form="form_create" class="text_pole" autocomplete="off" rows="3"></textarea>
-                        <div class="extension_token_counter">
-                            <span data-i18n="extension_token_counter">Tokens:</span> <span data-token-counter="post_history_instructions_textarea">counting...</span>
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <hr>
-            <div class="inline-drawer">
-                <div class="inline-drawer-toggle inline-drawer-header">
-                    <h4 data-i18n="Creator's Metadata (Not sent with the AI prompt)"><!-- This data-i18n attribute on the left is kept for backward compatibility, use the ones below when translating -->
-                        <span data-i18n="Creator's Metadata">Creator's Metadata</span>
-                        <small data-i18n="(Not sent with the AI Prompt)">(Not sent with the AI Prompt)</small>
-                    </h4>
-                    <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
-                </div>
-                <div class="inline-drawer-content">
-                    <small data-i18n="Everything here is optional">Everything here is optional</small>
-                    <div class="flex-container flexnowrap">
-                        <div class="flex1">
-                            <h4 data-i18n="Created by">Created by</h4>
-                            <textarea id="creator_textarea" name="creator" data-i18n="[placeholder](Botmaker's name / Contact Info)" placeholder="(Botmaker's name / Contact info)" form="form_create" class="text_pole" autocomplete="off" rows="2"></textarea>
-                        </div>
-                        <div class="flex1">
-                            <h4 data-i18n="Character Version">Character Version</h4>
-                            <textarea id="character_version_textarea" name="character_version" data-i18n="[placeholder](If you want to track character versions)" placeholder="(If you want to track character versions)" form="form_create" class="text_pole" autocomplete="off" rows="2"></textarea>
-                        </div>
-                    </div>
-                    <div class="flex-container flexnowrap">
-                        <div class="flex1">
-                            <h4 class="flex-container alignItemsBaseline">
-                                <span data-i18n="Creator's Notes">Creator's Notes</span>
-                                <i class="editor_maximize fa-solid fa-maximize" data-for="creator_notes_textarea" title="Expand the editor" data-i18n="[title]Expand the editor"></i>
-                            </h4>
-                            <textarea id="creator_notes_textarea" name="creator_notes" data-i18n="[placeholder](Describe the bot, give use tips, or list the chat models it has been tested on. This will be displayed in the character list.)" placeholder="(Describe the bot, give use tips, or list the chat models it has been tested on. This will be displayed in the character list.)" form="form_create" class="text_pole" autocomplete="off" rows="4"></textarea>
-                        </div>
-                        <div class="flex1">
-                            <h4 class="flex-container alignItemsBaseline">
-                                <span data-i18n="Tags to Embed">Tags to Embed</span>
-                                <i class="editor_maximize fa-solid fa-maximize" data-for="tags_textarea" title="Expand the editor" data-i18n="[title]Expand the editor"></i>
-                            </h4>
-                            <textarea id="tags_textarea" name="tags" data-i18n="[placeholder](Write a comma-separated list of tags)" placeholder="(Write a comma-separated list of tags)" form="form_create" class="text_pole" autocomplete="off" rows="4"></textarea>
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <hr>
-            <div id="personality_div">
-                <h4 class="flex-container alignItemsBaseline">
-                    <span data-i18n="Personality summary">Personality summary</span>
-                    <i class="editor_maximize fa-solid fa-maximize right_menu_button" data-for="personality_textarea" title="Expand the editor" data-i18n="[title]Expand the editor"></i>
-                    <a href="https://docs.sillytavern.app/usage/core-concepts/characterdesign/#personality-summary" class="notes-link" target="_blank"><span class="fa-solid fa-circle-question note-link-span"></span></a>
-                </h4>
-                <textarea id="personality_textarea" name="personality" data-macros data-i18n="[placeholder](A brief description of the personality)" placeholder="(A brief description of the personality)" form="form_create" class="text_pole" autocomplete="off" rows="4"></textarea>
-                <div class="extension_token_counter">
-                    <span data-i18n="extension_token_counter">Tokens:</span> <span data-token-counter="personality_textarea" data-token-permanent="true">counting...</span>
-                </div>
-            </div>
-            <div id="scenario_div">
-                <h4 class="flex-container alignItemsBaseline">
-                    <span data-i18n="Scenario">Scenario</span>
-                    <i class="editor_maximize fa-solid fa-maximize right_menu_button" data-for="scenario_pole" title="Expand the editor" data-i18n="[title]Expand the editor"></i>
-                    <a href="https://docs.sillytavern.app/usage/core-concepts/characterdesign/#scenario" class="notes-link" target="_blank">
-                        <span class="fa-solid fa-circle-question note-link-span"></span>
-                    </a>
-                </h4>
-                <textarea id="scenario_pole" name="scenario" data-macros data-i18n="[placeholder](Circumstances and context of the interaction)" placeholder="(Circumstances and context of the interaction)" class="text_pole" value="" autocomplete="off" form="form_create" rows="4"></textarea>
-                <div class="extension_token_counter">
-                    <span data-i18n="extension_token_counter">Tokens:</span> <span data-token-counter="scenario_pole" data-token-permanent="true">counting...</span>
-                </div>
-            </div>
-            <div id="depth_prompt_div" class="flex-container">
-                <div class="flex1">
-                    <h4 class="flex-container alignItemsBaseline">
-                        <span data-i18n="Character's Note">
-                            Character's Note
-                        </span>
-                        <i class="editor_maximize fa-solid fa-maximize right_menu_button" data-for="depth_prompt_prompt" title="Expand the editor" data-i18n="[title]Expand the editor"></i>
-                    </h4>
-                    <textarea id="depth_prompt_prompt" name="depth_prompt_prompt" data-macros class="text_pole" rows="5" autocomplete="off" form="form_create" data-i18n="[placeholder](Text to be inserted in-chat @ designated depth and role)" placeholder="(Text to be inserted in-chat @ designated depth and role)"></textarea>
-                </div>
-                <div>
-                    <h4>
-                        <span data-i18n="@ Depth">
-                            @ Depth
-                        </span>
-                    </h4>
-                    <input id="depth_prompt_depth" name="depth_prompt_depth" class="text_pole textarea_compact m-t-0" type="number" min="0" max="9999" value="4" form="form_create" />
-                    <h4>
-                        <span data-i18n="Role">
-                            Role
-                        </span>
-                    </h4>
-                    <select id="depth_prompt_role" name="depth_prompt_role" form="form_create" class="text_pole textarea_compact m-t-0">
-                        <option value="system" data-i18n="System">System</option>
-                        <option value="user" data-i18n="User">User</option>
-                        <option value="assistant" data-i18n="Assistant">Assistant</option>
-                    </select>
-                    <div class="extension_token_counter">
-                        <span data-i18n="extension_token_counter">Tokens:</span> <span data-token-counter="depth_prompt_prompt" data-token-permanent="true">counting...</span>
-                    </div>
-                </div>
-            </div>
-            <div id="talkativeness_div">
-                <h4><span data-i18n="Talkativeness">Talkativeness</span></h4>
-                <h5 data-i18n="How often the character speaks in group chats!"><!-- This data-i18n attribute on the left is kept for backward compatibility, use the ones below when translating -->
-                    <span data-i18n="How often the character speaks in">How often the character speaks in</span>&nbsp;<span class="warning" data-i18n="group chats!">group chats!</span>
-                </h5>
-                <input id="talkativeness_slider" name="talkativeness" type="range" min="0" max="1" step="0.05" value="0.5" form="form_create">
-                <div class="slider_hint">
-                    <span data-i18n="Shy">Shy</span>
-                    <span data-i18n="Normal">Normal</span>
-                    <span data-i18n="Chatty">Chatty</span>
-                </div>
-            </div>
-            <hr>
-            <div id="mes_example_div" class="flex-container flexFlowColumn">
-                <div>
-                    <h4 class="flex-container alignItemsBaseline">
-                        <span data-i18n="Examples of dialogue" class="mdhotkey_location">Examples of dialogue</span>
-                        <i class="editor_maximize fa-solid fa-maximize right_menu_button" data-for="mes_example_textarea" title="Expand the editor" data-i18n="[title]Expand the editor"></i>
-                    </h4>
-                    <h5>
-                        <span data-i18n="Important to set the character's writing style.">Important to set the character's writing style.</span>
-                        <a href="https://docs.sillytavern.app/usage/core-concepts/characterdesign/#examples-of-dialogue" class="notes-link" target="_blank">
-                            <span class="fa-solid fa-circle-question note-link-span"></span>
-                        </a>
-                    </h5>
-                </div>
-                <textarea id="mes_example_textarea" class="flexGrow mdHotkeys" name="mes_example" data-macros data-i18n="[placeholder](Examples of chat dialog. Begin each example with START on a new line.)" placeholder="(Examples of chat dialog. Begin each example with &lt;START&gt; on a new line.)" form="form_create" rows="6"></textarea>
-                <div class="extension_token_counter">
-                    <span data-i18n="extension_token_counter">Tokens:</span> <span data-token-counter="mes_example_textarea">counting...</span>
-                </div>
-                <!-- TODO: Example chats handhold-editor concept: https://gist.github.com/Cohee1207/50da02a4001ac1adae9b440f9b8e1079 -->
-            </div>
-            <div id="character_popup_ok" class="menu_button" data-i18n="Save">Save</div>
-        </div>
-
         <div id="shadow_select_chat_popup">
             <div id="select_chat_popup">
                 <div name="selectChatPopupHeader" class="flex-container alignitemscenter justifySpaceBetween flexGap10">
@@ -6956,12 +6702,10 @@
                         <small class="ch_assistant" title="This character will be used as a welcome page assistant." data-i18n="[title]This character will be used as a welcome page assistant.">
                             <i class="fa-solid fa-sm fa-user-graduate"></i>
                         </small>
-                        <small class="ch_additional_info character_version"></small>
                         <small class="ch_additional_info ch_avatar_url"></small>
                     </div>
                     <i class="ch_fav_icon fa-solid fa-star"></i>
                     <input class="ch_fav" value="" hidden />
-                    <div class="ch_description"></div>
                     <div class="tags tags_inline"></div>
                 </div>
             </div>
@@ -7184,26 +6928,6 @@
                 </div>
             </div>
         </div>
-        <div id="group_avatars_template" class="template_element">
-            <div class="avatar avatar_collage collage_1">
-                <img alt="img1" class="img_1" src="">
-            </div>
-            <div class="avatar avatar_collage collage_2">
-                <img alt="img1" class="img_1" src="">
-                <img alt="img2" class="img_2" src="">
-            </div>
-            <div class="avatar avatar_collage collage_3">
-                <img alt="img1" class="img_1" src="">
-                <img alt="img2" class="img_2" src="">
-                <img alt="img3" class="img_3" src="">
-            </div>
-            <div class="avatar avatar_collage collage_4">
-                <img alt="img1" class="img_1" src="">
-                <img alt="img2" class="img_2" src="">
-                <img alt="img3" class="img_3" src="">
-                <img alt="img4" class="img_4" src="">
-            </div>
-        </div>
 
         <div id="onboarding_template" class="template_element">
             <div class="onboarding">
@@ -7248,52 +6972,6 @@
                 </div>
             </div>
         </div>
-        <div id="group_member_template" class="template_element">
-            <div class="group_member">
-                <div class="avatar">
-                    <img alt="Avatar" src="" />
-                </div>
-                <div class="group_member_name">
-                    <div class="character_name_block">
-                        <span class="ch_name"></span>
-                        <small class="ch_additional_info character_version"></small>
-                    </div>
-                    <div class="tags tags_inline"></div>
-                </div>
-                <input class="ch_fav" value="" hidden />
-                <div class="queue_position"></div>
-                <div class="group_member_icon">
-                    <div title="Temporarily disable automatic replies from this character" data-action="disable" class="right_menu_button fa-solid fa-lg fa-comment-slash" data-i18n="[title]Temporarily disable automatic replies from this character"></div>
-                    <div title="Enable automatic replies from this character" data-action="enable" class="right_menu_button fa-solid fa-lg fa-comment-slash" data-i18n="[title]Enable automatic replies from this character"></div>
-                    <div title="Trigger a message from this character" data-action="speak" class="right_menu_button fa-solid fa-lg fa-comment" data-i18n="[title]Trigger a message from this character"></div>
-                    <div class="flexFlowColumn flex-container">
-                        <div title="Move up" data-action="up" class="right_menu_button fa-solid fa-chevron-up" data-i18n="[title]Move up"></div>
-                        <div title="Move down" data-action="down" class="right_menu_button fa-solid fa-chevron-down" data-i18n="[title]Move down"></div>
-                    </div>
-                    <div title="View character card" data-action="view" class="right_menu_button fa-solid fa-xl fa-image-portrait" data-i18n="[title]View character card"></div>
-                    <div title="Remove from group" data-action="remove" class="right_menu_button fa-solid fa-xl fa-xmark" data-i18n="[title]Remove from group"></div>
-                    <div title="Add to group" data-action="add" class="right_menu_button fa-solid fa-xl fa-plus" data-i18n="[title]Add to group"></div>
-                </div>
-            </div>
-        </div>
-        <div id="group_list_template" class="template_element">
-            <div class="group_select entity_block flex-container wide100p alignitemsflexstart">
-                <div class="avatar">
-                    <img src="">
-                </div>
-                <div class="flex-container wide100pLess70px gap5px group_select_container">
-                    <div class="wide100p group_name_block character_name_block">
-                        <div class="ch_name"></div>
-                        <small class="ch_additional_info group_select_counter"></small>
-                    </div>
-                    <small class="character_name_block_sub_line" data-i18n="in this group">in this group</small>
-                    <i class='group_fav_icon fa-solid fa-star'></i>
-                    <input class="ch_fav" value="" hidden />
-                    <div class="group_select_block_list ch_description"></div>
-                    <div class="tags tags_inline"></div>
-                </div>
-            </div>
-        </div>
         <div id="bogus_folder_template" class="template_element">
             <div class="bogus_folder_select entity_block flex-container wide100p alignitemsflexstart">
                 <div class="avatar flex alignitemscenter textAlignCenter">
@@ -7329,54 +7007,6 @@
                 <img src="">
             </div>
         </div>
-        <div id="alternate_greetings_template" class="template_element">
-            <div class="alternate_grettings flexFlowColumn flex-container">
-                <div class="title_restorable">
-                    <h3><span data-i18n="Alternate Greetings" class="mdhotkey_location">Alternate Greetings</span></h3>
-                    <div class="menu_button menu_button_icon add_alternate_greeting">
-                        <i class="fa-solid fa-plus"></i>
-                        <span data-i18n="Add">Add</span>
-                    </div>
-                </div>
-                <small class="justifyLeft" data-i18n="Alternate_Greetings_desc">
-                    These will be displayed as swipes on the first message when starting a new chat.
-                    Group members can select one of them to initiate the conversation.
-                </small>
-                <hr>
-                <div class="alternate_greetings_list flexFlowColumn flex-container wide100p">
-                    <strong class="alternate_grettings_hint margin-bot-10px">
-                        <span data-i18n="alternate_greetings_hint_1">Click the</span> <i class="fa-solid fa-plus"></i> <span data-i18n="alternate_greetings_hint_2">button to get started!</span>
-                    </strong>
-                </div>
-            </div>
-        </div>
-        <div id="alternate_greeting_form_template" class="template_element">
-            <div class="alternate_greeting">
-                <details open>
-                    <summary>
-                        <div class="title_restorable gap5px">
-                            <div class="flex-container alignItemsCenter">
-                                <strong><span data-i18n="Alternate Greeting #">Alternate Greeting #</span><span class="greeting_index"></span></strong>
-                                <i class="editor_maximize fa-solid fa-maximize right_menu_button" title="Expand the editor" data-i18n="[title]Expand the editor"></i>
-                            </div>
-                            <span class="expander"></span>
-                            <div class="menu_button menu_button_icon move_up_alternate_greeting" title="Move up" data-i18n="[title]Move up">
-                                <i class="fa-solid fa-chevron-up"></i>
-                            </div>
-                            <div class="menu_button menu_button_icon move_down_alternate_greeting" title="Move down" data-i18n="[title]Move down">
-                                <i class="fa-solid fa-chevron-down"></i>
-                            </div>
-                            <div class="menu_button menu_button_icon delete_alternate_greeting">
-                                <i class="fa-solid fa-trash-alt"></i>
-                                <span data-i18n="Delete">Delete</span>
-                            </div>
-                        </div>
-                    </summary>
-                    <textarea data-macros name="alternate_greetings" data-i18n="[placeholder](This will be the first message from the character that starts every chat)" placeholder="(This will be the first message from the character that starts every chat)" class="text_pole textarea_compact alternate_greeting_text mdHotkeys" value="" autocomplete="off" rows="12"></textarea>
-                </details>
-            </div>
-        </div>
-
         <!-- Media Templates -->
         <div id="message_file_template" class="template_element">
             <div class="mes_media_container mes_file_container">
@@ -7517,8 +7147,7 @@
                         <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
                     </div>
                     <div class="inline-drawer-content">
-                        <small data-i18n="Will be automatically added as the author's note for this character. Will be used in groups, but can't be modified when a group chat is open.">Will be automatically added as the author's note for this character. Will be used in groups, but
-                            can't be modified when a group chat is open.</small>
+                        <small>Automatically added as the author’s note for this character.</small>
                         <textarea id="extension_floating_chara" data-macros class="text_pole textarea_compact" rows="8" placeholder="Example:&#10;[Scenario: wacky adventures; Genre: romantic comedy; Style: verbose, creative]"></textarea>
                         <div class="extension_token_counter">
                             <span data-i18n="extension_token_counter">Tokens:</span> <span id="extension_floating_chara_token_counter">0</span>
@@ -7627,12 +7256,6 @@
                                     <span data-i18n="Positive Prompt">Positive Prompt</span>
                                 </label>
                                 <textarea id="chat_cfg_positive_prompt" rows="2" class="text_pole textarea_compact" data-i18n="[placeholder]write short replies, write replies using past tense" placeholder="write short replies, write replies using past tense"></textarea>
-                            </div>
-                            <div id="groupchat_cfg_use_chara_container">
-                                <label class="checkbox_label" for="groupchat_cfg_use_chara">
-                                    <input type="checkbox" id="groupchat_cfg_use_chara" />
-                                    <span data-i18n="Use character CFG scales">Use character CFG scales</span>
-                                </label>
                             </div>
                         </div>
                     </div>
@@ -7864,10 +7487,6 @@
             <a id="option_new_bookmark">
                 <i class="fa-lg fa-solid fa-flag"></i>
                 <span data-i18n="Save checkpoint">Save checkpoint</span>
-            </a>
-            <a id="option_convert_to_group">
-                <i class="fa-lg fa-solid fa-people-arrows"></i>
-                <span data-i18n="Convert to group">Convert to group</span>
             </a>
             <hr>
             <a id="option_start_new_chat">

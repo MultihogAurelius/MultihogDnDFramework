@@ -168,8 +168,7 @@ export function buildDefaultSettings() {
 
         agentFontSize: 13,
 
-        /** First-run API checklist. Dismissed overlay does not come back. */
-        apiSetupGateSeen: false,
+        sillyTavernChangesNoticeSeen: false,
 
         customSysprompt: false,
 

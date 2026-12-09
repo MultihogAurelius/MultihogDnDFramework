@@ -36,7 +36,6 @@ export const VIDEO_EXTENSIONS = ['mp4', 'avi', 'mov', 'wmv', 'flv', 'webm', '3gp
 export const GENERATION_TYPE_TRIGGERS = [
     'normal',
     'continue',
-    'impersonate',
     'swipe',
     'regenerate',
     'quiet',
@@ -86,15 +85,6 @@ export const MEDIA_SOURCE = {
 export const MEDIA_DISPLAY = {
     LIST: 'list',
     GALLERY: 'gallery',
-};
-
-/**
- * @readonly
- * @enum {string}
- */
-export const IMAGE_OVERSWIPE = {
-    GENERATE: 'generate',
-    ROLLOVER: 'rollover',
 };
 
 /**
@@ -174,7 +164,6 @@ export const SWIPE_SOURCE = {
     DELETE: 'delete',
     KEYBOARD: 'keyboard',
     BACK: 'back',
-    AUTO_SWIPE: 'auto_swipe',
     SLASH_COMMAND: 'slash_command',
     SWIPE_PICKER: 'swipe_picker',
 };

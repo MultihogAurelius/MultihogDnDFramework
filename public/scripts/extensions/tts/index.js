@@ -10,7 +10,6 @@ import { GptSoVITSAdapterProvider } from './gpt-sovits-adapter.js';
 import { CoquiTtsProvider } from './coqui.js';
 import { SystemTtsProvider } from './system.js';
 import { NovelTtsProvider } from './novel.js';
-import { power_user } from '../../power-user.js';
 import { OpenAITtsProvider } from './openai.js';
 import { OpenAICompatibleTtsProvider } from './openai-compatible.js';
 import { XTTSTtsProvider } from './xtts.js';
@@ -716,8 +715,8 @@ async function processTtsQueue() {
     console.log(`TTS: ${text}`);
     const char = currentTtsJob.name;
 
-    // Remove character name from start of the line if power user setting is disabled
-    if (char && !power_user.allow_name2_display) {
+    // Remove character name from start of the line
+    if (char) {
         const escapedChar = escapeRegex(char);
         text = text.replace(new RegExp(`^${escapedChar}:`, 'gm'), '');
     }

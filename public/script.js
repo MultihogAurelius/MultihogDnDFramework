@@ -1,7 +1,6 @@
 import { canSwipeMessage } from './scripts/message-swipe-policy.js';
 import { regenerateCommittedReply } from './scripts/multihog/regenerate-chat.js';
 import { submitNormalGeneration } from './scripts/multihog/normal-generation.js';
-import { generateImpersonation } from './scripts/multihog/impersonation-generation-client.js';
 import { isCampaignPlayerMessage, readCampaignChatPlayer } from './scripts/multihog/campaign-chat-player.js';
 import {
     showdown,
@@ -16,7 +15,7 @@ import {
     lodash,
 } from './lib.js';
 
-import { humanizedDateTime, favsToHotswap, getMessageTimeStamp, dragElement, initRossMods } from './scripts/RossAscends-mods.js';
+import { humanizedDateTime, getMessageTimeStamp, initRossMods } from './scripts/RossAscends-mods.js';
 import { userStatsHandler, statMesProcess, initStats } from './scripts/stats.js';
 import {
     generateKoboldWithStreaming,
@@ -73,7 +72,6 @@ import {
     fixMarkdown,
     power_user,
     persona_description_positions,
-    loadMovingUIState,
     getCustomStoppingStrings,
     MAX_CONTEXT_DEFAULT,
     MAX_RESPONSE_DEFAULT,
@@ -81,15 +79,11 @@ import {
     sortEntitiesList,
     registerDebugFunction,
     flushEphemeralStoppingStrings,
-    resetMovableStyles,
     forceCharacterEditorTokenize,
     applyPowerUserSettings,
-    generatedTextFiltered,
-    applyStylePins,
 } from './scripts/power-user.js';
 
 import {
-    setOpenAIMessageExamples,
     setOpenAIMessages,
     setupChatCompletionPromptManager,
     prepareOpenAIMessages,
@@ -210,23 +204,15 @@ import { initMacroAutoComplete } from './scripts/autocomplete/MacroAutoComplete.
 import {
     tag_map,
     tags,
-    filterByTagState,
-    isBogusFolder,
-    isBogusFolderOpen,
-    chooseBogusFolder,
-    getTagBlock,
     loadTagsSettings,
     printTagFilters,
     getTagKeyForEntity,
     printTagList,
     renameTagKey,
-    importTags,
     tag_filter_type,
-    compareTagsForSort,
     initTags,
     applyTagsOnCharacterSelect,
     applyTagsOnGroupSelect,
-    tag_import_setting,
     applyCharacterTagsToMessageDivs,
 } from './scripts/tags.js';
 import { checkOpenRouterAuth, initSecrets, readSecretState } from './scripts/secrets.js';
@@ -235,8 +221,7 @@ import { markdownUnderscoreExt } from './scripts/showdown-underscore.js';
 import { NOTE_MODULE_NAME, initAuthorsNote, metadata_keys, setFloatingPrompt, shouldWIAddPrompt } from './scripts/authors-note.js';
 import { registerPromptManagerMigration } from './scripts/PromptManager.js';
 import { getRegexedString, regex_placement } from './scripts/extensions/regex/engine.js';
-import { initLogprobs } from './scripts/logprobs.js';
-import { FILTER_STATES, FILTER_TYPES, FilterHelper, isFilterState } from './scripts/filters.js';
+import { FILTER_TYPES, FilterHelper } from './scripts/filters.js';
 import { getCfgPrompt, getGuidanceScale, initCfg } from './scripts/cfg-scale.js';
 import {
     force_output_sequence,
@@ -265,7 +250,7 @@ import { BulkEditOverlay } from './scripts/BulkEditOverlay.js';
 import { initTextGenModels } from './scripts/textgen-models.js';
 import { appendFileContent, hasPendingFileAttachment, populateFileAttachment, decodeStyleTags, encodeStyleTags, preserveNeutralChat, restoreNeutralChat, initChatUtilities, addDOMPurifyHooks } from './scripts/chats.js';
 import { initPresetManager } from './scripts/preset-manager.js';
-import { evaluateMacros, getLastMessageId, initMacros } from './scripts/macros.js';
+import { getLastMessageId, initMacros } from './scripts/macros.js';
 import { currentUser, isAdmin, setUserControls } from './scripts/user.js';
 import { POPUP_RESULT, POPUP_TYPE, Popup, callGenericPopup, fixToastrForDialogs } from './scripts/popup.js';
 import { renderTemplate, renderTemplateAsync } from './scripts/templates.js';
@@ -318,7 +303,6 @@ import { MacroEnvBuilder } from './scripts/macros/engine/MacroEnvBuilder.js';
 import { MessageFormatter } from './scripts/message-formatter.js';
 import { MacroEngine } from './scripts/macros/engine/MacroEngine.js';
 import { addChatBackupsBrowser } from './scripts/chat-backups.js';
-import { onboardingExperimentalMacroEngine } from './scripts/macros/engine/MacroDiagnostics.js';
 import { compressRequest, setRequestCompressionConfig } from './scripts/request-compression.js';
 import { canJumpToSwipeForMessage, canOpenSwipePickerForMessage, initSwipePicker } from './scripts/swipe-picker.js';
 
@@ -707,7 +691,6 @@ export let online_status = 'no_connection';
 
 export let is_send_press = false; //Send generation
 let activeServerRunId = null;
-let activeImpersonation = null;
 export const isGenerating = () => (is_send_press || is_group_generating);
 
 let this_del_mes = -1;
@@ -894,7 +877,6 @@ async function firstLoadInit() {
     initRossMods();
     initStats();
     initCfg();
-    initLogprobs();
     initInputMarkdown();
     initServerHistory();
     initSettingsSearch();
@@ -1033,11 +1015,6 @@ export async function selectCharacterById(id, { switchMenu = true } = {}) {
     }
 }
 
-function getBackBlock() {
-    const template = $('#bogus_folder_back_template .bogus_folder_select').clone();
-    return template;
-}
-
 async function getEmptyBlock() {
     const icons = ['fa-dragon', 'fa-otter', 'fa-kiwi-bird', 'fa-crow', 'fa-frog'];
     const texts = [t`Here be dragons`, t`Otterly empty`, t`Kiwibunga`, t`Pump-a-Rum`, t`Croak it`];
@@ -1072,9 +1049,6 @@ function getCharacterBlock(item, id) {
     template.find('img').attr('src', this_avatar).attr('alt', item.name);
     template.find('.avatar').attr('title', `[Narrator] ${item.name}\nFile: ${item.avatar}`);
     template.find('.ch_name').text(item.name).attr('title', `[Narrator] ${item.name}`);
-    if (power_user.show_card_avatar_urls) {
-        template.find('.ch_avatar_url').text(item.avatar);
-    }
     template.find('.ch_fav_icon').css('display', 'none');
     template.toggleClass('is_fav', item.fav || item.fav == 'true');
     template.find('.ch_fav').val(item.fav);
@@ -1143,9 +1117,6 @@ export async function printCharacters(fullRefresh = false) {
         showNavigator: true,
         callback: async function (/** @type {Entity[]} */ data) {
             $(listId).empty();
-            if (power_user.bogus_folders && isBogusFolderOpen()) {
-                $(listId).append(getBackBlock());
-            }
             if (!data.length) {
                 const emptyBlock = await getEmptyBlock();
                 $(listId).append(emptyBlock);
@@ -1160,9 +1131,6 @@ export async function printCharacters(fullRefresh = false) {
                     case 'group':
                         $(listId).append(getGroupBlock(i.item));
                         displayCount++;
-                        break;
-                    case 'tag':
-                        $(listId).append(getTagBlock(i.item, i.entities, i.hidden, i.isUseless));
                         break;
                 }
             }
@@ -1188,7 +1156,6 @@ export async function printCharacters(fullRefresh = false) {
         },
     });
 
-    favsToHotswap();
     updatePersonaConnectionsAvatarList();
 }
 
@@ -1244,16 +1211,6 @@ export function groupToEntity(group) {
 }
 
 /**
- * Converts the given tag to its entity representation
- *
- * @param {import('./scripts/tags.js').Tag} tag - The tag
- * @returns {Entity} The entity for this tag
- */
-export function tagToEntity(tag) {
-    return { item: structuredClone(tag), id: tag.id, type: 'tag', entities: [] };
-}
-
-/**
  * Builds the full list of all entities available
  *
  * They will be correctly marked and filtered.
@@ -1267,59 +1224,10 @@ export function getEntitiesList({ doFilter = false, doSort = true } = {}) {
     let entities = [
         ...characters.map((item, index) => characterToEntity(item, index)),
         ...groups.map(item => groupToEntity(item)),
-        ...(power_user.bogus_folders ? tags.filter(isBogusFolder).sort(compareTagsForSort).map(item => tagToEntity(item)) : []),
     ];
 
-    // We need to do multiple filter runs in a specific order, otherwise different settings might override each other
-    // and screw up tags and search filter, sub lists or similar.
-    // The specific filters are written inside the "filterByTagState" method and its different parameters.
-    // Generally what we do is the following:
-    //   1. First swipe over the list to remove the most obvious things
-    //   2. Build sub entity lists for all folders, filtering them similarly to the second swipe
-    //   3. We do the last run, where global filters are applied, and the search filters last
-
-    // First run filters, that will hide what should never be displayed
     if (doFilter) {
-        entities = filterByTagState(entities);
-    }
-
-    // Run over all entities between first and second filter to save some states
-    for (const entity of entities) {
-        // For folders, we remember the sub entities so they can be displayed later, even if they might be filtered
-        // Those sub entities should be filtered and have the search filters applied too
-        if (entity.type === 'tag') {
-            let subEntities = filterByTagState(entities, { subForEntity: entity, filterHidden: false });
-            const subCount = subEntities.length;
-            subEntities = filterByTagState(entities, { subForEntity: entity });
-            if (doFilter) {
-                // sub entities filter "hacked" because folder filter should not be applied there, so even in "only folders" mode characters show up
-                subEntities = entitiesFilter.applyFilters(subEntities, { clearScoreCache: false, tempOverrides: { [FILTER_TYPES.FOLDER]: FILTER_STATES.UNDEFINED }, clearFuzzySearchCaches: false });
-            }
-            if (doSort) {
-                sortEntitiesList(subEntities, false);
-            }
-            entity.entities = subEntities;
-            entity.hidden = subCount - subEntities.length;
-        }
-    }
-
-    // Second run filters, hiding whatever should be filtered later
-    if (doFilter) {
-        const beforeFinalEntities = filterByTagState(entities, { globalDisplayFilters: true });
-        entities = entitiesFilter.applyFilters(beforeFinalEntities, { clearFuzzySearchCaches: false });
-
-        // Magic for folder filter. If that one is enabled, and no folders are display anymore, we remove that filter to actually show the characters.
-        if (isFilterState(entitiesFilter.getFilterData(FILTER_TYPES.FOLDER), FILTER_STATES.SELECTED) && entities.filter(x => x.type == 'tag').length == 0) {
-            entities = entitiesFilter.applyFilters(beforeFinalEntities, { tempOverrides: { [FILTER_TYPES.FOLDER]: FILTER_STATES.UNDEFINED }, clearFuzzySearchCaches: false });
-        }
-    }
-
-    // Final step, updating some properties after the last filter run
-    const nonTagEntitiesCount = entities.filter(entity => entity.type !== 'tag').length;
-    for (const entity of entities) {
-        if (entity.type === 'tag') {
-            if (entity.entities?.length == nonTagEntitiesCount) entity.isUseless = true;
-        }
+        entities = entitiesFilter.applyFilters(entities, { clearFuzzySearchCaches: false });
     }
 
     // Sort before returning if requested
@@ -1574,7 +1482,6 @@ export async function showMoreMessages(messagesToLoad = null) {
         chatElement.scrollTop(newHeight - prevHeight);
     }
 
-    applyStylePins();
     await eventSource.emit(event_types.MORE_MESSAGES_LOADED);
 }
 
@@ -1633,7 +1540,6 @@ export async function redisplayChat({ targetChat = chat, startIndex = 0, fade = 
     }
 
     refreshSwipeButtons(false, fade);
-    applyStylePins();
     updateEditArrowClasses();
 
     console.info(`Rendered ${targetChat.length - startIndex} messages in ${((performance.now() - t1) / 1000).toFixed(3)} seconds.`);
@@ -1861,17 +1767,6 @@ export async function sendTextareaMessage({ inputText } = {}) {
     if (generateType === 'normal' && await processCommands(textareaText)) return;
     if (sourceView.aborted) return { detached: true };
     if (selected_group) return generateGroupWrapper(false, 'normal', { userInput: textareaText, fromComposer: !hasProgrammaticInput });
-    const lastMessage = chat[chat.length - 1];
-    if (power_user.continue_on_send &&
-        !hasPendingFileAttachment() &&
-        !textareaText &&
-        !selected_group &&
-        chat.length &&
-        !lastMessage.is_user &&
-        !lastMessage.is_system
-    ) {
-        generateType = 'continue';
-    }
 
     const hasComposerInput = textareaText || (!hasProgrammaticInput && hasPendingFileAttachment());
     if (hasComposerInput && !selected_group && this_chid === undefined && name2 !== neutralCharacterName) {
@@ -2110,7 +2005,6 @@ async function submitThroughServerGeneration({ text, source, mode = 'append', ta
                 mainApi: main_api,
                 chatCompletionSettings: oai_settings,
                 model: main_api === 'openai' ? getChatCompletionModel() : '',
-                power_user: { request_token_probabilities: power_user.request_token_probabilities },
                 mediaCapabilities: { image: isImageInliningSupported(), audio: isAudioInliningSupported(), video: isVideoInliningSupported() },
             },
             presetsByName,
@@ -2149,51 +2043,6 @@ export function submitGroupMemberTurn({ speakerAvatar, text, fromComposer, optio
     if (!speakerAvatar) throw Object.assign(new Error('The requested group speaker is unavailable.'), { code: 'INVALID_GROUP_SPEAKER' });
     return submitNormalGeneration({ speakerAvatar, messages: chat, identity: getChatIdentity(), submit: submitThroughServerGeneration,
         text, source: fromComposer ? 'send' : 'group-turn', hasAttachments: fromComposer && hasPendingFileAttachment(), options });
-}
-
-/** Continue a token-selected prefix as a new server-owned variant. */
-export function regenerateFromTokenPrefix(continuationPrefix) {
-    const target = chat.at(-1);
-    if (!target?.message_id || target.is_user || target.is_system) {
-        throw new Error('A committed assistant reply is required for token reroll.');
-    }
-    return submitThroughServerGeneration({
-        source: 'token-reroll', mode: continuationPrefix ? 'continue' : 'swipe',
-        targetMessageId: target.message_id, continuationPrefix: continuationPrefix || undefined,
-    });
-}
-
-async function submitServerImpersonation(options) {
-    if (is_send_press || activeImpersonation) throw new Error('This chat is already generating.');
-    const view = getChatViewSignal();
-    const controller = new AbortController();
-    const signal = AbortSignal.any([view, controller.signal, ...(options.signal ? [options.signal] : [])]);
-    const prefix = String($('#send_textarea').val() || '');
-    activeImpersonation = controller;
-    is_send_press = true;
-    deactivateSendButtons();
-    try {
-        await flushNativeSettings();
-        await flushFirstPartyMultihogState();
-        signal.throwIfAborted();
-        const content = await generateImpersonation({ prefix, options, signal, headers: getRequestHeaders(),
-            resolveProfile: () => resolveNativeUtilityProfile({ profileKey: 'native-impersonation' }) });
-        signal.throwIfAborted();
-        if (String($('#send_textarea').val() || '') !== prefix) {
-            throw Object.assign(new Error('The composer changed while its draft was generated. Your text was kept.'), { code: 'REVISION_CONFLICT' });
-        }
-        $('#send_textarea').val(content).trigger('input');
-        return content;
-    } catch (error) {
-        if (signal.aborted) return;
-        reportServerGenerationFailure(error);
-        throw error;
-    } finally {
-        if (activeImpersonation === controller) {
-            activeImpersonation = null;
-            if (!view.aborted) activateSendButtons();
-        }
-    }
 }
 
 registerUserMessageSubmitter(async ({ text, source }) => {
@@ -2266,7 +2115,7 @@ registerWorldTaskController(createManualTaskController({
  *   7. HTML tag encoding (`encode_tags`)
  *   8. Showdown Markdown → HTML conversion
  *   9. `afterMarkdown` extension hooks
- *  10. Name-prefix stripping (`allow_name2_display`)
+ *  10. Name-prefix stripping
  *  11. DOMPurify sanitization
  *
  * All extension hooks run **before** DOMPurify (steps 3, 5, 9) so their
@@ -2437,7 +2286,7 @@ export function messageFormatting(mes, ch_name, isSystem, isUser, messageId, san
         );
     }
 
-    if (!power_user.allow_name2_display && ch_name && !isUser && !isSystem) {
+    if (ch_name && !isUser && !isSystem) {
         mes = mes.replace(new RegExp(`(^|\n)${escapeRegex(ch_name)}:`, 'g'), '$1');
     }
 
@@ -3280,14 +3129,6 @@ export function scrollChatToBottom({ waitForFrame } = {}) {
     const doScroll = () => {
         let position = chatElement[0].scrollHeight;
 
-        if (power_user.waifuMode) {
-            const lastMessage = chatElement.find('.mes').last();
-            if (lastMessage.length) {
-                const lastMessagePosition = lastMessage.position().top;
-                position = chatElement.scrollTop() + lastMessagePosition;
-            }
-        }
-
         chatElement.scrollTop(position);
         requestId = null;
     };
@@ -3354,154 +3195,10 @@ function refreshCampaignPlayerChatAvatars() {
     }
 }
 
-/**
- * Substitutes {{macro}} parameters in a string.
- * @param {string} content - The string to substitute parameters in.
- * @param {string} [_name1] - The name of the user. Uses global name1 if not provided.
- * @param {string} [_name2] - The name of the character. Uses global name2 if not provided.
- * @param {string} [_original] - The original message for {{original}} substitution.
- * @param {string} [_group] - The group members list for {{group}} substitution.
- * @param {boolean} [_replaceCharacterCard] - Whether to replace character card macros.
- * @param {Record<string,any>} [additionalMacro] - Additional environment variables for substitution.
- * @param {(x: string) => string} [postProcessFn] - Post-processing function for each substituted macro.
- * @returns {string} The string with substituted parameters.
- */
-export function substituteParamsLegacy(content, _name1, _name2, _original, _group, _replaceCharacterCard = true, additionalMacro = {}, postProcessFn = (x) => x) {
-    if (!content) {
-        return '';
-    }
-
-    // If experimental macro engine is enabled, use it. This code will be cleaned up in the future.
-    if (power_user?.experimental_macro_engine) {
-        return substituteParams(content, {
-            name1Override: _name1,
-            name2Override: _name2,
-            original: _original,
-            groupOverride: _group,
-            replaceCharacterCard: _replaceCharacterCard ?? true,
-            dynamicMacros: additionalMacro ?? {},
-            postProcessFn: postProcessFn ?? ((x) => x),
-        });
-    }
-
-    // Try to roughly detect experimental macro features to show the onboarding if needed.
-    // This does not have to be 100% accurate, only best effort what we can quickly check.
-    // Only do this if the warning wasn't shown yet, to prevent needless regex checks.
-    if (accountStorage.getItem('slash_command_experimental_engine_warning_shown') !== 'true') {
-        let feature = /** @type {string|null} */ (null);
-        if (/{{\s*if/.test(content)) feature = '{{if}} macro';
-        else if (/{{\s*\//.test(content)) feature = 'scoped macro';
-        else if (/{{\s*[!?~#/]/.test(content)) feature = 'macro flags';
-        else if (/{{\s*[.$]/.test(content)) feature = 'variable shorthands';
-        else if (/\{\{(?:(?!\}\}).)*\{\{(?=[\s\S]*?\}\}[\s\S]*?\}\})/.test(content)) feature = 'nested macro';
-        else if (/{{(?:greeting|charFirstMessage)(?:::\d+)?}}/i.test(content)) feature = 'greeting macro';
-
-        if (feature) void onboardingExperimentalMacroEngine(feature);
-    }
-
-    const environment = {};
-
-    if (typeof _original === 'string') {
-        let originalSubstituted = false;
-        environment.original = () => {
-            if (originalSubstituted) {
-                return '';
-            }
-
-            originalSubstituted = true;
-            return _original;
-        };
-    }
-
-    const getGroupValue = (includeMuted) => {
-        if (typeof _group === 'string') {
-            return _group;
-        }
-
-        if (selected_group) {
-            const members = groups.find(x => x.id === selected_group)?.members;
-            /** @type {string[]} */
-            const disabledMembers = groups.find(x => x.id === selected_group)?.disabled_members ?? [];
-            const isMuted = x => includeMuted ? true : !disabledMembers.includes(x);
-            const names = Array.isArray(members)
-                ? members.filter(isMuted).map(m => characters.find(c => c.avatar === m)?.name).filter(Boolean).join(', ')
-                : '';
-            return names;
-        } else {
-            return _name2 ?? name2;
-        }
-    };
-
-    const getNotCharValue = () => {
-        const currentUser = _name1 ?? getChatUserName();
-        const currentSpeaker = _name2 ?? name2;
-
-        // Single character chat
-        if (!selected_group) {
-            return currentUser;
-        }
-
-        // Group chat
-        const members = groups.find(x => x.id === selected_group)?.members;
-
-        if (!Array.isArray(members)) {
-            return currentUser;
-        }
-
-        const memberNames = members
-            .map(m => characters.find(c => c.avatar === m)?.name)
-            .filter(Boolean); // Filter out any null/undefined names
-
-        // Filter out the current speaker and add the user
-        const otherMembers = memberNames.filter(name => name !== currentSpeaker);
-        otherMembers.push(currentUser);
-
-        return otherMembers.join(', ');
-    };
-
-    if (_replaceCharacterCard) {
-        const fields = getCharacterCardFields();
-        environment.charPrompt = fields.system || '';
-        environment.charInstruction = environment.charJailbreak = fields.jailbreak || '';
-        environment.description = fields.description || '';
-        environment.personality = fields.personality || '';
-        environment.scenario = fields.scenario || '';
-        environment.persona = fields.persona || '';
-        environment.mesExamples = () => {
-            const isInstruct = power_user.instruct.enabled && main_api !== 'openai';
-            const mesExamplesArray = parseMesExamples(fields.mesExamples, isInstruct);
-            if (isInstruct) {
-                const instructExamples = formatInstructModeExamples(mesExamplesArray, name1, name2);
-                return instructExamples.join('');
-            }
-            return mesExamplesArray.join('');
-        };
-        environment.mesExamplesRaw = fields.mesExamples || '';
-        environment.charVersion = fields.version || '';
-        environment.char_version = fields.version || '';
-        environment.charDepthPrompt = fields.charDepthPrompt || '';
-        environment.creatorNotes = fields.creatorNotes || '';
-    }
-
-    // Must be substituted last so that they're replaced inside {{description}}
-    environment.user = _name1 ?? getChatUserName();
-    environment.char = _name2 ?? name2;
-    environment.group = environment.charIfNotGroup = getGroupValue(true);
-    environment.groupNotMuted = getGroupValue(false);
-    environment.notChar = getNotCharValue();
-    environment.model = getGeneratingModel();
-
-    if (additionalMacro && typeof additionalMacro === 'object') {
-        Object.assign(environment, additionalMacro);
-    }
-
-    return evaluateMacros(content, environment, postProcessFn);
-}
-
 /** @typedef {import('./scripts/macros/engine/MacroRegistry.js').MacroHandler} MacroHandler */
 
 /**
- * Substitutes {{macros}} in a string using the new macro engine.
+ * Substitutes {{macros}} in a string using the macro engine.
  *
  * This will replace all registered macros and dynamic additional macros as environment context.
  *
@@ -3524,16 +3221,18 @@ export function substituteParams(content, options = {}) {
         content = String(content);
     }
 
-    // Handle legacy signature calls to substituteParams
-    // We'll simply re-route them to a temporary legacy function. In the future, we'll remove this and cleanly build the options object ourselves.
     const isOptionsObject = options && typeof options === 'object' && !Array.isArray(options);
     if (!isOptionsObject) {
-        return substituteParamsLegacy.call(this, ...arguments);
-    }
-
-    // Keep the new macro engine behind a feature switch for now
-    if (!power_user?.experimental_macro_engine) {
-        return substituteParamsLegacy(content, options.name1Override, options.name2Override, options.original, options.groupOverride, options.replaceCharacterCard, options.dynamicMacros, options.postProcessFn);
+        const [, name1Override, name2Override, original, groupOverride, replaceCharacterCard = true, dynamicMacros = {}, postProcessFn = (x) => x] = arguments;
+        options = {
+            name1Override,
+            name2Override,
+            original,
+            groupOverride,
+            replaceCharacterCard: replaceCharacterCard ?? true,
+            dynamicMacros: dynamicMacros ?? {},
+            postProcessFn: postProcessFn ?? ((x) => x),
+        };
     }
 
     const ctx = /** @type {import('./scripts/macros/engine/MacroEnvBuilder.js').MacroEnvRawContext} */ ({
@@ -3548,19 +3247,18 @@ export function substituteParams(content, options = {}) {
     });
 
     const env = MacroEnvBuilder.buildFromRawEnv(ctx);
-    const result = MacroEngine.evaluate(content, env);
-    return result;
+    return MacroEngine.evaluate(content, env);
 }
 
 
 /**
  * Gets stopping sequences for the prompt.
- * @param {boolean} isImpersonate A request is made to impersonate a user
+ * @param {boolean} _isImpersonate Unused legacy parameter
  * @param {boolean} isContinue A request is made to continue the message
  * @param {string} [api] Optional API name to get API-specific stopping sequences for
  * @returns {string[]} Array of stopping strings
  */
-export function getStoppingStrings(isImpersonate, isContinue, api = main_api) {
+export function getStoppingStrings(_isImpersonate, isContinue, api = main_api) {
     // Only custom stop strings apply to Chat Completion
     if (api === 'openai') {
         return getCustomStoppingStrings();
@@ -3571,16 +3269,14 @@ export function getStoppingStrings(isImpersonate, isContinue, api = main_api) {
     if (power_user.context.names_as_stop_strings) {
         const charString = `\n${name2}:`;
         const userString = `\n${name1}:`;
-        result.push(isImpersonate ? charString : userString);
-
         result.push(userString);
 
         if (isContinue && Array.isArray(chat) && chat[chat.length - 1]?.is_user) {
             result.push(charString);
         }
 
-        // Add group members as stopping strings if generating for a specific group member or user. (Allow slash commands to work around name stopping string restrictions)
-        if (selected_group && (name2 || isImpersonate)) {
+        // Add group members as stopping strings if generating for a specific group member.
+        if (selected_group && name2) {
             const group = groups.find(x => x.id === selected_group);
 
             if (group && Array.isArray(group.members)) {
@@ -4302,7 +3998,6 @@ export async function generateRaw({ prompt = '', api = null, instructOverride = 
     // format result, exclude user prompt bias
     const message = cleanUpMessage({
         getMessage: extractMessageFromData(data, api),
-        isImpersonate: false,
         isContinue: false,
         displayIncompleteSentences: true,
         includeUserPromptBias: false,
@@ -4439,12 +4134,8 @@ class TempResponseLength {
  * @returns {Promise<any>} Returns a promise that resolves when the text is done generating.
  */
 export async function Generate(type = 'normal', { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, jsonSchema = null, depth = 0, userInput } = {}, dryRun = false) {
-    if (!dryRun && depth && ['normal', 'regenerate', 'swipe', 'continue', 'impersonate'].includes(type)) {
+    if (!dryRun && depth && ['normal', 'regenerate', 'swipe', 'continue'].includes(type)) {
         throw Object.assign(new Error('Browser-owned foreground generation recursion is retired.'), { code: 'GENERATION_OPTIONS_UNSUPPORTED' });
-    }
-    if (!dryRun && !depth && type === 'impersonate') {
-        return submitServerImpersonation({ automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN,
-            force_chid, signal, quietImage, quietName, jsonSchema, userInput });
     }
     if (!dryRun && !depth && type === 'normal') {
         const sourceView = getChatViewSignal();
@@ -4489,7 +4180,6 @@ export async function Generate(type = 'normal', { automatic_trigger, force_name2
 
     // OpenAI doesn't need instruct mode. Use OAI main prompt instead.
     const isInstruct = power_user.instruct.enabled && main_api !== 'openai';
-    const isImpersonate = type == 'impersonate';
 
     await eventSource.emit(event_types.GENERATION_AFTER_COMMANDS, type, { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage }, dryRun);
 
@@ -4723,10 +4413,6 @@ export async function Generate(type = 'normal', { automatic_trigger, force_name2
         force_name2 = true;
     }
 
-    if (isImpersonate) {
-        force_name2 = false;
-    }
-
     let mesExamplesArray = parseMesExamples(mesExamples, isInstruct);
 
     // Set non-WI AN
@@ -4848,11 +4534,6 @@ export async function Generate(type = 'normal', { automatic_trigger, force_name2
         setExtensionPrompt(inject_ids.STORY_STRING, '', extension_prompt_types.IN_CHAT, 0);
     }
 
-    // Story string rendered, safe to remove
-    if (power_user.strip_examples) {
-        mesExamplesArray = [];
-    }
-
     // Inject all Depth prompts. Chat Completion does it separately
     let injectedIndices = [];
     if (main_api !== 'openai') {
@@ -4900,7 +4581,7 @@ export async function Generate(type = 'normal', { automatic_trigger, force_name2
             chat2[i] = formatMessageHistoryItem(coreChat[j], isInstruct, force_output_sequence.FIRST);
         }
 
-        if (lastUserMessageIndex >= 0 && j === lastUserMessageIndex && isInstruct && !isImpersonate) {
+        if (lastUserMessageIndex >= 0 && j === lastUserMessageIndex && isInstruct) {
             // Reformat with the last input sequence (if any)
             chat2[i] = formatMessageHistoryItem(coreChat[j], isInstruct, force_output_sequence.LAST);
         }
@@ -4942,11 +4623,9 @@ export async function Generate(type = 'normal', { automatic_trigger, force_name2
     }
 
     let oaiMessages = [];
-    let oaiMessageExamples = [];
 
     if (main_api === 'openai') {
         oaiMessages = setOpenAIMessages(coreChat);
-        oaiMessageExamples = setOpenAIMessageExamples(mesExamplesArray);
     }
 
     // hack for regeneration of the first message
@@ -4968,12 +4647,6 @@ export async function Generate(type = 'normal', { automatic_trigger, force_name2
             cyclePrompt,
         ].join('').replace(/\r/gm, '');
         return getTokenCountAsync(encodeString, power_user.token_padding);
-    }
-
-    // Force pinned examples into the context
-    let pinExmString;
-    if (power_user.pin_examples) {
-        pinExmString = examplesString = mesExamplesArray.join('');
     }
 
     // Only add the chat in context if past the greeting message
@@ -5071,28 +4744,18 @@ export async function Generate(type = 'normal', { automatic_trigger, force_name2
     // Estimate how many unpinned example messages fit in the context
     tokenCount = await getMessagesTokenCount();
     let count_exm_add = 0;
-    if (!power_user.pin_examples) {
-        for (let example of mesExamplesArray) {
-            tokenCount += await getTokenCountAsync(example.replace(/\r/gm, ''));
-            examplesString += example;
-            if (tokenCount < this_max_context) {
-                count_exm_add++;
-            } else {
-                break;
-            }
+    for (let example of mesExamplesArray) {
+        tokenCount += await getTokenCountAsync(example.replace(/\r/gm, ''));
+        examplesString += example;
+        if (tokenCount < this_max_context) {
+            count_exm_add++;
+        } else {
+            break;
         }
     }
 
     let mesSend = [];
     console.debug('calling runGenerate');
-
-    if (isContinue) {
-        // Coping mechanism for OAI spacing
-        if (main_api === 'openai' && !cyclePrompt.endsWith(' ')) {
-            cyclePrompt += oai_settings.continue_postfix;
-            continue_mag += oai_settings.continue_postfix;
-        }
-    }
 
     if (!dryRun) {
         is_send_press = true;
@@ -5130,7 +4793,7 @@ export async function Generate(type = 'normal', { automatic_trigger, force_name2
         }
 
         console.debug('--setting Prompt string');
-        mesExmString = pinExmString ?? mesExamplesArray.slice(0, count_exm_add).join('');
+        mesExmString = mesExamplesArray.slice(0, count_exm_add).join('');
 
         if (mesSend.length) {
             mesSend[mesSend.length - 1].message = modifyLastPromptLine(mesSend[mesSend.length - 1].message);
@@ -5173,18 +4836,9 @@ export async function Generate(type = 'normal', { automatic_trigger, force_name2
 
         // Get instruct mode line
         if (isInstruct && !isContinue) {
-            const name = (quiet_prompt && !quietToLoud && !isImpersonate) ? (quietName ?? 'System') : (isImpersonate ? name1 : name2);
+            const name = (quiet_prompt && !quietToLoud) ? (quietName ?? 'System') : name2;
             const isQuiet = quiet_prompt && type == 'quiet';
-            lastMesString += formatInstructModePrompt(name, isImpersonate, promptBias, name1, name2, isQuiet, quietToLoud);
-        }
-
-        // Get non-instruct impersonation line
-        if (!isInstruct && isImpersonate && !isContinue) {
-            const name = name1;
-            if (!lastMesString.endsWith('\n')) {
-                lastMesString += '\n';
-            }
-            lastMesString += name + ':';
+            lastMesString += formatInstructModePrompt(name, false, promptBias, name1, name2, isQuiet, quietToLoud);
         }
 
         // Add character's name
@@ -5281,7 +4935,7 @@ export async function Generate(type = 'normal', { automatic_trigger, force_name2
 
         // Add prompt bias after everything else
         // Always run with continue
-        if (!isInstruct && !isImpersonate) {
+        if (!isInstruct) {
             if (promptBias.trim().length !== 0) {
                 finalMesSend[finalMesSend.length - 1].message +=
                     /\s/.test(finalMesSend[finalMesSend.length - 1].message.slice(-1))
@@ -5383,21 +5037,17 @@ export async function Generate(type = 'normal', { automatic_trigger, force_name2
             break;
         case 'textgenerationwebui': {
             const cfgValues = useCfgPrompt ? { guidanceScale: cfgGuidanceScale, negativePrompt: await getCombinedPrompt(true) } : null;
-            generate_data = await getTextGenGenerationData(finalPrompt, maxLength, isImpersonate, isContinue, cfgValues, type);
+            generate_data = await getTextGenGenerationData(finalPrompt, maxLength, false, isContinue, cfgValues, type);
             break;
         }
         case 'novel': {
             const cfgValues = useCfgPrompt ? { guidanceScale: cfgGuidanceScale } : null;
             const presetSettings = novelai_settings[novelai_setting_names[nai_settings.preset_settings_novel]];
-            generate_data = getNovelGenerationData(finalPrompt, presetSettings, maxLength, isImpersonate, isContinue, cfgValues, type);
+            generate_data = getNovelGenerationData(finalPrompt, presetSettings, maxLength, false, isContinue, cfgValues, type);
             break;
         }
         case 'openai': {
             let [prompt] = await prepareOpenAIMessages({
-                name2: name2,
-                charDescription: description,
-                charPersonality: personality,
-                scenario: scenario,
                 worldInfoBefore: worldInfoBefore,
                 worldInfoAfter: worldInfoAfter,
                 extensionPrompts: extension_prompts,
@@ -5409,7 +5059,6 @@ export async function Generate(type = 'normal', { automatic_trigger, force_name2
                 systemPromptOverride: system,
                 jailbreakPromptOverride: jailbreak,
                 messages: oaiMessages,
-                messageExamples: oaiMessageExamples,
             }, dryRun);
             generate_data = { prompt: prompt };
 
@@ -5441,7 +5090,6 @@ export async function Generate(type = 'normal', { automatic_trigger, force_name2
         kobold_horde_model = extractTitleFromData(data);
         return cleanUpMessage({
             getMessage: extractMessageFromData(data),
-            isImpersonate: false,
             isContinue: false,
             displayIncompleteSentences: !quietToLoud,
         });
@@ -5473,10 +5121,6 @@ export async function Generate(type = 'normal', { automatic_trigger, force_name2
  */
 export function stopGeneration() {
     let stopped = false;
-    if (activeImpersonation) {
-        activeImpersonation.abort();
-        return true;
-    }
     if (activeServerRunId) {
         // Stop remains visible until the server acknowledges cancellation. Never abort another view's run.
         void generationSession.act('stop');
@@ -5565,7 +5209,7 @@ function flushWIInjections() {
 function unblockGeneration(type) {
     // A quiet request can finish while the server still owns a foreground turn.
     const serverOwnsForeground = activeServerRunId && (!generationSession.run?.selectedVariantId || generationSession.run?.mode === 'manual');
-    if (type === 'quiet' && (serverOwnsForeground || activeImpersonation)) {
+    if (type === 'quiet' && serverOwnsForeground) {
         return;
     }
 
@@ -5580,92 +5224,8 @@ export function getNextMessageId(type) {
     return type == 'swipe' ? chat.length - 1 : chat.length;
 }
 
-/**
- * Determines if the message should be auto-continued.
- * @param {string} messageChunk Current message chunk
- * @param {boolean} isImpersonate Is the user impersonation
- * @returns {boolean} Whether the message should be auto-continued
- */
-export function shouldAutoContinue(messageChunk, isImpersonate) {
-    if (!power_user.auto_continue.enabled) {
-        console.debug('Auto-continue is disabled by user.');
-        return false;
-    }
-
-    if (typeof messageChunk !== 'string') {
-        console.debug('Not triggering auto-continue because message chunk is not a string');
-        return false;
-    }
-
-    if (isImpersonate) {
-        console.log('Continue for impersonation is not implemented yet');
-        return false;
-    }
-
-    if (is_send_press) {
-        console.debug('Auto-continue is disabled because a message is currently being sent.');
-        return false;
-    }
-
-    if (abortController && abortController.signal.aborted) {
-        console.debug('Auto-continue is not triggered because the generation was stopped.');
-        return false;
-    }
-
-    if (power_user.auto_continue.target_length <= 0) {
-        console.log('Auto-continue target length is 0, not triggering auto-continue');
-        return false;
-    }
-
-    if (main_api === 'openai' && !power_user.auto_continue.allow_chat_completions) {
-        console.log('Auto-continue for OpenAI is disabled by user.');
-        return false;
-    }
-
-    const textareaText = String($('#send_textarea').val());
-    const USABLE_LENGTH = 5;
-
-    if (textareaText.length > 0) {
-        console.log('Not triggering auto-continue because user input is not empty');
-        return false;
-    }
-
-    if (messageChunk.trim().length > USABLE_LENGTH && chat.length) {
-        const lastMessage = chat[chat.length - 1];
-        const messageLength = getTokenCount(lastMessage.mes);
-        const shouldAutoContinue = messageLength < power_user.auto_continue.target_length;
-
-        if (shouldAutoContinue) {
-            console.log(`Triggering auto-continue. Message tokens: ${messageLength}. Target tokens: ${power_user.auto_continue.target_length}. Message chunk: ${messageChunk}`);
-            return true;
-        } else {
-            console.log(`Not triggering auto-continue. Message tokens: ${messageLength}. Target tokens: ${power_user.auto_continue.target_length}`);
-            return false;
-        }
-    } else {
-        console.log('Last generated chunk was empty, not triggering auto-continue');
-        return false;
-    }
-}
-
-/**
- * Triggers auto-continue if the message meets the criteria.
- * @param {string} messageChunk Current message chunk
- * @param {boolean} isImpersonate Is the user impersonation
- */
-export function triggerAutoContinue(messageChunk, isImpersonate) {
-    if (selected_group) {
-        console.debug('Auto-continue is disabled for group chat');
-        return;
-    }
-
-    if (shouldAutoContinue(messageChunk, isImpersonate)) {
-        $('#option_continue').trigger('click');
-    }
-}
-
 export function getBiasStrings(textareaText, type) {
-    if (type == 'impersonate' || type == 'continue') {
+    if (type == 'continue') {
         return { messageBias: '', promptBias: '', isUserPromptBias: false };
     }
 
@@ -6148,20 +5708,19 @@ export function extractJsonFromData(data, { mainApi = null, chatCompletionSource
  * Formats a message according to user settings
  * @param {object} [options] - Additional options.
  * @param {string} [options.getMessage] The message to clean up
- * @param {boolean} [options.isImpersonate] Whether this is an impersonated message
  * @param {boolean} [options.isContinue] Whether this is a continued message
  * @param {boolean} [options.displayIncompleteSentences] Whether to keep incomplete sentences at the end.
  * @param {array} [options.stoppingStrings] Array of stopping strings.
  * @param {boolean} [options.includeUserPromptBias] Whether to permit prepending the user prompt bias at the beginning.
- * @param {boolean} [options.trimNames] Whether to allow trimming "{{char}}:" or "{{user}}:" from the beginning.
- * @param {boolean} [options.trimWrongNames] Whether to allow deleting responses prefixed by the incorrect name, depending on isImpersonate
+ * @param {boolean} [options.trimNames] Whether to allow trimming "{{char}}:" from the beginning.
+ * @param {boolean} [options.trimWrongNames] Whether to allow deleting responses prefixed by the user name.
  *
  * @returns {string} The formatted message
  */
-export function cleanUpMessage({ getMessage, isImpersonate, isContinue, displayIncompleteSentences = false, stoppingStrings = null, includeUserPromptBias = true, trimNames = true, trimWrongNames = true } = {}) {
+export function cleanUpMessage({ getMessage, isContinue, displayIncompleteSentences = false, stoppingStrings = null, includeUserPromptBias = true, trimNames = true, trimWrongNames = true } = {}) {
     if (arguments.length > 0 && typeof arguments[0] !== 'object') {
         console.trace('cleanUpMessage called with positional arguments. Please use an object instead.');
-        [getMessage, isImpersonate, isContinue, displayIncompleteSentences, stoppingStrings, includeUserPromptBias, trimNames, trimWrongNames] = arguments;
+        [getMessage, , isContinue, displayIncompleteSentences, stoppingStrings, includeUserPromptBias, trimNames, trimWrongNames] = arguments;
     }
 
     if (!getMessage) {
@@ -6172,7 +5731,6 @@ export function cleanUpMessage({ getMessage, isImpersonate, isContinue, displayI
     if (
         includeUserPromptBias &&
         power_user.user_prompt_bias &&
-        !isImpersonate &&
         !isContinue &&
         power_user.user_prompt_bias.length !== 0
     ) {
@@ -6182,7 +5740,7 @@ export function cleanUpMessage({ getMessage, isImpersonate, isContinue, displayI
     // Allow for caching of stopping strings. getStoppingStrings is an expensive function, especially with macros
     // enabled, so for streaming, we call it once and then pass it into each cleanUpMessage call.
     if (!stoppingStrings) {
-        stoppingStrings = getStoppingStrings(isImpersonate, isContinue, main_api);
+        stoppingStrings = getStoppingStrings(false, isContinue, main_api);
     }
 
     for (const stoppingString of stoppingStrings) {
@@ -6197,7 +5755,7 @@ export function cleanUpMessage({ getMessage, isImpersonate, isContinue, displayI
     }
 
     // Regex uses vars, so add before formatting
-    getMessage = getRegexedString(getMessage, isImpersonate ? regex_placement.USER_INPUT : regex_placement.AI_OUTPUT);
+    getMessage = getRegexedString(getMessage, regex_placement.AI_OUTPUT);
 
     if (power_user.collapse_newlines) {
         getMessage = collapseNewlines(getMessage);
@@ -6209,14 +5767,8 @@ export function cleanUpMessage({ getMessage, isImpersonate, isContinue, displayI
     getMessage = getMessage.replace(/[^\S\r\n]+$/gm, '');
 
     if (trimWrongNames) {
-        // If this is an impersonation, delete the entire response if it starts with "{{char}}:"
-        // If this isn't an impersonation, delete the entire response if it starts with "{{user}}:"
-        // Also delete any trailing text that starts with the wrong name.
-        // This only occurs if the corresponding "power_user.allow_nameX_display" is false.
-
-        let wrongName = isImpersonate
-            ? (!power_user.allow_name2_display ? name2 : '')  // char
-            : (!power_user.allow_name1_display ? name1 : '');  // user
+        // Delete the entire response if it starts with "{{user}}:" and trim any trailing text starting with it.
+        const wrongName = name1;
 
         if (wrongName) {
             // If the message starts with the wrong name, delete the entire response
@@ -6255,9 +5807,8 @@ export function cleanUpMessage({ getMessage, isImpersonate, isContinue, displayI
     // Remove instruct sequences leaking to the output
     if (isInstruct && power_user.instruct.sequences_as_stop_strings) {
         const sequences = [
-            { value: power_user.instruct.input_sequence, apply: isImpersonate && isNotEmpty(power_user.instruct.input_sequence) },
-            { value: power_user.instruct.output_sequence, apply: !isImpersonate && isNotEmpty(power_user.instruct.output_sequence) },
-            { value: power_user.instruct.last_output_sequence, apply: !isImpersonate && isNotEmpty(power_user.instruct.last_output_sequence) },
+            { value: power_user.instruct.output_sequence, apply: isNotEmpty(power_user.instruct.output_sequence) },
+            { value: power_user.instruct.last_output_sequence, apply: isNotEmpty(power_user.instruct.last_output_sequence) },
         ];
         for (const seq of sequences.filter(s => s.apply)) {
             seq.value.split('\n').filter(line => line.trim() !== '').forEach(line => { getMessage = getMessage.replaceAll(line, ''); });
@@ -6269,35 +5820,21 @@ export function cleanUpMessage({ getMessage, isImpersonate, isContinue, displayI
         getMessage = cleanGroupMessage(getMessage);
     }
 
-    if (!power_user.allow_name2_display) {
-        const name2Escaped = escapeRegex(name2);
-        getMessage = getMessage.replace(new RegExp(`(^|\n)${name2Escaped}:\\s*`, 'g'), '$1');
-    }
-
-    if (isImpersonate) {
-        getMessage = getMessage.trim();
-    }
+    const name2Escaped = escapeRegex(name2);
+    getMessage = getMessage.replace(new RegExp(`(^|\n)${name2Escaped}:\\s*`, 'g'), '$1');
 
     if (power_user.auto_fix_generated_markdown) {
         getMessage = fixMarkdown(getMessage, false);
     }
 
     if (trimNames) {
-        // If this is an impersonation, trim "{{user}}:" from the beginning
-        // If this isn't an impersonation, trim "{{char}}:" from the beginning.
-        // Only applied when the corresponding "power_user.allow_nameX_display" is false.
-        const nameToTrim2 = isImpersonate
-            ? (!power_user.allow_name1_display ? name1 : '')  // user
-            : (!power_user.allow_name2_display ? name2 : '');  // char
+        // Trim "{{char}}:" from the beginning.
+        const nameToTrim2 = name2;
 
         if (nameToTrim2 && getMessage.startsWith(nameToTrim2 + ':')) {
             getMessage = getMessage.replace(nameToTrim2 + ':', '');
             getMessage = getMessage.trimStart();
         }
-    }
-
-    if (isImpersonate) {
-        getMessage = getMessage.trim();
     }
 
     if (!displayIncompleteSentences && power_user.trim_sentences) {
@@ -7191,12 +6728,9 @@ async function read_avatar_load(input) {
     saveButton.prop('disabled', true);
     try {
         let preview = await getBase64Async(file);
-        let crop;
-        if (!power_user.never_resize_avatars) {
-            const dialog = new Popup(t`Crop narrator portrait`, POPUP_TYPE.CROP, '', { cropImage: String(preview) });
-            preview = await dialog.show();
-            crop = dialog.cropData;
-        }
+        const dialog = new Popup(t`Crop narrator portrait`, POPUP_TYPE.CROP, '', { cropImage: String(preview) });
+        preview = await dialog.show();
+        const crop = dialog.cropData;
 
         if (input.files?.[0] !== file || String($('#avatar_url_pole').val() || '') !== avatar) return;
         if (!preview) {
@@ -7754,8 +7288,6 @@ export async function getSettings(initLoaderHandle = null) {
 
         selected_button = settings.selected_button;
 
-        // TODO: Move me into firstLoadInit when experimental toggle is removed
-        // power_user.experimental_macro_engine
         initMacros();
 
         if (data.enable_extensions) {
@@ -9311,7 +8843,6 @@ export async function createOrEditCharacter() {
             if (saved?.avatar === avatar) $('#avatar_load_preview').attr('src', newThumbnail);
         }
         printCharactersDebounced();
-        favsToHotswap();
     } catch (error) {
         console.error('Could not save narrator:', error);
         toastr.error(t`Could not save the narrator. Check the picture format and try again.`);
@@ -9365,7 +8896,7 @@ export async function swipe(event, direction, { source, repeated, message = chat
 
     const mesId = Number(forceMesId ?? event?.currentTarget?.closest('.mes')?.getAttribute('mesid') ?? messageIndex ?? chat.length - 1);
 
-    if ([SWIPE_SOURCE.DELETE, SWIPE_SOURCE.BACK, SWIPE_SOURCE.AUTO_SWIPE, SWIPE_SOURCE.SLASH_COMMAND, SWIPE_SOURCE.SWIPE_PICKER].includes(source)) {
+    if ([SWIPE_SOURCE.DELETE, SWIPE_SOURCE.BACK, SWIPE_SOURCE.SLASH_COMMAND, SWIPE_SOURCE.SWIPE_PICKER].includes(source)) {
         console.info(`The ${direction} swipe source on message #${mesId} is ${source}, Most checks have been bypassed. `);
     } else {
         //Only show an error if swipes are not hidden and a message is generating.
@@ -9935,22 +9466,8 @@ export async function processDroppedFiles(files, data = new Map()) {
     }
 
     if (avatarFileNames.length > 0) {
-        await importCharactersTags(avatarFileNames);
+        await getCharacters();
         selectImportedChar(avatarFileNames[avatarFileNames.length - 1]);
-    }
-}
-
-/**
- * Imports tags for the given characters
- * @param {string[]} avatarFileNames character avatar filenames whose tags are to import
- */
-async function importCharactersTags(avatarFileNames) {
-    await getCharacters();
-    for (let i = 0; i < avatarFileNames.length; i++) {
-        if (power_user.tag_import_setting !== tag_import_setting.NONE) {
-            const importedCharacter = characters.find(character => character.avatar === avatarFileNames[i]);
-            await importTags(importedCharacter);
-        }
     }
 }
 
@@ -10029,7 +9546,7 @@ async function importCharacter(file, { preserveFileName = '', importTags = false
                 toastr.success(t`Character Created: ${String(data.file_name).replace('.png', '')}`);
             }
             if (importTags) {
-                await importCharactersTags([avatarFileName]);
+                await getCharacters();
                 selectImportedChar(data.file_name);
             }
             return avatarFileName;
@@ -10420,7 +9937,6 @@ export async function doNavbarIconClick() {
         drawer.toggleClass('openDrawer closedDrawer');
 
         if (targetDrawerID === 'right-nav-panel') {
-            favsToHotswap();
             $('#rm_print_characters_block').trigger('scroll');
         }
 
@@ -10567,14 +10083,14 @@ jQuery(async function () {
     $('#send_textarea').on('focusin focus click', () => {
         S_TAPreviouslyFocused = true;
     });
-    $('#send_but, #option_regenerate, #option_continue, #mes_continue, #mes_impersonate').on('click', () => {
+    $('#send_but, #option_regenerate, #option_continue').on('click', () => {
         if (S_TAPreviouslyFocused) {
             $('#send_textarea').trigger('focus');
         }
     });
     $(document).on('click', event => {
         if ($(':focus').attr('id') !== 'send_textarea') {
-            var validIDs = ['options_button', 'send_but', 'mes_impersonate', 'mes_continue', 'send_textarea', 'option_regenerate', 'option_continue'];
+            var validIDs = ['options_button', 'send_but', 'send_textarea', 'option_regenerate', 'option_continue'];
             if (!validIDs.includes($(event.target).attr('id'))) {
                 S_TAPreviouslyFocused = false;
             }
@@ -10603,14 +10119,6 @@ jQuery(async function () {
     $(document).on('click', '.last_mes .swipe_left', async (e, data) => await swipe(e, SWIPE_DIRECTION.LEFT, data));
 
     initCharacterSearch();
-
-    $('#mes_impersonate').on('click', function () {
-        $('#option_impersonate').trigger('click');
-    });
-
-    $('#mes_continue').on('click', function () {
-        $('#option_continue').trigger('click');
-    });
 
     $('#send_but').on('click', function () {
         void userInputGenerateMutex.update().catch(error => {
@@ -10648,12 +10156,6 @@ jQuery(async function () {
         await selectCharacterById(id);
     });
 
-    $(document).on('click', '.bogus_folder_select', function () {
-        const tagId = $(this).attr('tagid');
-        console.debug('Bogus folder clicked', tagId);
-        chooseBogusFolder($(this), tagId);
-    });
-
     const cssAutofit = CSS.supports('field-sizing', 'content');
     if (!cssAutofit) {
         /**
@@ -10679,11 +10181,6 @@ jQuery(async function () {
 
     const chatElementScroll = document.getElementById('chat');
     const chatScrollHandler = function () {
-        if (power_user.waifuMode) {
-            scrollLock = true;
-            return;
-        }
-
         const scrollIsAtBottom = Math.abs(chatElementScroll.scrollHeight - chatElementScroll.clientHeight - chatElementScroll.scrollTop) < 5;
 
         // Resume autoscroll if the user scrolls to the bottom
@@ -11017,10 +10514,6 @@ jQuery(async function () {
             if (is_send_press == false) {
                 await Generate('regenerate', buildOrFillAdditionalArgs());
             }
-        } else if (id == 'option_impersonate') {
-            if (is_send_press == false || fromSlashCommand) {
-                await Generate('impersonate', buildOrFillAdditionalArgs());
-            }
         } else if (id == 'option_continue') {
             if (swipeState == SWIPE_STATE.EDITING) {
                 toastr.warning(t`Confirm the edit to start a generation.`, t`You cannot send a message during a swipe-edit.`);
@@ -11039,12 +10532,10 @@ jQuery(async function () {
         } else if (id == 'option_close_chat') {
             await closeCurrentChat();
         } else if (id === 'option_settings') {
-            //var checkBox = document.getElementById("waifuMode");
             var topBar = document.getElementById('top-bar');
             var topSettingsHolder = document.getElementById('top-settings-holder');
             var divchat = document.getElementById('chat');
 
-            //if (checkBox.checked) {
             if (topBar.style.display === 'none') {
                 topBar.style.display = ''; // or "inline-block" if that's the original display value
                 topSettingsHolder.style.display = ''; // or "inline-block" if that's the original display value
@@ -11058,7 +10549,6 @@ jQuery(async function () {
                 topBar.style.display = 'none';
                 topSettingsHolder.style.display = 'none';
             }
-            //}
         }
         hideMenu();
     });
@@ -11395,7 +10885,7 @@ jQuery(async function () {
         }
 
         if (avatarFileNames.length > 0) {
-            await importCharactersTags(avatarFileNames);
+            await getCharacters();
             selectImportedChar(avatarFileNames[avatarFileNames.length - 1]);
         }
 
@@ -11531,8 +11021,6 @@ jQuery(async function () {
         icon.toggleClass('fa-window-maximize fa-window-restore');
         const drawerContent = $(this).closest('.drawer-content');
         drawerContent.toggleClass('maximized');
-        const drawerId = drawerContent.attr('id');
-        resetMovableStyles(drawerId);
     });
 
     $(document).on('click', '.mes .avatar', function () {
@@ -11543,16 +11031,14 @@ jQuery(async function () {
         const charname = targetAvatarImg.replace('.png', '');
         const isValidCharacter = characters.some(x => x.avatar === decodeURIComponent(targetAvatarImg));
 
-        // Remove existing zoomed avatars for characters that are not the clicked character when moving UI is not enabled
-        if (!power_user.movingUI) {
-            $('.zoomed_avatar').each(function () {
-                const currentForChar = $(this).attr('forChar');
-                if (currentForChar !== charname && typeof currentForChar !== 'undefined') {
-                    console.debug(`Removing zoomed avatar for character: ${currentForChar}`);
-                    $(this).remove();
-                }
-            });
-        }
+        // Remove existing zoomed avatars for other characters
+        $('.zoomed_avatar').each(function () {
+            const currentForChar = $(this).attr('forChar');
+            if (currentForChar !== charname && typeof currentForChar !== 'undefined') {
+                console.debug(`Removing zoomed avatar for character: ${currentForChar}`);
+                $(this).remove();
+            }
+        });
 
         const avatarSrc = (isDataURL(thumbURL) || /^\/?img\/(?:.+)/.test(thumbURL)) ? thumbURL : charsPath + targetAvatarImg;
         if ($(`.zoomed_avatar[forChar="${charname}"]`).length) {
@@ -11567,7 +11053,6 @@ jQuery(async function () {
             newElement.attr('forChar', charname);
             newElement.attr('id', `zoomFor_${charname}`);
             newElement.addClass('draggable');
-            newElement.find('.drag-grabber').attr('id', `zoomFor_${charname}header`);
 
             $('body').append(newElement);
             newElement.fadeIn(animation_duration);
@@ -11578,22 +11063,13 @@ jQuery(async function () {
                 if (isValidPersona) {
                     const personaSrc = getUserAvatar(targetAvatarImg);
                     zoomedAvatarImgElement.attr('src', personaSrc);
-                    zoomedAvatarImgElement.attr('data-izoomify-url', personaSrc);
                 } else {
                     zoomedAvatarImgElement.attr('src', thumbURL);
-                    zoomedAvatarImgElement.attr('data-izoomify-url', thumbURL);
                 }
             } else if (messageElement.attr('is_user') == 'false') { //handle char avatars
                 zoomedAvatarImgElement.attr('src', avatarSrc);
-                zoomedAvatarImgElement.attr('data-izoomify-url', avatarSrc);
             }
-            loadMovingUIState();
             $(`.zoomed_avatar[forChar="${charname}"]`).css('display', 'flex');
-            dragElement(newElement);
-
-            if (power_user.zoomed_avatar_magnification) {
-                $('.zoomed_avatar_container').izoomify();
-            }
 
             $('.zoomed_avatar, .zoomed_avatar .dragClose').on('click touchend', (e) => {
                 if (e.target.closest('.dragClose')) {

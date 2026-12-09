@@ -182,13 +182,6 @@ function isGeneratingSwipe(messageId) {
     return $(`#chat .mes[mesid="${messageId}"] .mes_text`).text() === '...';
 }
 
-async function translateImpersonate() {
-    const sendTextArea = $('#send_textarea');
-    const text = sendTextArea.val().toString();
-    const translatedText = await translate(text, extension_settings.translate.target_language);
-    sendTextArea.val(translatedText);
-}
-
 /**
  * Translates the contents of an incoming message.
  * @param {string | number} messageId Message ID
@@ -700,7 +693,6 @@ const handleIncomingMessage = createEventHandler(async (messageId) => {
     await translateIncomingMessage(messageId);
 }, () => shouldTranslate(incomingTypes));
 const handleOutgoingMessage = createEventHandler(translateOutgoingMessage, () => shouldTranslate(outgoingTypes));
-const handleImpersonateReady = createEventHandler(translateImpersonate, () => shouldTranslate(incomingTypes));
 const handleMessageEdit = createEventHandler(translateMessageEdit, () => true);
 const handleMessageReasoningEdit = createEventHandler(translateMessageReasoningEdit, () => true);
 const handleMessageReasoningDelete = createEventHandler(removeReasoningDisplayText, () => true);
@@ -768,7 +760,6 @@ export async function init() {
     eventSource.makeFirst(event_types.CHARACTER_MESSAGE_RENDERED, handleIncomingMessage);
     eventSource.makeFirst(event_types.USER_MESSAGE_RENDERED, handleOutgoingMessage);
     eventSource.on(event_types.MESSAGE_SWIPED, handleIncomingMessage);
-    eventSource.on(event_types.IMPERSONATE_READY, handleImpersonateReady);
     eventSource.on(event_types.MESSAGE_UPDATED, handleMessageEdit);
     eventSource.on(event_types.MESSAGE_REASONING_EDITED, handleMessageReasoningEdit);
     eventSource.on(event_types.MESSAGE_REASONING_DELETED, handleMessageReasoningDelete);

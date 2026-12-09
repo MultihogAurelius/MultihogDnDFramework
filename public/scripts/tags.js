@@ -7,7 +7,6 @@ import {
     menu_type,
     entitiesFilter,
     printCharactersDebounced,
-    buildAvatarList,
     eventSource,
     event_types,
     DEFAULT_PRINT_TIMEOUT,
@@ -32,15 +31,8 @@ import { accountStorage } from './util/AccountStorage.js';
 import { enumTypes, SlashCommandEnumValue } from './slash-commands/SlashCommandEnumValue.js';
 
 export {
-    TAG_FOLDER_TYPES,
-    TAG_FOLDER_DEFAULT_TYPE,
     tags,
     tag_map,
-    filterByTagState,
-    isBogusFolder,
-    isBogusFolderOpen,
-    chooseBogusFolder,
-    getTagBlock,
     loadTagsSettings,
     printTagFilters,
     getTagsList,
@@ -58,7 +50,6 @@ const CHARACTER_FILTER_SELECTOR = '#rm_characters_block .rm_tag_filter';
 const GROUP_FILTER_SELECTOR = '#rm_group_add_members_header ~ .rm_tag_controls .rm_tag_filter';
 const GROUP_MEMBERS_FILTER_SELECTOR = '#rm_group_members_header ~ .rm_tag_controls .rm_tag_filter';
 const TAG_TEMPLATE = $('#tag_template .tag');
-const FOLDER_TEMPLATE = $('#bogus_folder_template .bogus_folder_select');
 const VIEW_TAG_TEMPLATE = $('#tag_view_template .tag_view_item');
 
 /**
@@ -154,9 +145,6 @@ function filterActionableTagsForGroupContext(actionTags) {
         if (tag.id === ACTIONABLE_TAGS.FAV.id) {
             return true;
         }
-        if (tag.id === ACTIONABLE_TAGS.FOLDER.id) {
-            return false;
-        }
         // Show utility buttons (VIEW, HINT, UNFILTER)
         return true;
     });
@@ -164,7 +152,6 @@ function filterActionableTagsForGroupContext(actionTags) {
 
 const ACTIONABLE_FILTER_STORAGE_KEYS = Object.freeze({
     FAV: 'TagFilterState_FAV',
-    FOLDER: 'TagFilterState_FOLDER',
 });
 
 /**
@@ -266,7 +253,6 @@ export const tag_sort_mode = {
  */
 const ACTIONABLE_TAGS = {
     FAV: { id: '1', sort_order: 1, name: 'Show only favorites', color: 'rgba(255, 255, 0, 0.5)', filter_state: undefined, action: filterByFav, icon: 'fa-solid fa-star', class: 'filterByFavorites' },
-    FOLDER: { id: '4', sort_order: 3, name: 'Show only folders', color: 'rgba(120, 120, 120, 0.5)', filter_state: undefined, action: filterByFolder, icon: 'fa-solid fa-folder-plus', class: 'filterByFolder' },
     VIEW: { id: '2', sort_order: 4, name: 'Manage tags', color: 'rgba(150, 100, 100, 0.5)', action: onViewTagsListClick, icon: 'fa-solid fa-gear', class: 'manageTags' },
     HINT: { id: '3', sort_order: 5, name: 'Show Tag List', color: 'rgba(150, 100, 100, 0.5)', action: onTagListHintClick, icon: 'fa-solid fa-tags', class: 'showTagList' },
     UNFILTER: { id: '5', sort_order: 6, name: 'Clear all filters', action: onClearAllFiltersClick, icon: 'fa-solid fa-filter-circle-xmark', class: 'clearAllFilters' },
@@ -274,11 +260,10 @@ const ACTIONABLE_TAGS = {
 
 /**
  * Map of tag IDs to their corresponding filter types.
- * Used for actionable tags (Favorites and Folders).
+ * Used for actionable tags.
  */
 const TAG_ID_TO_FILTER_TYPE = new Map([
     [ACTIONABLE_TAGS.FAV.id, FILTER_TYPES.FAV],
-    [ACTIONABLE_TAGS.FOLDER.id, FILTER_TYPES.FOLDER],
 ]);
 
 /** @type {{[key: string]: Tag}} An optional list of actionables that can be utilized by extensions */
@@ -296,31 +281,9 @@ const DEFAULT_TAGS = [
 ];
 
 /**
- * @typedef FolderType Bogus folder type
- * @property {string} icon - The icon as a string representation / character
- * @property {string} class - The class to apply to the folder type element
- * @property {string} [fa_icon] - Optional font-awesome icon class representing the folder type element
- * @property {string} [tooltip] - Optional tooltip for the folder type element
- * @property {string} [color] - Optional color for the folder type element
- * @property {string} [size] - A string representation of the size that the folder type element should be
- */
-
-/**
- * @type {{ OPEN: FolderType, CLOSED: FolderType, NONE: FolderType, [key: string]: FolderType }}
- * The list of all possible tag folder types
- */
-const TAG_FOLDER_TYPES = {
-    OPEN: { icon: '✔', class: 'folder_open', fa_icon: 'fa-folder-open', tooltip: 'Open Folder (Show all characters even if not selected)', color: 'green', size: '1' },
-    CLOSED: { icon: '👁', class: 'folder_closed', fa_icon: 'fa-eye-slash', tooltip: 'Closed Folder (Hide all characters unless selected)', color: 'lightgoldenrodyellow', size: '0.7' },
-    NONE: { icon: '✕', class: 'no_folder', tooltip: 'No Folder', color: 'red', size: '1' },
-};
-const TAG_FOLDER_DEFAULT_TYPE = 'NONE';
-
-/**
  * @typedef {object} Tag - Object representing a tag
  * @property {string} id - The id of the tag (As a kind of has string. This is used whenever the tag is referenced or linked, as the name might change)
  * @property {string} name - The name of the tag
- * @property {string} [folder_type] - The bogus folder type of this tag (based on `TAG_FOLDER_TYPES`)
  * @property {string} [filter_state] - The saved state of the filter chosen of this tag (based on `FILTER_STATES`)
  * @property {number} [sort_order] - A custom integer representing the sort order if tags are sorted
  * @property {string} [color] - The background color of the tag
@@ -354,173 +317,7 @@ let tag_map = {};
 let expanded_tags_cache = [];
 
 /**
- * Applies the basic filter for the current state of the tags and their selection on an entity list.
- * @param {Array<Object>} entities List of entities for display, consisting of tags, characters and groups.
- * @param {Object} param1 Optional parameters, explained below.
- * @param {Boolean} [param1.globalDisplayFilters] When enabled, applies the final filter for the global list. Icludes filtering out entities in closed/hidden folders and empty folders.
- * @param {Object} [param1.subForEntity] When given an entity, the list of entities gets filtered specifically for that one as a "sub list", filtering out other tags, elements not tagged for this and hidden elements.
- * @param {Boolean} [param1.filterHidden] Optional switch with which filtering out hidden items (from closed folders) can be disabled.
- * @returns The filtered list of entities
- */
-function filterByTagState(entities, { globalDisplayFilters = false, subForEntity = undefined, filterHidden = true } = {}) {
-    const filterData = structuredClone(entitiesFilter.getFilterData(FILTER_TYPES.TAG));
-
-    entities = entities.filter(entity => {
-        if (entity.type === 'tag') {
-            // Remove folders that are already filtered on
-            if (filterData.selected.includes(entity.id) || filterData.excluded.includes(entity.id)) {
-                return false;
-            }
-        }
-
-        return true;
-    });
-
-    if (globalDisplayFilters) {
-        // Prepare some data for caching and performance
-        const closedFolders = entities.filter(x => x.type === 'tag' && TAG_FOLDER_TYPES[x.item.folder_type] === TAG_FOLDER_TYPES.CLOSED);
-
-        entities = entities.filter(entity => {
-            // Hide entities that are in a closed folder, unless that one is opened
-            if (filterHidden && entity.type !== 'tag' && closedFolders.some(f => entitiesFilter.isElementTagged(entity, f.id) && !filterData.selected.includes(f.id))) {
-                return false;
-            }
-
-            // Hide folders that have 0 visible sub entities after the first filtering round, unless we are inside a search via search term.
-            // Then we want to display folders that mach too, even if the chars inside don't match the search.
-            if (entity.type === 'tag') {
-                return entity.entities.length > 0 || entitiesFilter.getFilterData(FILTER_TYPES.SEARCH);
-            }
-
-            return true;
-        });
-    }
-
-    if (subForEntity !== undefined && subForEntity.type === 'tag') {
-        entities = filterTagSubEntities(subForEntity.item, entities, { filterHidden: filterHidden });
-    }
-
-    return entities;
-}
-
-/**
- * Filter a a list of entities based on a given tag, returning all entities that represent "sub entities"
- *
- * @param {Tag} tag - The to filter the entities for
- * @param {object[]} entities - The list of possible entities (tag, group, folder) that should get filtered
- * @param {object} param2 - optional parameteres
- * @param {boolean} [param2.filterHidden] - Whether hidden entities should be filtered out too
- * @returns {object[]} The filtered list of entities that apply to the given tag
- */
-function filterTagSubEntities(tag, entities, { filterHidden = true } = {}) {
-    const filterData = structuredClone(entitiesFilter.getFilterData(FILTER_TYPES.TAG));
-
-    const closedFolders = entities.filter(x => x.type === 'tag' && TAG_FOLDER_TYPES[x.item.folder_type] === TAG_FOLDER_TYPES.CLOSED);
-
-    entities = entities.filter(sub => {
-        // Filter out all tags and and all who isn't tagged for this item
-        if (sub.type === 'tag' || !entitiesFilter.isElementTagged(sub, tag.id)) {
-            return false;
-        }
-
-        // Hide entities that are in a closed folder, unless the closed folder is opened or we display a closed folder
-        if (filterHidden && sub.type !== 'tag' && TAG_FOLDER_TYPES[tag.folder_type] !== TAG_FOLDER_TYPES.CLOSED && closedFolders.some(f => entitiesFilter.isElementTagged(sub, f.id) && !filterData.selected.includes(f.id))) {
-            return false;
-        }
-
-        return true;
-    });
-
-    return entities;
-}
-
-/**
- * Indicates whether a given tag is defined as a folder. Meaning it's neither undefined nor 'NONE'.
- *
- * @param {Tag} tag - The tag to check
- * @returns {boolean} Whether it's a tag folder
- */
-function isBogusFolder(tag) {
-    return tag?.folder_type !== undefined && tag.folder_type !== TAG_FOLDER_DEFAULT_TYPE;
-}
-
-/**
- * Retrieves all currently open bogus folders
- *
- * @return {Tag[]} An array of open bogus folders
- */
-function getOpenBogusFolders() {
-    return entitiesFilter.getFilterData(FILTER_TYPES.TAG)?.selected
-        .map(tagId => tags.find(x => x.id === tagId))
-        .filter(isBogusFolder) ?? [];
-}
-
-/**
- * Indicates whether a user is currently in a bogus folder
- *
- * @returns {boolean} If currently viewing a folder
- */
-function isBogusFolderOpen() {
-    return getOpenBogusFolders().length > 0;
-}
-
-/**
- * Function to be called when a specific tag/folder is chosen to "drill down".
- *
- * @param {*} source The jQuery element clicked when choosing the folder
- * @param {string} tagId The tag id that is behind the chosen folder
- * @param {boolean} remove Whether the given tag should be removed (otherwise it is added/chosen)
- */
-function chooseBogusFolder(source, tagId, remove = false) {
-    // If we are here via the 'back' action, we implicitly take the last filtered folder as one to remove
-    const isBack = tagId === 'back';
-    if (isBack) {
-        const drilldown = $(source).closest('#rm_characters_block').find('.rm_tag_bogus_drilldown');
-        const lastTag = drilldown.find('.tag:last').last();
-        tagId = lastTag.attr('id');
-        remove = true;
-    }
-
-    // Instead of manually updating the filter conditions, we just "click" on the filter tag
-    // We search inside which filter block we are located in and use that one
-    const FILTER_SELECTOR = ($(source).closest('#rm_characters_block') ?? $(source).closest('#rm_group_chats_block')).find('.rm_tag_filter');
-    const tagElement = $(FILTER_SELECTOR).find(`.tag[id=${tagId}]`);
-
-    toggleTagThreeState(tagElement, { stateOverride: !remove ? FILTER_STATES.SELECTED : DEFAULT_FILTER_STATE, simulateClick: true });
-}
-
-/**
- * Builds the tag block for the specified item.
- *
- * @param {Tag} tag The tag item
- * @param {any[]} entities The list ob sub items for this tag
- * @param {number} hidden A count of how many sub items are hidden
- * @param {boolean} isUseless Whether the tag is useless (should be displayed greyed out)
- * @returns The html for the tag block
- */
-function getTagBlock(tag, entities, hidden = 0, isUseless = false) {
-    let count = entities.length;
-
-    const tagFolder = TAG_FOLDER_TYPES[tag.folder_type];
-
-    const template = FOLDER_TEMPLATE.clone();
-    template.addClass(tagFolder.class);
-    template.attr({ 'tagid': tag.id, 'id': `BogusFolder${tag.id}` });
-    template.find('.avatar').css({ 'background-color': tag.color, 'color': tag.color2 }).attr('title', `[Folder] ${tag.name}`);
-    template.find('.ch_name').text(tag.name).attr('title', `[Folder] ${tag.name}`);
-    template.find('.bogus_folder_hidden_counter').text(hidden > 0 ? `${hidden} hidden` : '');
-    template.find('.bogus_folder_counter').text(`${count} ` + (count != 1 ? t`characters` : t`character`));
-    template.find('.bogus_folder_icon').addClass(tagFolder.fa_icon);
-    if (isUseless) template.addClass('useless');
-
-    // Fill inline character images
-    buildAvatarList(template.find('.bogus_folder_avatars_block'), entities);
-
-    return template;
-}
-
-/**
- * Common logic for applying actionable tag filters (Favorites, Groups, Folders).
+ * Common logic for applying actionable tag filters (Favorites).
  * Persists state to storage for all filter contexts.
  * @param {FilterHelper} filterHelper - Instance of FilterHelper class
  * @param {object} tag - The actionable tag object
@@ -582,21 +379,6 @@ function determineTagFilterState(filterHelper, tag, isFilterActionable) {
  */
 function filterByFav(filterHelper) {
     applyActionableTagFilter.call(this, filterHelper, ACTIONABLE_TAGS.FAV, FILTER_TYPES.FAV, ACTIONABLE_FILTER_STORAGE_KEYS.FAV);
-}
-
-/**
- * Applies the "only folder" filter to the character list.
- * @param {FilterHelper} filterHelper Instance of FilterHelper class.
- */
-function filterByFolder(filterHelper) {
-    if (!power_user.bogus_folders) {
-        $('#bogus_folders').prop('checked', true).trigger('input');
-        onViewTagsListClick();
-        flashHighlight($('#tag_view_list .tag_as_folder, #tag_view_list .tag_folder_indicator'));
-        return;
-    }
-
-    applyActionableTagFilter.call(this, filterHelper, ACTIONABLE_TAGS.FOLDER, FILTER_TYPES.FOLDER, ACTIONABLE_FILTER_STORAGE_KEYS.FOLDER);
 }
 
 function loadTagsSettings(settings) {
@@ -997,22 +779,20 @@ async function handleTagImport(character, { importSetting = null } = {}) {
     const existingTags = getExistingTags(importTags);
     const newTags = importTags.filter(t => !existingTags.some(existingTag => existingTag.name.toLowerCase() === t.toLowerCase()))
         .map(newTag);
-    const folderTags = getOpenBogusFolders();
 
-    // Choose the setting for this dialog. First check override, then saved setting or finally use "ASK".
-    const setting = importSetting ? importSetting :
-        Object.values(tag_import_setting).find(setting => setting === power_user.tag_import_setting) ?? tag_import_setting.ASK;
+    // Choose the setting for this dialog. First check override, otherwise default to NONE.
+    const setting = importSetting ? importSetting : tag_import_setting.NONE;
 
     switch (setting) {
         case tag_import_setting.ALL:
-            return [...existingTags, ...newTags, ...folderTags].map(t => t.name);
+            return [...existingTags, ...newTags].map(t => t.name);
         case tag_import_setting.ONLY_EXISTING:
-            return [...existingTags, ...folderTags].map(t => t.name);
+            return existingTags.map(t => t.name);
         case tag_import_setting.ASK: {
-            if (!existingTags.length && !newTags.length && !folderTags.length) {
+            if (!existingTags.length && !newTags.length) {
                 return [];
             }
-            return await showTagImportPopup(character, existingTags, newTags, folderTags);
+            return await showTagImportPopup(character, existingTags, newTags);
         }
         case tag_import_setting.NONE:
             return [];
@@ -1026,21 +806,14 @@ async function handleTagImport(character, { importSetting = null } = {}) {
  * @param {Character} character - The character
  * @param {Tag[]} existingTags - List of existing tags
  * @param {Tag[]} newTags - List of new tags
- * @param {Tag[]} folderTags - List of tags in the current folder
  * @returns {Promise<string[]>} Array of strings representing the tags to import
  */
-async function showTagImportPopup(character, existingTags, newTags, folderTags) {
+async function showTagImportPopup(character, existingTags, newTags) {
     /** @type {{[key: string]: import('./popup.js').CustomPopupButton}} */
     const importButtons = {
         NONE: { result: 2, text: 'Import None' },
         ALL: { result: 3, text: 'Import All' },
         EXISTING: { result: 4, text: 'Import Existing' },
-    };
-    const buttonSettingsMap = {
-        [POPUP_RESULT.AFFIRMATIVE]: tag_import_setting.ASK,
-        [importButtons.NONE.result]: tag_import_setting.NONE,
-        [importButtons.ALL.result]: tag_import_setting.ALL,
-        [importButtons.EXISTING.result]: tag_import_setting.ONLY_EXISTING,
     };
 
     const popupContent = $(await renderTemplateAsync('charTagImport', { charName: character.name }));
@@ -1048,26 +821,10 @@ async function showTagImportPopup(character, existingTags, newTags, folderTags) 
     // Print tags after popup is shown, so that events can be added
     printTagList(popupContent.find('#import_existing_tags_list'), { tags: existingTags, tagOptions: { removable: true, removeAction: tag => removeFromArray(existingTags, tag) } });
     printTagList(popupContent.find('#import_new_tags_list'), { tags: newTags, tagOptions: { removable: true, removeAction: tag => removeFromArray(newTags, tag) } });
-    printTagList(popupContent.find('#import_folder_tags_list'), { tags: folderTags, tagOptions: { removable: true, removeAction: tag => removeFromArray(folderTags, tag) } });
-
-    if (folderTags.length === 0) popupContent.find('#folder_tags_block').hide();
-
-    function onCloseRemember(/** @type {Popup} */ popup) {
-        if (popup.result && popup.inputResults.get('import_remember_option')) {
-            const setting = buttonSettingsMap[popup.result];
-            if (!setting) return;
-            power_user.tag_import_setting = setting;
-            $('#tag_import_setting').val(power_user.tag_import_setting);
-            saveSettingsDebounced();
-            console.log('Remembered tag import setting:', Object.entries(tag_import_setting).find(x => x[1] === setting)[0], setting);
-        }
-    }
 
     const result = await callGenericPopup(popupContent, POPUP_TYPE.TEXT, null, {
         wider: true, okButton: 'Import', cancelButton: true,
         customButtons: Object.values(importButtons),
-        customInputs: [{ id: 'import_remember_option', label: 'Remember my choice', tooltip: 'Remember the chosen import option\nIf anything besides \'Cancel\' is selected, this dialog will not show up anymore.\nTo change this, go to the settings and modify "Tag Import Option".\n\nIf the "Import" option is chosen, the global setting will stay on "Ask".' }],
-        onClose: onCloseRemember,
     });
     if (!result) {
         return [];
@@ -1076,9 +833,9 @@ async function showTagImportPopup(character, existingTags, newTags, folderTags) 
     switch (result) {
         case POPUP_RESULT.AFFIRMATIVE: // Default 'Import' option where it imports all selected
         case importButtons.ALL.result:
-            return [...existingTags, ...newTags, ...folderTags].map(t => t.name);
+            return [...existingTags, ...newTags].map(t => t.name);
         case importButtons.EXISTING.result:
-            return [...existingTags, ...folderTags].map(t => t.name);
+            return existingTags.map(t => t.name);
         case importButtons.NONE.result:
         default:
             return [];
@@ -1136,7 +893,6 @@ function newTag(tagName) {
     return {
         id: uuidv4(),
         name: tagName,
-        folder_type: TAG_FOLDER_DEFAULT_TYPE,
         filter_state: DEFAULT_FILTER_STATE,
         sort_order: Math.max(0, ...tags.map(t => t.sort_order)) + 1,
         is_hidden_on_character_card: false,
@@ -1210,7 +966,7 @@ function printTagList(element, { tags = undefined, addTag = undefined, forEntity
 
     // Functions to determine tag properties
     const isFilterActive = (/** @type {Tag} */ tag) => tag.filter_state && !isFilterState(tag.filter_state, FILTER_STATES.UNDEFINED);
-    const shouldPrintTag = (/** @type {Tag} */ tag) => isBogusFolder(tag) || isFilterActive(tag);
+    const shouldPrintTag = (/** @type {Tag} */ tag) => isFilterActive(tag);
 
     // Calculating the number of tags to print
     const mandatoryPrintTagsCount = printableTags.filter(shouldPrintTag).length;
@@ -1395,11 +1151,6 @@ function loadFilterStatesForContext(filterHelper, storagePrefix) {
         filterHelper.setFilterData(FILTER_TYPES.FAV, favState, true);
     }
 
-    const folderState = readState(`${storagePrefix}_${ACTIONABLE_FILTER_STORAGE_KEYS.FOLDER}`);
-    if (folderState) {
-        filterHelper.setFilterData(FILTER_TYPES.FOLDER, folderState, true);
-    }
-
     // Load regular tag filter states
     const tagFilterData = filterHelper.getFilterData(FILTER_TYPES.TAG);
     for (const tag of tags) {
@@ -1503,9 +1254,8 @@ function printTagFilters(type = tag_filter_type.character) {
 
     $(FILTER_SELECTOR).empty();
 
-    // Print all action tags. (Rework 'Folder' button to some kind of onboarding if no folders are enabled yet)
+    // Print all action tags.
     let actionTags = Object.values(ACTIONABLE_TAGS);
-    actionTags.find(x => x == ACTIONABLE_TAGS.FOLDER).name = power_user.bogus_folders ? 'Show only folders' : 'Enable \'Tags as Folder\'\n\nAllows characters to be grouped in folders by their assigned tags.\nTags have to be explicitly chosen as folder to show up.\n\nClick here to start';
 
     // For group contexts, filter actionable tags to only show relevant ones
     if (isGroupContext(type)) {
@@ -1553,15 +1303,6 @@ function printTagFilters(type = tag_filter_type.character) {
 
     printTagList($(FILTER_SELECTOR), { empty: false, tags: tagsToDisplay, tagOptions: { isFilter: true, isGeneralList: true }, inactiveTags: inactiveTags });
 
-
-    // Print bogus folder navigation
-    const bogusDrilldown = $(FILTER_SELECTOR).siblings('.rm_tag_bogus_drilldown');
-    bogusDrilldown.empty();
-    if (power_user.bogus_folders && bogusDrilldown.length > 0) {
-        const navigatedTags = getOpenBogusFolders();
-        printTagList(bogusDrilldown, { tags: navigatedTags, tagOptions: { removable: true } });
-    }
-
     // Don't call runTagFilters here - it would overwrite the loaded filter states with the DOM state.
     // The visual state (CSS classes) already matches the filter helper state set by loadFilterStatesForContext.
     // runTagFilters is only needed when user clicks a tag (handled in onTagFilterClick).
@@ -1602,13 +1343,6 @@ function onTagRemoveClick(event) {
     // If we have a custom remove action, we are not executing anything here in the default handler
     if (tagElement.attr('custom-remove-action')) {
         console.debug('Custom remove action', tagId);
-        return;
-    }
-
-    // Check if we are inside the drilldown. If so, we call remove on the bogus folder
-    if ($(this).closest('.rm_tag_bogus_drilldown').length > 0) {
-        console.debug('Bogus drilldown remove', tagId);
-        chooseBogusFolder($(this), tagId, true);
         return;
     }
 
@@ -1689,7 +1423,7 @@ export function createTagInput(inputSelector, listSelector, tagListOptions = {})
 async function onViewTagsListClick() {
     const html = $(document.createElement('div'));
     html.attr('id', 'tag_view_list');
-    html.append(await renderTemplateAsync('tagManagement', { bogus_folders: power_user.bogus_folders }));
+    html.append(await renderTemplateAsync('tagManagement'));
 
     const tagContainer = $('<div class="tag_view_list_tags ui-sortable"></div>');
     html.append(tagContainer);
@@ -1989,13 +1723,8 @@ function appendViewTagToList(list, tag, count) {
     template.find('.tag_view_name').css('background-color', tag.color);
     template.find('.tag_view_name').css('color', tag.color2);
 
-    const tagAsFolderId = tag.id + '-tag-folder';
     const colorPickerId = tag.id + '-tag-color';
     const colorPicker2Id = tag.id + '-tag-color2';
-
-    if (!power_user.bogus_folders) {
-        template.find('.tag_as_folder').hide();
-    }
 
     const primaryColorPicker = $('<toolcool-color-picker></toolcool-color-picker>')
         .addClass('tag-color')
@@ -2009,8 +1738,6 @@ function appendViewTagToList(list, tag, count) {
         .append($('<div class="fas fa-link fa-xs link_icon right_menu_button" title="Link to theme color"></div>'));
     template.find('.tag_view_color_picker[data-value="color2"]').append(secondaryColorPicker)
         .append($('<div class="fas fa-link fa-xs link_icon right_menu_button" title="Link to theme color"></div>'));
-
-    template.find('.tag_as_folder').attr('id', tagAsFolderId);
 
     primaryColorPicker.on('change', (evt) => onTagColorize(evt, (tag, color) => tag.color = color, 'background-color'));
     secondaryColorPicker.on('change', (evt) => onTagColorize(evt, (tag, color) => tag.color2 = color, 'color'));
@@ -2053,43 +1780,6 @@ function appendViewTagToList(list, tag, count) {
             }
         }
     });
-
-    updateDrawTagFolder(template, tag);
-}
-
-function onTagAsFolderClick() {
-    const element = $(this).closest('.tag_view_item');
-    const id = element.attr('id');
-    const tag = tags.find(x => x.id === id);
-
-    // Cycle through folder types
-    const types = Object.keys(TAG_FOLDER_TYPES);
-    const currentTypeIndex = types.indexOf(tag.folder_type);
-    tag.folder_type = types[(currentTypeIndex + 1) % types.length];
-
-    updateDrawTagFolder(element, tag);
-
-    // If folder display has changed, we have to redraw the character list, otherwise this folders state would not change
-    printCharactersDebounced();
-    saveSettingsDebounced();
-}
-
-function updateDrawTagFolder(element, tag) {
-    const tagFolder = TAG_FOLDER_TYPES[tag.folder_type] || TAG_FOLDER_TYPES[TAG_FOLDER_DEFAULT_TYPE];
-    const folderElement = element.find('.tag_as_folder');
-
-    // Update css class and remove all others
-    Object.keys(TAG_FOLDER_TYPES).forEach(x => {
-        folderElement.toggleClass(TAG_FOLDER_TYPES[x].class, TAG_FOLDER_TYPES[x] === tagFolder);
-    });
-
-    // Draw/update css attributes for this class
-    folderElement.attr('title', tagFolder.tooltip);
-    folderElement.attr('data-i18n', '[title]' + tagFolder.tooltip);
-    const indicator = folderElement.find('.tag_folder_indicator');
-    indicator.text(tagFolder.icon);
-    indicator.css('color', tagFolder.color);
-    indicator.css('font-size', `calc(var(--mainFontSize) * ${tagFolder.size})`);
 }
 
 async function onTagDeleteClick() {
@@ -2179,7 +1869,6 @@ function onTagColorize(evt, setColor, cssProperty) {
 
 const debouncedTagColoring = debounce((tagId, cssProperty, newColor) => {
     $(`.tag[id="${tagId}"]`).css(cssProperty, newColor);
-    $(`.bogus_folder_select[tagid="${tagId}"] .avatar`).css(cssProperty, newColor);
 }, debounce_timeout.quick);
 
 function onTagListHintClick() {
@@ -2767,7 +2456,6 @@ export function initTags() {
         onViewTagsListClick();
     });
     $(document).on('click', '.tag_delete', onTagDeleteClick);
-    $(document).on('click', '.tag_as_folder', onTagAsFolderClick);
     $(document).on('input', '.tag_view_name', onTagRenameInput);
     $(document).on('click', '.tag_view_create', onTagCreateClick);
     $(document).on('click', '.tag_view_backup', onTagsBackupClick);

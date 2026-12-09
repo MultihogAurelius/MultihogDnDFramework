@@ -259,11 +259,6 @@ hr {
     flex: 0 0 auto;
 }
 
-.openai-inline-summary {
-    opacity: 0.75;
-    font-weight: normal;
-}
-
 .openai-subcontrol {
     margin-top: 4px;
     margin-left: 6px;

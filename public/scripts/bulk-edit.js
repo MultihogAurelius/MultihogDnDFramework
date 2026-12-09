@@ -89,7 +89,7 @@ function enableBulkSelect() {
         });
         $(el).prepend(checkbox);
     });
-    $('#rm_print_characters_block.group_overlay_mode_select .bogus_folder_select, #rm_print_characters_block.group_overlay_mode_select .group_select')
+    $('#rm_print_characters_block.group_overlay_mode_select .group_select')
         .addClass('disabled');
 
     $('#rm_print_characters_block').addClass('bulk_select');
@@ -104,7 +104,7 @@ function enableBulkSelect() {
  */
 function disableBulkSelect() {
     $('.bulk_select_checkbox').remove();
-    $('#rm_print_characters_block.group_overlay_mode_select .bogus_folder_select, #rm_print_characters_block.group_overlay_mode_select .group_select')
+    $('#rm_print_characters_block.group_overlay_mode_select .group_select')
         .removeClass('disabled');
     $('#rm_print_characters_block').removeClass('bulk_select');
 }

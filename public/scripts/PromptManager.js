@@ -31,6 +31,14 @@ function debouncePromise(func, delay) {
 
 const DEFAULT_DEPTH = 4;
 const DEFAULT_ORDER = 100;
+const REMOVED_PROMPT_IDENTIFIERS = new Set([
+    'charDescription',
+    'charPersonality',
+    'personaDescription',
+    'dialogueExamples',
+    'scenario',
+    'enhanceDefinitions',
+]);
 
 /**
  * @enum {number}
@@ -301,10 +309,6 @@ export class PromptCollection {
 class PromptManager {
     get promptSources() {
         return {
-            charDescription: t`Character Description`,
-            charPersonality: t`Character Personality`,
-            scenario: t`Character Scenario`,
-            personaDescription: t`Persona Description`,
             worldInfoBefore: t`World Info (↑Char)`,
             worldInfoAfter: t`World Info (↓Char)`,
         };
@@ -315,7 +319,6 @@ class PromptManager {
             'main',
             'nsfw',
             'jailbreak',
-            'enhanceDefinitions',
         ];
 
         this.overridablePrompts = [
@@ -343,7 +346,6 @@ class PromptManager {
                 main: '',
                 nsfw: '',
                 jailbreak: '',
-                enhanceDefinitions: '',
             },
         };
 
@@ -538,10 +540,6 @@ class PromptManager {
                     prompt.name = 'Jailbreak Prompt';
                     prompt.content = this.configuration.defaultPrompts.jailbreak;
                     prompt.forbid_overrides = false;
-                    break;
-                case 'enhanceDefinitions':
-                    prompt.name = 'Enhance Definitions';
-                    prompt.content = this.configuration.defaultPrompts.enhanceDefinitions;
                     break;
             }
 
@@ -1003,8 +1001,17 @@ class PromptManager {
      * @returns {void}
      */
     sanitizeServiceSettings() {
-        this.serviceSettings.prompts = this.serviceSettings.prompts ?? [];
+        this.serviceSettings.prompts = (this.serviceSettings.prompts ?? []).filter(
+            prompt => prompt && !REMOVED_PROMPT_IDENTIFIERS.has(prompt.identifier),
+        );
         this.serviceSettings.prompt_order = this.serviceSettings.prompt_order ?? [];
+        this.serviceSettings.prompt_order.forEach(list => {
+            if (Array.isArray(list?.order)) {
+                list.order = list.order.filter(
+                    entry => entry && !REMOVED_PROMPT_IDENTIFIERS.has(entry.identifier),
+                );
+            }
+        });
 
         if ('global' === this.configuration.promptOrder.strategy) {
             const dummyCharacter = { id: this.configuration.promptOrder.dummyId };
@@ -1081,10 +1088,6 @@ class PromptManager {
     isPromptEditAllowed(prompt) {
         if (prompt.identifier === 'main' && getManagedMainSlot()) return false;
         const forceEditPrompts = [
-            'charDescription',
-            'charPersonality',
-            'scenario',
-            'personaDescription',
             'worldInfoBefore',
             'worldInfoAfter',
         ];
@@ -1099,15 +1102,10 @@ class PromptManager {
     isPromptToggleAllowed(prompt) {
         if (prompt.identifier === 'main' && getManagedMainSlot()) return false;
         const forceTogglePrompts = [
-            'charDescription',
-            'charPersonality',
-            'scenario',
-            'personaDescription',
             'worldInfoBefore',
             'worldInfoAfter',
             'main',
             'chatHistory',
-            'dialogueExamples',
         ];
         return prompt.marker && !forceTogglePrompts.includes(prompt.identifier) ? false : !this.configuration.toggleDisabled.includes(prompt.identifier);
     }
@@ -1339,23 +1337,6 @@ class PromptManager {
         textarea.title = derived?.error || (derived ? 'This prompt comes from the System Prompt Control Room. Enable Custom System Prompt mode to edit it here.' : '');
 
         return elementId;
-    }
-
-    /**
-     * Checks if a given name is accepted by OpenAi API
-     * @link https://platform.openai.com/docs/api-reference/chat/create
-     *
-     * @param name
-     * @returns {boolean}
-     */
-    isValidName(name) {
-        const regex = /^[a-zA-Z0-9_]{1,64}$/;
-
-        return regex.test(name);
-    }
-
-    sanitizeName(name) {
-        return name.replace(/[^a-zA-Z0-9_]/g, '_').substring(0, 64);
     }
 
     /**
@@ -1872,6 +1853,8 @@ class PromptManager {
             throw new Error('Prompt order strategy not supported.');
         }
 
+        this.sanitizeServiceSettings();
+
         toastr.success(t`Prompt import complete.`);
         this.saveServiceSettings().then(() => this.render());
     }
@@ -2024,12 +2007,6 @@ const chatCompletionDefaultPrompts = {
             'identifier': 'nsfw',
         },
         {
-            'identifier': 'dialogueExamples',
-            'name': 'Chat Examples',
-            'system_prompt': true,
-            'marker': true,
-        },
-        {
             'name': 'Post-History Instructions',
             'system_prompt': true,
             'role': 'system',
@@ -2054,38 +2031,6 @@ const chatCompletionDefaultPrompts = {
             'system_prompt': true,
             'marker': true,
         },
-        {
-            'identifier': 'enhanceDefinitions',
-            'role': 'system',
-            'name': 'Enhance Definitions',
-            'content': 'If you have more knowledge of {{char}}, add to the character\'s lore and personality to enhance them but keep the Character Sheet\'s definitions absolute.',
-            'system_prompt': true,
-            'marker': false,
-        },
-        {
-            'identifier': 'charDescription',
-            'name': 'Char Description',
-            'system_prompt': true,
-            'marker': true,
-        },
-        {
-            'identifier': 'charPersonality',
-            'name': 'Char Personality',
-            'system_prompt': true,
-            'marker': true,
-        },
-        {
-            'identifier': 'scenario',
-            'name': 'Scenario',
-            'system_prompt': true,
-            'marker': true,
-        },
-        {
-            'identifier': 'personaDescription',
-            'name': 'Persona Description',
-            'system_prompt': true,
-            'marker': true,
-        },
     ],
 };
 
@@ -2103,35 +2048,11 @@ const promptManagerDefaultPromptOrder = [
         'enabled': true,
     },
     {
-        'identifier': 'personaDescription',
-        'enabled': true,
-    },
-    {
-        'identifier': 'charDescription',
-        'enabled': true,
-    },
-    {
-        'identifier': 'charPersonality',
-        'enabled': true,
-    },
-    {
-        'identifier': 'scenario',
-        'enabled': true,
-    },
-    {
-        'identifier': 'enhanceDefinitions',
-        'enabled': false,
-    },
-    {
         'identifier': 'nsfw',
         'enabled': true,
     },
     {
         'identifier': 'worldInfoAfter',
-        'enabled': true,
-    },
-    {
-        'identifier': 'dialogueExamples',
         'enabled': true,
     },
     {

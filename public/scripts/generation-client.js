@@ -1,7 +1,7 @@
 import { getChatIdentity, getChatViewSignal, setLoadedChatIdentity } from './chat-state-client.js';
 import { listGenerationProfiles } from './multihog/generation-profile-client.js';
 import { isCombatMemoActive } from './multihog/combat-state.js';
-import { readCompletionModel, supportsCompletionLogprobs } from './multihog/completion-model.js';
+import { readCompletionModel } from './multihog/completion-model.js';
 import { flushNativeSettingsSource } from './native-settings-source.js';
 
 const TERMINAL_STATUSES = new Set(['finalized', 'failed', 'aborted', 'barrier_failed']);
@@ -172,9 +172,6 @@ export function buildGenerationProfileDraft(connection = {}) {
         if (connection.mediaCapabilities?.audio === true) config.inlineAudio = true;
         if (connection.mediaCapabilities?.video === true && mapping.provider === 'openrouter') config.inlineVideo = true;
     }
-    if (connection.power_user?.request_token_probabilities === true && supportsCompletionLogprobs(mapping.provider, model)) {
-        config.tokenProbabilities = true;
-    }
     if (mapping.provider === 'custom') {
         try {
             const url = new URL(endpoint);
@@ -203,7 +200,6 @@ export function buildGenerationProfileDraft(connection = {}) {
         min_p: 'min_p_openai',
         top_a: 'top_a_openai',
         repetition_penalty: 'repetition_penalty_openai',
-        seed: 'seed',
     };
     for (const [target, sourceKey] of Object.entries(samplerFields)) {
         const value = settings[sourceKey];
@@ -501,7 +497,7 @@ function numericSetting(source, key) {
 const SERVER_REASONING_EFFORTS = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
 const COMPLETION_SAMPLER_KEYS = Object.freeze([
     'temp_openai', 'openai_max_tokens', 'pres_pen_openai', 'freq_pen_openai', 'top_p_openai',
-    'top_k_openai', 'min_p_openai', 'top_a_openai', 'repetition_penalty_openai', 'seed',
+    'top_k_openai', 'min_p_openai', 'top_a_openai', 'repetition_penalty_openai',
     'reasoning_effort', 'show_thoughts', 'openrouter_providers', 'openrouter_allow_fallbacks',
 ]);
 const PRESET_SAMPLER_NAMES = Object.freeze({
@@ -538,11 +534,12 @@ export function normalizeServerReasoningEffort(value) {
 /** Apply a sampler preset without changing provider, model, endpoint or credentials. */
 export function applyCompletionPreset(baseConfig = {}, preset = {}) {
     const config = structuredClone(baseConfig);
+    delete config.seed;
     const fields = {
         temperature: 'temp_openai', max_tokens: 'openai_max_tokens',
         presence_penalty: 'pres_pen_openai', frequency_penalty: 'freq_pen_openai',
         top_p: 'top_p_openai', top_k: 'top_k_openai', min_p: 'min_p_openai',
-        top_a: 'top_a_openai', repetition_penalty: 'repetition_penalty_openai', seed: 'seed',
+        top_a: 'top_a_openai', repetition_penalty: 'repetition_penalty_openai',
     };
     for (const [target, source] of Object.entries(fields)) {
         const value = numericSetting(preset, source);

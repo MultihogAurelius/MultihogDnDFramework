@@ -18,8 +18,6 @@ body:not(.tts) #ttsExtensionNarrateAll {
     display: none;
 }
 
-body.no-hotswap .hotswap,
-body.no-hotswap .hotswap~hr,
 body.no-timer .mes_timer,
 body.no-timestamps .timestamp,
 body.no-tokenCount .tokenCounterDisplay,
@@ -27,12 +25,6 @@ body.no-mesIDDisplay .mesIDDisplay,
 body.no-modelIcons .icon-svg,
 body.hideChatAvatars .mesAvatarWrapper .avatar {
     display: none !important;
-}
-
-body.no-hotswap #CharListButtonAndHotSwaps .flex-container {
-    flex-wrap: nowrap;
-    align-items: flex-end;
-    flex-flow: row;
 }
 
 body.hideChatAvatars .last_mes:not(.smallSysMes) {
@@ -68,7 +60,6 @@ body.charListGrid #rm_print_characters_block {
     align-content: flex-start;
 }
 
-body.charListGrid #rm_print_characters_block .bogus_folder_select,
 body.charListGrid #rm_print_characters_block .character_select,
 body.charListGrid #rm_print_characters_block .group_select,
 #user_avatar_block.gridView .avatar-container {
@@ -86,13 +77,10 @@ body.charListGrid #rm_print_characters_block .character_name_block {
     margin-bottom: 0;
 }
 
-body.charListGrid #rm_print_characters_block .bogus_folder_select .ch_name,
-body.charListGrid #rm_print_characters_block .bogus_folder_select .bogus_folder_counter,
 body.charListGrid #rm_print_characters_block .character_select .ch_name,
 body.charListGrid #rm_print_characters_block .group_select .ch_name,
 body.charListGrid #rm_print_characters_block .group_select .group_select_counter,
 #user_avatar_block.gridView .avatar-container .ch_name,
-#user_avatar_block.gridView .avatar-container .bogus_folder_counter,
 #user_avatar_block.gridView .avatar-container .group_select_counter,
 #user_avatar_block.gridView .avatar-container .ch_additional_info {
     width: 100%;
@@ -101,7 +89,6 @@ body.charListGrid #rm_print_characters_block .group_select .group_select_counter
     font-size: calc(var(--mainFontSize) * .8);
 }
 
-body.charListGrid #rm_print_characters_block .bogus_folder_select .character_name_block,
 body.charListGrid #rm_print_characters_block .character_select .character_name_block,
 body.charListGrid #rm_print_characters_block .group_select .group_name_block,
 #user_avatar_block.gridView .avatar-container .character_name_block {
@@ -109,7 +96,6 @@ body.charListGrid #rm_print_characters_block .group_select .group_name_block,
     flex-direction: column;
 }
 
-body.charListGrid #rm_print_characters_block .bogus_folder_select .character_select_container,
 body.charListGrid #rm_print_characters_block .character_select .character_select_container,
 body.charListGrid #rm_print_characters_block .group_select .group_select_container,
 #user_avatar_block.gridView .avatar-container .character_select_container,
@@ -135,16 +121,10 @@ body.charListGrid #rm_print_characters_block .group_select .group_name_block {
 body.charListGrid #rm_print_characters_block .ch_description,
 body.charListGrid #rm_print_characters_block .tags_inline,
 body.charListGrid #rm_print_characters_block .group_select_block_list,
-body.charListGrid #rm_print_characters_block .ch_avatar_url,
 body.charListGrid #rm_print_characters_block .character_version,
 body.charListGrid #rm_print_characters_block .character_name_block_sub_line,
-#user_avatar_block.gridView .avatar-container .ch_description,
-body.charListGrid #rm_print_characters_block .bogus_folder_select_back .bogus_folder_back_placeholder {
+#user_avatar_block.gridView .avatar-container .ch_description {
     display: none;
-}
-
-body.charListGrid #rm_print_characters_block .bogus_folder_select_back .avatar {
-    display: flex !important;
 }
 
 /* Hack for keeping the spacing */
@@ -162,8 +142,7 @@ body.charListGrid #rm_print_characters_block .ch_additional_info {
 /*big avatars mode page-wide changes*/
 
 body.big-avatars .character_select .avatar,
-body.big-avatars .group_select .avatar,
-body.big-avatars .bogus_folder_select .avatar {
+body.big-avatars .group_select .avatar {
     flex: unset;
 }
 
@@ -200,10 +179,6 @@ body.big-avatars .avatar img {
     object-position: center;
     border: 1px solid var(--SmartThemeBorderColor);
     border-radius: calc(var(--avatar-base-border-radius) * var(--big-avatar-border-factor));
-}
-
-body.big-avatars .bogus_folder_select_back .bogus_folder_back_placeholder {
-    width: calc(var(--avatar-base-width) * var(--big-avatar-width-factor));
 }
 
 body:not(.big-avatars) .avatar_collage {
@@ -384,77 +359,6 @@ body.no-blur #send_form {
     background-color: var(--SmartThemeBlurTintColor) !important;
 }
 
-/* wAIfu mode*/
-
-body.waifuMode #top-bar {
-    border-radius: 0 0 20px 20px;
-    border: 1px solid var(--SmartThemeBorderColor);
-}
-
-body.waifuMode #sheld {
-    height: 40vh;
-    height: 40dvh;
-    top: calc(100% - 40vh);
-    bottom: 0;
-}
-
-body.waifuMode #chat {
-    border-top: 1px solid var(--SmartThemeBorderColor);
-    border-radius: 20px 20px 0 0;
-}
-
-body.waifuMode #expression-wrapper {
-    justify-content: center;
-}
-
-body.waifuMode .expression-holder {
-    max-height: 90vh;
-    max-width: 90vw;
-    height: 90vh;
-    width: fit-content;
-    bottom: 0;
-    filter: drop-shadow(2px 2px 2px #51515199);
-    z-index: 2;
-    margin: 0 auto;
-    left: 0;
-    right: 0;
-}
-
-body.waifuMode .zoomed_avatar {
-    min-width: 100px;
-    min-height: 100px;
-    max-height: 90vh;
-    max-width: 90vh;
-    width: calc((100vw - var(--sheldWidth)) /2);
-    position: absolute;
-    padding: 0;
-    filter: drop-shadow(2px 2px 2px #51515199);
-    z-index: 29;
-    overflow: hidden;
-    display: none;
-    left: 0;
-    right: 0;
-    margin: 0 auto;
-    top: 50px;
-    aspect-ratio: 2 / 3;
-    height: auto;
-}
-
-/* movingUI*/
-
-body.movingUI .drag-grabber {
-    display: inline;
-}
-
-body.movingUI #sheld,
-body.movingUI .drawer-content,
-body.movingUI #expression-holder,
-body.movingUI .zoomed_avatar,
-body.movingUI .draggable,
-body.movingUI #floatingPrompt {
-    resize: both;
-}
-
 #expression-image.default,
 #expression-holder:has(.default) {
     height: 120px;
@@ -493,19 +397,6 @@ label[for="trim_spaces"]:has(input:checked) i.warning {
 label[for="trim_spaces"]:not(:has(input:checked)) small {
     color: var(--warning);
     opacity: 1;
-}
-
-#claude_function_prefill_warning {
-    display: none;
-    color: red;
-    font-weight: bold;
-}
-
-#openai_settings:has(#openai_function_calling:checked):has(#claude_assistant_prefill:not(:placeholder-shown), #claude_assistant_impersonation:not(:placeholder-shown)) #claude_function_prefill_warning {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    margin: 10px 0;
 }
 
 #mistralai_other_models:empty {
@@ -548,10 +439,6 @@ label[for="bind_preset_to_connection"]:has(input:checked) {
 }
 
 #request_images_block:has(#openai_request_images:not(:checked)) #request_images_settings {
-    display: none;
-}
-
-#openai_settings:has(#openai_function_calling:not(:checked)) #tool_call_recurse_limit_block {
     display: none;
 }
 

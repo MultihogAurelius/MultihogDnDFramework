@@ -1,5 +1,4 @@
 import { composeNarratorMessages } from '../../public/scripts/multihog/prompt-snapshot.js';
-import { supportsCompletionLogprobs } from '../../public/scripts/multihog/completion-model.js';
 import { OPENROUTER_HEADERS } from '../constants.js';
 import { SECRET_KEYS } from '../secret-keys.js';
 import { color, getConfigValue } from '../util.js';
@@ -157,7 +156,7 @@ export function resolveProviderEndpoint(profile) {
     return url;
 }
 
-export function buildProviderRequest({ profile, secrets = {}, messages, tools = [], stream, responseFormat, purpose }) {
+export function buildProviderRequest({ profile, secrets = {}, messages, tools = [], stream, responseFormat }) {
     const snapshot = asObject(profile);
     const config = asObject(snapshot.config);
     const url = resolveProviderEndpoint(snapshot);
@@ -188,7 +187,7 @@ export function buildProviderRequest({ profile, secrets = {}, messages, tools = 
     if (responseFormat) body.response_format = responseFormat;
     else if (config.response_format) body.response_format = config.response_format;
     if (config.provider) body.provider = config.provider;
-    for (const key of ['presence_penalty', 'frequency_penalty', 'top_p', 'top_k', 'min_p', 'top_a', 'repetition_penalty', 'seed']) {
+    for (const key of ['presence_penalty', 'frequency_penalty', 'top_p', 'top_k', 'min_p', 'top_a', 'repetition_penalty']) {
         if (config[key] != null && Number.isFinite(Number(config[key]))) body[key] = Number(config[key]);
     }
     if (String(snapshot.provider || '').toLowerCase() === 'openrouter') {
@@ -199,10 +198,6 @@ export function buildProviderRequest({ profile, secrets = {}, messages, tools = 
     }
     const requestTools = tools.length ? tools : (Array.isArray(config.tools) ? config.tools : []);
     if (requestTools.length) body.tools = requestTools;
-    if (purpose === 'narrator' && config.tokenProbabilities === true && supportsCompletionLogprobs(snapshot.provider, model)) {
-        body.logprobs = true;
-        body.top_logprobs = 5;
-    }
     if (body.stream && String(snapshot.provider || '').toLowerCase() === 'openai') body.stream_options = { include_usage: true };
     return {
         url,
@@ -263,22 +258,6 @@ function completionEvents(message, finishReason) {
 
 function redactCompletionEvent(event, secrets) {
     return Object.fromEntries(Object.entries(event).map(([key, value]) => [key, key === 'type' ? value : redactSecrets(value, secrets)]));
-}
-
-function tokenProbabilityEvent(choice, secrets) {
-    const content = choice?.logprobs?.content;
-    if (!Array.isArray(content)) return null;
-    const tokens = content.slice(0, 4097).flatMap(entry => {
-        const { token, logprob, top_logprobs } = asObject(entry);
-        if (typeof token !== 'string' || token.length > 256 || !Number.isFinite(logprob)) return [];
-        const candidates = Array.isArray(top_logprobs) ? top_logprobs.slice(0, 5) : [];
-        const topLogprobs = candidates.filter(candidate => typeof candidate?.token === 'string'
-            && candidate.token.length <= 256 && Number.isFinite(candidate.logprob))
-            .map(candidate => [candidate.token, candidate.logprob]);
-        if (!topLogprobs.some(([candidate]) => candidate === token)) topLogprobs.push([token, logprob]);
-        return [{ token, topLogprobs }];
-    });
-    return tokens.length ? { type: 'token_probabilities', tokens: redactSecrets(tokens, secrets) } : null;
 }
 
 function parseSseFrame(frame) {
@@ -541,8 +520,6 @@ export function createProviderDispatcher({
                     }
                     const message = payload?.choices?.[0]?.message || {};
                     completed = true;
-                    const probabilities = prepared.body.logprobs && tokenProbabilityEvent(payload.choices[0], secrets);
-                    if (probabilities) yield probabilities;
                     for (const event of completionEvents(message, payload?.choices?.[0]?.finish_reason)) yield redactCompletionEvent(event, secrets);
                     return;
                 }
@@ -566,8 +543,6 @@ export function createProviderDispatcher({
                         return;
                     }
                     verifyCompletionPayload(payload, secrets);
-                    const probabilities = prepared.body.logprobs && tokenProbabilityEvent(payload?.choices?.[0], secrets);
-                    if (probabilities) yield probabilities;
                     const delta = payload?.choices?.[0]?.delta || {};
                     const deltaText = extractCompletionText(delta.content);
                     if (deltaText) {

@@ -15,10 +15,6 @@ import {
 } from '../script.js';
 import { t } from './i18n.js';
 import { autoSelectInstructPreset } from './instruct-mode.js';
-
-import {
-    power_user,
-} from './power-user.js';
 import { getEventSourceStream } from './sse-stream.js';
 import { getSortableDelay, versionCompare } from './utils.js';
 
@@ -78,9 +74,7 @@ const KOBOLDCPP_ORDER = [6, 0, 1, 3, 4, 2, 5];
 export function formatKoboldUrl(value) {
     try {
         const url = new URL(value);
-        if (!power_user.relaxed_api_urls) {
-            url.pathname = '/api';
-        }
+        url.pathname = '/api';
         return url.toString();
     } catch {
         // Just using URL as a validation check

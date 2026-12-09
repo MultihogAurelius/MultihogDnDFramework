@@ -14,7 +14,6 @@
     "border_color": "rgba(80, 80, 80, 0.89)",
     "font_scale": 1,
     "fast_ui_mode": false,
-    "waifuMode": false,
     "avatar_style": 0,
     "chat_display": 1,
     "noShadows": false,
@@ -27,10 +26,7 @@
     "message_token_count_enabled": false,
     "expand_message_actions": false,
     "enableZenSliders": false,
-    "enableLabMode": false,
-    "hotswap_enabled": true,
     "custom_css": "",
-    "bogus_folders": true,
     "reduced_motion": false,
     "compact_input_area": true
 }

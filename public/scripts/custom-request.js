@@ -437,7 +437,6 @@ export class ChatCompletionService {
             reverse_proxy,
             proxy_password,
             custom_prompt_post_processing,
-            use_sysprompt: true,
             ...props,
         };
 
@@ -505,7 +504,6 @@ export class ChatCompletionService {
         const reader = eventStream.readable.getReader();
         return async function* streamData() {
             let text = '';
-            const swipes = [];
             const state = { reasoning: '', images: [], signature: '', toolSignatures: {} };
             while (true) {
                 const { done, value } = await reader.read();
@@ -519,14 +517,9 @@ export class ChatCompletionService {
                     chatCompletionSource: data.chat_completion_source,
                     overrideShowThoughts: true,
                 });
-                if (Array.isArray(parsed?.choices) && parsed?.choices?.[0]?.index > 0) {
-                    const swipeIndex = parsed.choices[0].index - 1;
-                    swipes[swipeIndex] = (swipes[swipeIndex] || '') + reply;
-                } else {
-                    text += reply;
-                }
+                text += reply;
 
-                yield { text, swipes: swipes, state };
+                yield { text, swipes: [], state };
             }
         };
     }
@@ -579,9 +572,6 @@ export class ChatCompletionService {
 
         // apply preset overrides
         preset = { ...preset, ...overridePreset };
-
-        // Fix any fields before converting to settings
-        preset.bias_preset_selected = preset.bias_presets !== undefined ? preset.bias_preset_selected : undefined;  // presets might have bias_preset_selected but not bias_presets, but settings need both or neither.
 
         // Convert from preset to ChatCompletionSettings
         const settings = structuredClone(oai_settings);

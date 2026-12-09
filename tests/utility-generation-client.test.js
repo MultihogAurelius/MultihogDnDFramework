@@ -15,7 +15,7 @@ describe('utility generation browser client', () => {
 
     test('cancellation during queue acknowledgement still cancels the acknowledged server job', async () => {
         const controller = new AbortController(), urls = [];
-        await expect(runUtilityGeneration({ callerId: 'native-impersonation', purpose: 'Player Message Draft',
+        await expect(runUtilityGeneration({ callerId: 'theme-wizard', purpose: 'Theme Wizard',
             profileId: 'profile-1', expectedProfileRevision: 1, signal: controller.signal,
             fetchImpl: async url => {
                 urls.push(url);

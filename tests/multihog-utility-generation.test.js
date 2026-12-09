@@ -85,32 +85,6 @@ describe('server-owned utility generation', () => {
         expect(JSON.stringify(run.providerAccounting)).not.toContain('secret-value');
     });
 
-    test('impersonation freezes persona, chat and prefix without writing messages or campaign state', async () => {
-        const seeded = chats.commitChat({ chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
-            mutationId: 'impersonation-context', operations: [
-                { type: 'metadata.replace', metadata: { persona_name: 'Player Sera' } },
-                { type: 'message.append', payload: { name: 'Narrator', mes: 'The bell rings.' } },
-            ] });
-        const before = chats.getChat(chat.chatId);
-        const request = { callerId: 'native-impersonation', purpose: 'Player Message Draft', scope: 'campaign',
-            chatId: chat.chatId, expectedChatRevision: seeded.revision, expectedGlobalRevision: 0, expectedCampaignRevision: 0,
-            profileId: profile.id, expectedProfileRevision: profile.revision, intent: { kind: 'chat-impersonation', prefix: 'I ask ' },
-            tools: [], policy: {}, mutationId: 'queue-impersonation' };
-        expect(() => multihog.queueUtilityRun({ ...request, intent: { ...request.intent, messages: ['forged'] } })).toThrow();
-        expect(() => multihog.queueUtilityRun({ ...request, expectedChatRevision: seeded.revision - 1 })).toThrow();
-        const queued = multihog.queueUtilityRun(request);
-        expect(multihog.queueUtilityRun(request).runId).toBe(queued.runId);
-        const frozen = multihog.getUtilityRun(queued.runId);
-        expect(frozen.messages[0].content).toContain('Player Sera');
-        expect(frozen.messages).toContainEqual({ role: 'assistant', content: 'The bell rings.' });
-        expect(frozen.messages.at(-1).content).toContain('I ask ');
-        const provider = { async *dispatch() { yield { type: 'delta', text: 'I ask about the bell.' }; yield { type: 'done', finishReason: 'stop' }; } };
-        await new GenerationCoordinator(multihog, { chats, directories, provider, readSecret: () => 'secret-value' }).waitForIdle();
-        expect(multihog.getUtilityRun(queued.runId)).toMatchObject({ status: 'succeeded', output: { content: 'I ask about the bell.' } });
-        expect(chats.getChat(chat.chatId).messages).toEqual(before.messages);
-        expect(chats.getChat(chat.chatId).revision).toBe(before.revision);
-    });
-
     function moduleRequest(overrides = {}) {
         return { ...themeRequest(), callerId: 'ui-stock-module-ai', purpose: 'Stock Module Editor', scope: 'campaign',
             chatId: chat.chatId, expectedChatRevision: chat.revision, expectedCampaignRevision: 0,

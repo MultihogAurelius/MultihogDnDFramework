@@ -17,14 +17,3 @@ export function readCompletionModel(settings = {}) {
     if (source === 'openrouter' && model === 'OR_Website') return null;
     return typeof model === 'string' ? model : '';
 }
-
-const LOGPROBS_PROVIDERS = new Set(['openai', 'openrouter', 'custom', 'deepseek', 'xai', 'aimlapi', 'chutes']);
-
-/** Match the native Chat Completion opt-in for providers supported by the durable runtime. */
-export function supportsCompletionLogprobs(provider, model) {
-    if (!LOGPROBS_PROVIDERS.has(provider)) return false;
-    if (provider !== 'openai' && provider !== 'openrouter') return true;
-    return !/^(?:openai\/)?o[134]/.test(model)
-        && !/gpt-(?:4\.5|5)/.test(model)
-        && !(model.includes('gpt') && model.includes('vision'));
-}

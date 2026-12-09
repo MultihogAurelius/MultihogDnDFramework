@@ -9,8 +9,6 @@ import {
 } from '../../../script.js';
 import { groups, selected_group } from '../../group-chats.js';
 import { loadFileToDocument, delay, getBase64Async, getSanitizedFilename, saveBase64AsFile, getFileExtension, getVideoThumbnail, clamp } from '../../utils.js';
-import { loadMovingUIState } from '../../power-user.js';
-import { dragElement } from '../../RossAscends-mods.js';
 import { SlashCommandParser } from '../../slash-commands/SlashCommandParser.js';
 import { SlashCommand } from '../../slash-commands/SlashCommand.js';
 import { ARGUMENT_TYPE, SlashCommandNamedArgument } from '../../slash-commands/SlashCommandArgument.js';
@@ -266,12 +264,6 @@ async function initGallery(items, url) {
         await initGallery(newItems, url);
     });
 
-    const resizeHandler = function () {
-        gallery.nanogallery2('resize');
-    };
-
-    eventSource.on('resizeUI', resizeHandler);
-
     eventSource.once(event_types.CHAT_CHANGED, function () {
         gallery.closest('#gallery').remove();
     });
@@ -279,7 +271,6 @@ async function initGallery(items, url) {
     eventSource.once(CUSTOM_GALLERY_REMOVED_EVENT, function () {
         gallery.nanogallery2('destroy');
         dragDropHandler.destroy();
-        eventSource.removeListener('resizeUI', resizeHandler);
     });
 
     // Set dropzone height to be the same as the parent
@@ -380,7 +371,6 @@ async function makeMovable(url) {
     newElement.css({ 'background-color': 'var(--SmartThemeBlurTintColor)', 'opacity': 0 });
     newElement.attr('forChar', id);
     newElement.attr('id', id);
-    newElement.find('.drag-grabber').attr('id', `${id}header`);
     const dragTitle = newElement.find('.dragTitle');
     dragTitle.addClass('flex-container justifySpaceBetween alignItemsBaseline');
     const titleText = document.createElement('span');
@@ -546,9 +536,7 @@ async function makeMovable(url) {
 
     $('#movingDivs').append(newElement);
 
-    loadMovingUIState();
     $(`.draggable[forChar="${id}"]`).css('display', 'block');
-    dragElement(newElement);
     newElement.transition({
         opacity: 1,
         duration: animation_duration,
@@ -676,24 +664,13 @@ function makeDragImg(id, url) {
             closeButton.id = `${uniqueId}close`;
             closeButton.dataset.relatedId = uniqueId;
         }
-
-        // Find the .drag-grabber and set its matching unique ID
-        const dragGrabber = draggableElem.querySelector('.drag-grabber');
-        if (dragGrabber) {
-            dragGrabber.id = `${uniqueId}header`; // appending _header to make it match the parent's unique ID
-        }
     }
 
     // Step 3: Attach it to the movingDivs container
     document.getElementById('movingDivs').appendChild(newElement);
 
-    // Step 4: Call dragElement and loadMovingUIState
     const appendedElement = document.getElementById(uniqueId);
     if (appendedElement) {
-        var elmntName = $(appendedElement);
-        loadMovingUIState();
-        dragElement(elmntName);
-
         // Prevent dragging the image
         $(`#${uniqueId} img`).on('dragstart', (e) => {
             console.log('saw drag on avatar!');

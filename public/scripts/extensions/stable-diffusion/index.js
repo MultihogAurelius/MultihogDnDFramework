@@ -53,7 +53,7 @@ import {
     SlashCommandArgument,
     SlashCommandNamedArgument,
 } from '../../slash-commands/SlashCommandArgument.js';
-import { debounce_timeout, IMAGE_OVERSWIPE, MEDIA_DISPLAY, MEDIA_SOURCE, MEDIA_TYPE, SCROLL_BEHAVIOR, SWIPE_DIRECTION, VIDEO_EXTENSIONS } from '../../constants.js';
+import { debounce_timeout, MEDIA_DISPLAY, MEDIA_SOURCE, MEDIA_TYPE, SCROLL_BEHAVIOR, VIDEO_EXTENSIONS } from '../../constants.js';
 import { SlashCommandEnumValue } from '../../slash-commands/SlashCommandEnumValue.js';
 import { callGenericPopup, Popup, POPUP_TYPE } from '../../popup.js';
 import { commonEnumProviders } from '../../slash-commands/SlashCommandCommonEnumsProvider.js';
@@ -61,8 +61,6 @@ import { ToolManager } from '../../tool-calling.js';
 import { macros, MacroCategory } from '../../macros/macro-system.js';
 import { t, translate } from '../../i18n.js';
 import { oai_settings } from '../../openai.js';
-import { power_user } from '/scripts/power-user.js';
-import { MacrosParser } from '/scripts/macros.js';
 import { ActionLoaderHandle, loader } from '/scripts/action-loader.js';
 
 export { MODULE_NAME };
@@ -5338,47 +5336,6 @@ async function generateMediaSwipe(mediaAttachment, message, onStart, onComplete,
 }
 
 /**
- * Handles the image swipe event to potentially generate a new image.
- * @param {object} param Parameters object
- * @param {ChatMessage} param.message Message object
- * @param {JQuery<HTMLElement>} param.element Message element
- * @param {string} param.direction Swipe direction
- */
-async function onImageSwiped({ message, element, direction }) {
-    const { powerUserSettings, accountStorage } = getContext();
-
-    if (!isValidState()) {
-        return;
-    }
-
-    if (!message || direction !== SWIPE_DIRECTION.RIGHT || powerUserSettings.image_overswipe !== IMAGE_OVERSWIPE.GENERATE) {
-        return;
-    }
-
-    const media = message?.extra?.media;
-    if (!Array.isArray(media) || media.length === 0) {
-        return;
-    }
-
-    const shouldGenerate = message?.extra?.media_index === media.length - 1;
-    if (!shouldGenerate) {
-        return;
-    }
-
-    const key = 'imageSwipeNoticeShown';
-    const hasSeenNotice = accountStorage.getItem(key);
-    if (!hasSeenNotice) {
-        await Popup.show.text(
-            t`Image Generation Notice`,
-            t`To disable generation on image swipes, change the "Image Swipe Behavior" setting in the User Settings panel. This message will not be shown again.`,
-        );
-        accountStorage.setItem(key, 'true');
-    }
-
-    await sdMessageButton(element.find('.sd_message_gen'), { animate: true });
-}
-
-/**
  * Applies the command arguments to the extension settings.
  * @typedef {import('../../slash-commands/SlashCommand.js').NamedArguments} NamedArguments
  * @typedef {import('../../slash-commands/SlashCommand.js').NamedArgumentsCapture} NamedArgumentsCapture
@@ -5943,7 +5900,6 @@ export async function init() {
     });
 
     eventSource.on(event_types.CHAT_CHANGED, onChatChanged);
-    eventSource.on(event_types.IMAGE_SWIPED, onImageSwiped);
 
     [event_types.SECRET_WRITTEN, event_types.SECRET_DELETED, event_types.SECRET_ROTATED].forEach(event => {
         eventSource.on(event, async (/** @type {string} */ key) => {
@@ -5989,25 +5945,14 @@ export async function init() {
         return isNegative ? negativePrompt : characterPrompt;
     };
 
-    if (power_user.experimental_macro_engine) {
-        macros.register('charPrefix', {
-            category: MacroCategory.PROMPTS,
-            description: t`Character's positive Image Generation prompt prefix`,
-            handler: () => getMacroValue({ isNegative: false }),
-        });
-        macros.register('charNegativePrefix', {
-            category: MacroCategory.PROMPTS,
-            description: t`Character's negative Image Generation prompt prefix`,
-            handler: () => getMacroValue({ isNegative: true }),
-        });
-    } else {
-        MacrosParser.registerMacro('charPrefix',
-            () => getMacroValue({ isNegative: false }),
-            t`Character's positive Image Generation prompt prefix`,
-        );
-        MacrosParser.registerMacro('charNegativePrefix',
-            () => getMacroValue({ isNegative: true }),
-            t`Character's negative Image Generation prompt prefix`,
-        );
-    }
+    macros.register('charPrefix', {
+        category: MacroCategory.PROMPTS,
+        description: t`Character's positive Image Generation prompt prefix`,
+        handler: () => getMacroValue({ isNegative: false }),
+    });
+    macros.register('charNegativePrefix', {
+        category: MacroCategory.PROMPTS,
+        description: t`Character's negative Image Generation prompt prefix`,
+        handler: () => getMacroValue({ isNegative: true }),
+    });
 }

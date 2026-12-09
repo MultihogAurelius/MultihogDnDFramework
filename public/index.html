@@ -69,7 +69,6 @@
                 <div id="leftNavDrawerIcon" class="drawer-icon fa-solid fa-sliders fa-fw closedIcon" title="AI Response Configuration" data-i18n="[title]AI Response Configuration"></div>
             </div>
             <div id="left-nav-panel" class="drawer-content fillLeft closedDrawer">
-                <div id="left-nav-panelheader" class="fa-solid fa-grip drag-grabber"></div>
                 <div id="lm_button_panel_pin_div" title="Locked = AI Configuration panel will stay open" data-i18n="[title]AI Configuration panel will stay open">
                     <input type="checkbox" id="lm_button_panel_pin">
                     <label for="lm_button_panel_pin">
@@ -80,7 +79,6 @@
                 <div id="clickSlidersTips" data-i18n="clickslidertips" class="toggle-description wide100p editable-slider-notification">
                     Click slider numbers to input manually.
                 </div>
-                <div id="labModeWarning" class="redWarningBG textAlignCenter displayNone" data-i18n="MAD LAB MODE ON">MAD LAB MODE ON</div>
                 <a class="topRightInset" href="https://docs.sillytavern.app/usage/common-settings/" target="_blank" title="Documentation on sampling parameters." data-i18n="[title]Documentation on sampling parameters">
                     <span name="samplerHelpButton" class="note-link-span fa-solid fa-circle-question"></span>
                 </a>
@@ -617,29 +615,15 @@
                             </div>
                             <div id="range_block_openai">
                                 <div class="range-block">
-                                    <label class="checkbox_label">
-                                        <input id="oai_max_context_unlocked" type="checkbox" />
-                                        <span data-i18n="Unlocked Context Size">
-                                            Unlocked Context Size
-                                        </span>
-                                    </label>
-                                    <div class="toggle-description justifyLeft">
-                                        <span data-i18n="Unrestricted maximum value for the context slider">
-                                            Unrestricted maximum value for the context size slider. Enable only if you know
-                                            what you're doing.
-                                        </span>
-                                    </div>
-                                </div>
-                                <div class="range-block">
                                     <div class="range-block-title" data-i18n="Context Size (tokens)">
                                         Context Size (tokens)
                                     </div>
                                     <div class="range-block-range-and-counter">
                                         <div class="range-block-range">
-                                            <input type="range" id="openai_max_context" name="volume" min="512" max="4095" step="1">
+                                            <input type="range" id="openai_max_context" name="volume" min="512" max="2000000" step="1">
                                         </div>
                                         <div class="range-block-counter" data-randomization-disabled="true">
-                                            <input type="number" min="512" max="4095" step="1" data-for="openai_max_context" id="openai_max_context_counter">
+                                            <input type="number" min="512" max="2000000" step="1" data-for="openai_max_context" id="openai_max_context_counter">
                                         </div>
                                     </div>
                                 </div>
@@ -649,14 +633,6 @@
                                     </div>
                                     <div class="wide100p">
                                         <input type="number" id="openai_max_tokens" name="openai_max_tokens" class="text_pole" min="1" max="128000" step="1">
-                                    </div>
-                                </div>
-                                <div class="range-block" data-source="openai,custom,xai,aimlapi,moonshot,azure_openai">
-                                    <div class="range-block-title" data-i18n="Multiple swipes per generation">
-                                        Multiple swipes per generation
-                                    </div>
-                                    <div class="wide100p">
-                                        <input type="number" id="n_openai" name="n_openai" class="text_pole" min="1" value="1">
                                     </div>
                                 </div>
                                 <div data-source="openrouter" class="range-block">
@@ -812,144 +788,6 @@
                                                 <textarea id="main_prompt_quick_edit_textarea" class="text_pole textarea_compact autoSetHeight" rows="6" placeholder="&mdash;" data-pm-prompt="main" aria-labelledby="system_prompt_quick_edit_title"></textarea>
                                             </div>
                                         </div>
-                                    </div>
-                                </div>
-                                <div class="inline-drawer wide100p">
-                                    <div class="inline-drawer-toggle inline-drawer-header">
-                                        <b data-i18n="Utility Prompts">Utility Prompts</b>
-                                        <div class="fa-solid fa-circle-chevron-down inline-drawer-icon down"></div>
-                                    </div>
-                                    <div class="inline-drawer-content">
-                                        <div class="range-block m-t-1">
-                                            <div class="range-block-title openai_restorable">
-                                                <span data-i18n="Impersonation prompt">Impersonation prompt</span>
-                                                <div id="impersonation_prompt_restore" data-i18n="[title]Restore default prompt" title="Restore default prompt" class="right_menu_button">
-                                                    <div class="fa-solid fa-clock-rotate-left"></div>
-                                                </div>
-                                            </div>
-                                            <div class="toggle-description justifyLeft" data-i18n="Prompt that is used for Impersonation function">
-                                                Prompt that is used for Impersonation function
-                                            </div>
-                                            <div class="wide100p">
-                                                <textarea id="impersonation_prompt_textarea" class="text_pole textarea_compact autoSetHeight" name="impersonation_prompt" rows="3" placeholder="&mdash;"></textarea>
-                                            </div>
-                                        </div>
-                                        <div class="range-block m-t-1">
-                                            <div class="range-block-title openai_restorable">
-                                                <span data-i18n="World Info Format Template">World Info format template</span>
-                                                <div id="wi_format_restore" data-i18n="[title]Restore default format" title="Restore default format" class="right_menu_button">
-                                                    <div class="fa-solid fa-clock-rotate-left"></div>
-                                                </div>
-                                            </div>
-                                            <div class="toggle-description justifyLeft">
-                                                <span data-i18n="Wraps activated World Info entries before inserting into the prompt.">Wraps activated World Info entries before inserting into the prompt.</span>
-                                                <span data-i18n="scenario_format_template_part_1">Use</span><code>{0}</code>
-                                                <span data-i18n="scenario_format_template_part_2">to mark a place where the content is inserted.</span>
-                                            </div>
-                                            <div class="wide100p">
-                                                <textarea id="wi_format_textarea" class="text_pole textarea_compact autoSetHeight" rows="3" placeholder="&mdash;"></textarea>
-                                            </div>
-                                        </div>
-                                        <div class="range-block m-t-1">
-                                            <div class="range-block-title openai_restorable">
-                                                <span data-i18n="Scenario Format Template">Scenario format template</span>
-                                                <div id="scenario_format_restore" data-i18n="[title]Restore default format" title="Restore default format" class="right_menu_button">
-                                                    <div class="fa-solid fa-clock-rotate-left"></div>
-                                                </div>
-                                            </div>
-                                            <div class="toggle-description justifyLeft">
-                                                <span data-i18n="scenario_format_template_part_1">Use</span> <code>{{scenario}}</code> <span data-i18n="scenario_format_template_part_2">to mark a place where the content is inserted.</span>
-                                            </div>
-                                            <div class="wide100p">
-                                                <textarea id="scenario_format_textarea" class="text_pole textarea_compact autoSetHeight" rows="3" placeholder="&mdash;"></textarea>
-                                            </div>
-                                        </div>
-                                        <div class="range-block m-t-1">
-                                            <div class="range-block-title openai_restorable">
-                                                <span data-i18n="Personality Format Template">Personality format template</span>
-                                                <div id="personality_format_restore" data-i18n="[title]Restore default format" title="Restore default format" class="right_menu_button">
-                                                    <div class="fa-solid fa-clock-rotate-left"></div>
-                                                </div>
-                                            </div>
-                                            <div class="toggle-description justifyLeft">
-                                                <span data-i18n="scenario_format_template_part_1">Use</span> <code>{{personality}}</code> <span data-i18n="scenario_format_template_part_2">to mark a place where the content is inserted.</span>
-                                            </div>
-                                            <div class="wide100p">
-                                                <textarea id="personality_format_textarea" class="text_pole textarea_compact autoSetHeight" rows="3" placeholder="&mdash;"></textarea>
-                                            </div>
-                                        </div>
-                                        <div class="range-block m-t-1">
-                                            <div class="range-block-title openai_restorable">
-                                                <span data-i18n="New Chat">New Chat</span>
-                                                <div id="newchat_prompt_restore" data-i18n="[title]Restore new chat prompt" title="Restore new chat prompt" class="right_menu_button">
-                                                    <div class="fa-solid fa-clock-rotate-left"></div>
-                                                </div>
-                                            </div>
-                                            <div class="toggle-description justifyLeft">
-                                                <span data-i18n="Set at the beginning of the chat history to indicate that a new chat is about to start.">
-                                                    Set at the beginning of the chat history to indicate that a new chat is about to start.
-                                                </span>
-                                            </div>
-                                            <div class="wide100p">
-                                                <textarea id="newchat_prompt_textarea" class="text_pole textarea_compact autoSetHeight" name="new_chat" rows="3" placeholder="&mdash;"></textarea>
-                                            </div>
-                                        </div>
-                                        <div class="range-block m-t-1">
-                                            <div class="range-block-title openai_restorable">
-                                                <span data-i18n="New Example Chat">New Example Chat</span>
-                                                <div id="newexamplechat_prompt_restore" title="Restore new example chat prompt" data-i18n="[title]Restore default prompt" class="right_menu_button">
-                                                    <div class="fa-solid fa-clock-rotate-left"></div>
-                                                </div>
-                                            </div>
-                                            <div class="toggle-description justifyLeft">
-                                                <span data-i18n="Set at the beginning of Dialogue examples to indicate that a new example chat is about to start.">
-                                                    Set at the beginning of Dialogue examples to indicate that a new example chat is about to start.
-                                                </span>
-                                            </div>
-                                            <div class="wide100p">
-                                                <textarea id="newexamplechat_prompt_textarea" class="text_pole textarea_compact autoSetHeight" name="new_example_chat" rows="3" placeholder="&mdash;"></textarea>
-                                            </div>
-                                        </div>
-                                        <div class="range-block m-t-1">
-                                            <div class="range-block-title openai_restorable">
-                                                <span data-i18n="Continue nudge">Continue nudge</span>
-                                                <div id="continue_nudge_prompt_restore" data-i18n="[title]Restore new chat prompt" title="Restore new chat prompt" class="right_menu_button">
-                                                    <div class="fa-solid fa-clock-rotate-left"></div>
-                                                </div>
-                                            </div>
-                                            <div class="toggle-description justifyLeft">
-                                                <span data-i18n="Set at the end of the chat history when the continue button is pressed.">
-                                                    Set at the end of the chat history when the continue button is pressed.
-                                                </span>
-                                            </div>
-                                            <div class="wide100p">
-                                                <textarea id="continue_nudge_prompt_textarea" class="text_pole textarea_compact autoSetHeight" name="continue_nudge" rows="3" placeholder="&mdash;"></textarea>
-                                            </div>
-                                        </div>
-                                        <div class="range-block m-t-1">
-                                            <div class="range-block-title justifyLeft" data-i18n="Replace empty message">
-                                                Replace empty message
-                                            </div>
-                                            <div class="toggle-description justifyLeft">
-                                                <span data-i18n="Send this text instead of nothing when the text box is empty.">
-                                                    Send this text instead of nothing when the text box is empty.
-                                                </span>
-                                            </div>
-                                            <div class="wide100p">
-                                                <textarea id="send_if_empty_textarea" class="text_pole textarea_compact autoSetHeight" name="send_if_empty" rows="3" placeholder="&mdash;"></textarea>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-                                <div class="range-block" data-source="openai,openrouter,mistralai,custom,cohere,groq,electronhub,chutes,nanogpt,xai,pollinations,aimlapi,makersuite,vertexai,azure_openai,workers_ai">
-                                    <div class="range-block-title justifyLeft" data-i18n="Seed">
-                                        Seed
-                                    </div>
-                                    <div class="toggle-description justifyLeft" data-i18n="Set to get deterministic results. Use -1 for random seed.">
-                                        Set to get deterministic results. Use -1 for random seed.
-                                    </div>
-                                    <div class="wide100p">
-                                        <input type="number" id="seed_openai" name="seed_openai" class="text_pole" min="-1" max="2147483647" value="-1">
                                     </div>
                                 </div>
                             </div>
@@ -1829,137 +1667,6 @@
                             </div><!-- end of textgen settings-->
                             <div id="openai_settings">
                                 <div class="openai-settings-group">
-                                    <div class="openai-settings-group-header" data-i18n="Prompt Formatting">Prompt Formatting</div>
-                                    <div class="openai-setting-item inline-drawer wide100p flexFlowColumn">
-                                        <div class="inline-drawer-toggle inline-drawer-header">
-                                            <div class="flex-container alignItemsCenter gap5">
-                                                <b data-i18n="Character Names Behavior">Character Names Behavior</b>
-                                                <span title="Helps the model to associate messages with characters." data-i18n="[title]Helps the model to associate messages with characters." class="opacity50p fa-solid fa-circle-info"></span>
-                                                <small class="openai-inline-summary">(<span id="character_names_display"></span>)</small>
-                                            </div>
-                                            <div class="fa-solid fa-circle-chevron-down inline-drawer-icon down"></div>
-                                        </div>
-                                        <div class="inline-drawer-content">
-                                            <label class="checkbox_label flexWrap alignItemsCenter" for="character_names_none">
-                                                <input type="radio" id="character_names_none" name="character_names" value="-1">
-                                                <span data-i18n="None">None</span>
-                                                <small class="flexBasis100p" data-i18n="Never add character name prefixes.">
-                                                    Never add character name prefixes.
-                                                </small>
-                                            </label>
-                                            <label class="checkbox_label flexWrap alignItemsCenter" for="character_names_default">
-                                                <input type="radio" id="character_names_default" name="character_names" value="0">
-                                                <span data-i18n="Default">Default</span>
-                                                <small class="flexBasis100p" data-i18n="Add prefixes for past personas.">
-                                                    Add prefixes for past personas.
-                                                </small>
-                                            </label>
-                                            <label class="checkbox_label flexWrap alignItemsCenter" for="character_names_completion">
-                                                <input type="radio" id="character_names_completion" name="character_names" value="1">
-                                                <span data-i18n="Completion Object">Completion Object</span>
-                                                <small class="flexBasis100p" data-i18n="character_names_completion">
-                                                    Add character names to completion objects. Restrictions apply: only Latin alphanumerics and underscores.
-                                                </small>
-                                            </label>
-                                            <label class="checkbox_label flexWrap alignItemsCenter" for="character_names_content">
-                                                <input type="radio" id="character_names_content" name="character_names" value="2">
-                                                <span data-i18n="Message Content">Message Content</span>
-                                                <small class="flexBasis100p" data-i18n="Prepend character names to message contents.">
-                                                    Prepend character names to message contents.
-                                                </small>
-                                            </label>
-                                            <!-- Hidden input for loading radio buttons from presets. Don't remove! -->
-                                            <input type="hidden" id="names_behavior" class="displayNone" />
-                                        </div>
-                                    </div>
-                                    <div class="openai-setting-item inline-drawer wide100p flexFlowColumn">
-                                        <div class="inline-drawer-toggle inline-drawer-header">
-                                            <div class="flex-container alignItemsCenter gap5">
-                                                <b data-i18n="Continue Postfix">Continue Postfix</b>
-                                                <span data-i18n="[title]The next chunk of the continued message will be appended using this as a separator." title="The next chunk of the continued message will be appended using this as a separator." class="opacity50p fa-solid fa-circle-info"></span>
-                                                <small class="openai-inline-summary">(<span id="continue_postfix_display"></span>)</small>
-                                            </div>
-                                            <div class="fa-solid fa-circle-chevron-down inline-drawer-icon down"></div>
-                                        </div>
-                                        <div class="inline-drawer-content">
-                                            <label class="checkbox_label flexWrap alignItemsCenter" for="continue_postfix_none">
-                                                <input type="radio" id="continue_postfix_none" name="continue_postfix" value="0">
-                                                <span data-i18n="None">None</span>
-                                            </label>
-                                            <label class="checkbox_label flexWrap alignItemsCenter" for="continue_postfix_space">
-                                                <input type="radio" id="continue_postfix_space" name="continue_postfix" value="1">
-                                                <span data-i18n="Space">Space</span>
-                                            </label>
-                                            <label class="checkbox_label flexWrap alignItemsCenter" for="continue_postfix_newline">
-                                                <input type="radio" id="continue_postfix_newline" name="continue_postfix" value="2">
-                                                <span data-i18n="Newline">Newline</span>
-                                            </label>
-                                            <label class="checkbox_label flexWrap alignItemsCenter" for="continue_postfix_double_newline">
-                                                <input type="radio" id="continue_postfix_double_newline" name="continue_postfix" value="3">
-                                                <span data-i18n="Double Newline">Double Newline</span>
-                                            </label>
-                                            <!-- Hidden input for loading radio buttons from presets. Don't remove! -->
-                                            <input type="hidden" id="continue_postfix" class="displayNone" />
-                                        </div>
-                                    </div>
-                                    <div class="openai-setting-item range-block">
-                                        <label for="continue_prefill" class="checkbox_label widthFreeExpand">
-                                            <input id="continue_prefill" type="checkbox" />
-                                            <span data-i18n="Continue prefill">Continue prefill</span>
-                                        </label>
-                                        <div class="toggle-description justifyLeft">
-                                            <span data-i18n="Continue sends the last message as assistant role instead of system message with instruction.">
-                                                Continue sends the last message as assistant role instead of system message with instruction.
-                                            </span>
-                                        </div>
-                                    </div>
-                                    <div class="openai-setting-item range-block">
-                                        <label for="squash_system_messages" title="Squash system messages" data-i18n="[title]Squash system messages" class="checkbox_label widthFreeExpand">
-                                            <input id="squash_system_messages" type="checkbox" />
-                                            <span data-i18n="Squash system messages">
-                                                Squash system messages
-                                            </span>
-                                        </label>
-                                        <div class="toggle-description justifyLeft">
-                                            <span data-i18n="Combines consecutive system messages into one (excluding example dialogues). May improve coherence for some models.">
-                                                Combines consecutive system messages into one (excluding example dialogues). May improve coherence for some models.
-                                            </span>
-                                        </div>
-                                    </div>
-                                    <div class="openai-setting-item range-block" data-source="claude,makersuite,vertexai">
-                                        <label for="use_sysprompt" class="checkbox_label widthFreeExpand">
-                                            <input id="use_sysprompt" type="checkbox" />
-                                            <span>
-                                                <span data-i18n="Use system prompt">Use system prompt</span>
-                                            </span>
-                                        </label>
-                                        <div class="toggle-description justifyLeft">
-                                            <span data-i18n="Send the system prompt for supported models. If disabled, the user message is added to the beginning of the prompt.">
-                                                Send the system prompt for supported models. If disabled, the user message is added to the beginning of the prompt.
-                                            </span>
-                                        </div>
-                                    </div>
-                                    <div class="openai-setting-item range-block" data-source="claude">
-                                        <div class="wide100p">
-                                            <div class="flex-container alignItemsCenter">
-                                                <span id="claude_assistant_prefill_text" data-i18n="Assistant Prefill">Assistant Prefill</span>
-                                                <i class="editor_maximize fa-solid fa-maximize right_menu_button" data-for="claude_assistant_prefill" title="Expand the editor" data-i18n="[title]Expand the editor"></i>
-                                            </div>
-                                            <textarea id="claude_assistant_prefill" class="text_pole textarea_compact autoSetHeight" name="assistant_prefill" rows="2" data-i18n="[placeholder]Start Claude's answer with..." placeholder="Start Claude's answer with..."></textarea>
-                                            <div class="flex-container alignItemsCenter">
-                                                <span id="claude_assistant_impersonation_text" data-i18n="Assistant Impersonation Prefill">Assistant Impersonation Prefill</span>
-                                                <i class="editor_maximize fa-solid fa-maximize right_menu_button" data-for="claude_assistant_impersonation" title="Expand the editor" data-i18n="[title]Expand the editor"></i>
-                                            </div>
-                                            <textarea id="claude_assistant_impersonation" class="text_pole textarea_compact autoSetHeight" name="assistant_impersonation" rows="2" data-i18n="[placeholder]Start Claude's answer with..." placeholder="Start Claude's answer with..."></textarea>
-                                        </div>
-                                        <div id="claude_function_prefill_warning">
-                                            <i class="fa-solid fa-circle-info"></i>
-                                            <span>Prefills won't work when function calling is enabled and any tools are registered.</span>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <div class="openai-settings-group">
                                     <div class="openai-settings-group-header" data-i18n="Reasoning & Output">Reasoning &amp; Output</div>
                                     <div class="openai-setting-item range-block" data-source="deepseek,aimlapi,openrouter,custom,claude,xai,makersuite,vertexai,pollinations,moonshot,mistralai,fireworks,cometapi,electronhub,chutes,azure_openai,nanogpt,zai,workers_ai">
                                         <label for="openai_show_thoughts" class="checkbox_label widthFreeExpand">
@@ -2059,36 +1766,7 @@
                                 </div>
 
                                 <div class="openai-settings-group">
-                                    <div class="openai-settings-group-header" data-i18n="Tools & Search">Tools &amp; Search</div>
-                                    <div class="openai-setting-item range-block" data-source="openai,cohere,mistralai,custom,claude,aimlapi,openrouter,groq,siliconflow,minimax,deepseek,makersuite,vertexai,ai21,xai,pollinations,moonshot,fireworks,cometapi,electronhub,chutes,azure_openai,zai,nanogpt,workers_ai">
-                                        <label for="openai_function_calling" class="checkbox_label flexWrap widthFreeExpand">
-                                            <input id="openai_function_calling" type="checkbox" />
-                                            <span data-i18n="Enable function calling">Enable function calling</span>
-                                            <div id="openai_function_calling_supported" data-cc-toggle="false">
-                                                <i class="icon-supported fa-solid fa-circle-check" title="Supported by the current model" data-i18n="[title]Supported by the current model"></i>
-                                                <i class="icon-unsupported fa-solid fa-circle-exclamation" title="Unsupported by the current model" data-i18n="[title]Unsupported by the current model"></i>
-                                            </div>
-                                        </label>
-                                        <div class="flexBasis100p toggle-description justifyLeft">
-                                            <span data-i18n="enable_functions_desc_1">Allows using </span><a href="https://platform.openai.com/docs/guides/function-calling" target="_blank" data-i18n="enable_functions_desc_2">function tools</a>.
-                                            <span data-i18n="enable_functions_desc_3">Can be utilized by various extensions to provide additional functionality.</span>
-                                            <strong data-i18n="enable_functions_desc_4">Not supported when Prompt Post-Processing with "no tools" is used!</strong>
-                                        </div>
-                                        <div id="tool_call_recurse_limit_block" class="openai-subcontrol range-block wide100p">
-                                            <div class="range-block-title">
-                                                <small data-i18n="Tool Call Recurse Limit">Tool Call Recurse Limit</small>
-                                                <div class="fa-solid fa-circle-info opacity50p margin5" data-i18n="[title]Maximum number of tool call recursion steps per generation." title="Maximum number of tool call recursion steps per generation."></div>
-                                            </div>
-                                            <div class="range-block-range-and-counter">
-                                                <div class="range-block-range">
-                                                    <input type="range" id="tool_call_recurse_limit" name="tool_call_recurse_limit" min="1" max="50" step="1">
-                                                </div>
-                                                <div class="range-block-counter">
-                                                    <input type="number" min="1" max="50" step="1" data-for="tool_call_recurse_limit" id="tool_call_recurse_limit_counter">
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
+                                    <div class="openai-settings-group-header" data-i18n="Web Search">Web Search</div>
                                     <div class="openai-setting-item range-block" data-source="makersuite,vertexai,aimlapi,openrouter,claude,electronhub,chutes,nanogpt">
                                         <label for="openai_enable_web_search" class="checkbox_label flexWrap widthFreeExpand">
                                             <input id="openai_enable_web_search" type="checkbox" />
@@ -2189,46 +1867,6 @@
                                                     <option value="4:5">4:5</option>
                                                     <option value="21:9">21:9</option>
                                                 </select>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-                                <div class="range-block m-t-1" data-source="openai,aimlapi,openrouter,custom,electronhub,azure_openai,chutes">
-                                    <div id="logit_bias_openai" class="range-block-title openai_restorable" data-i18n="Logit Bias">
-                                        Logit Bias
-                                    </div>
-                                    <div class="toggle-description justifyLeft">
-                                        <span data-i18n="Helps to ban or reenforce the usage of certain words">Helps to ban or reinforce the usage of certain tokens.</span>
-                                        <span data-i18n="Confirm token parsing with">Confirm token parsing with</span>
-                                        <a target="_blank" href="https://platform.openai.com/tokenizer/" data-i18n="Tokenizer">Tokenizer</a>.
-                                    </div>
-                                    <div class="openai_logit_bias_preset_form">
-                                        <select id="openai_logit_bias_preset">
-                                        </select>
-                                        <i title="New preset" id="openai_logit_bias_new_preset" class="menu_button fa-solid fa-plus" data-i18n="[title]New preset"></i>
-                                        <i title="Import preset" id="openai_logit_bias_import_preset" class="menu_button fa-solid fa-file-import" data-i18n="[title]Import preset"></i>
-                                        <i title="Export preset" id="openai_logit_bias_export_preset" class="menu_button fa-solid fa-file-export" data-i18n="[title]Export preset"></i>
-                                        <i title="Delete preset" id="openai_logit_bias_delete_preset" class="menu_button fa-solid fa-trash-can" data-i18n="[title]Delete preset"></i>
-                                        <input id="openai_logit_bias_import_file" type="file" accept=".json" hidden />
-                                    </div>
-                                    <div class="inline-drawer wide100p">
-                                        <div class="inline-drawer-toggle inline-drawer-header">
-                                            <b data-i18n="View / Edit bias preset">View / Edit bias preset</b>
-                                            <div class="fa-solid fa-circle-chevron-down inline-drawer-icon down"></div>
-                                        </div>
-                                        <div class="inline-drawer-content">
-                                            <div id="openai_logit_bias_new_entry" class="menu_button wide100p flex-container justifyCenter" data-i18n="Add bias entry">
-                                                Add bias entry
-                                            </div>
-                                            <div class="openai_logit_bias_list" no_items_text="No items" data-i18n="[no_items_text]openai_logit_bias_no_items"></div>
-                                            <div class="m-t-1">
-                                                <small>
-                                                    <i class="fa-solid fa-lightbulb"></i>
-                                                    &nbsp;
-                                                    <span data-i18n="Most tokens have a leading space.">
-                                                        Most tokens have a leading space.
-                                                    </span>
-                                                </small>
                                             </div>
                                         </div>
                                     </div>
@@ -2929,7 +2567,7 @@
                                     </span>
                                     <br>
                                 </div>
-                                <div class="openai_logit_bias_preset_form">
+                                <div class="openai_proxy_preset_form">
                                     <select id="openai_proxy_preset">
                                     </select>
                                     <i id="save_proxy" class="menu_button fa-solid fa-save" title="Save Proxy" data-i18n="[title]Save Proxy"></i>
@@ -4051,7 +3689,6 @@
                 <div id="WIDrawerIcon" class="drawer-icon fa-solid fa-book-atlas fa-fw closedIcon " title="World Info" data-i18n="[title]World Info"></div>
             </div>
             <div id="WorldInfo" class="drawer-content closedDrawer">
-                <div id="WorldInfoheader" class="fa-solid fa-grip drag-grabber"></div>
                 <div class="flex-container alignitemscenter gap10px">
                     <div id="WI_panel_pin_div" title="Locked = World Editor will stay open" data-i18n="[title]Locked = World Editor will stay open">
                         <input type="checkbox" id="WI_panel_pin">
@@ -5047,10 +4684,6 @@
                                     <input id="noShadowsmode" type="checkbox" />
                                     <small data-i18n="No Text Shadows">No Text Shadows</small>
                                 </label>
-                                <label for="waifuMode" class="checkbox_label" title="Reduce chat height, and put a static sprite behind the chat window." data-i18n="[title]Reduce chat height, and put a static sprite behind the chat window">
-                                    <input id="waifuMode" type="checkbox" />
-                                    <small data-i18n="Waifu Mode">Visual Novel Mode</small>
-                                </label>
                                 <label for="expandMessageActions" class="checkbox_label" title="Always show the full list of the Message Actions context items for chat messages, instead of hiding them behind '...'." data-i18n="[title]Always show the full list of the Message Actions context items for chat messages, instead of hiding them behind '...'">
                                     <input id="expandMessageActions" type="checkbox" />
                                     <small data-i18n="Auto-Expand Message Actions">Expand Message Actions</small>
@@ -5058,10 +4691,6 @@
                                 <label for="enableZenSliders" class="checkbox_label" title="Alternative UI for numeric sampling parameters with fewer steps." data-i18n="[title]Alternative UI for numeric sampling parameters with fewer steps">
                                     <input id="enableZenSliders" type="checkbox" />
                                     <small data-i18n="Zen Sliders">Zen Sliders</small>
-                                </label>
-                                <label for="enableLabMode" class="checkbox_label" title="Entirely unrestrict all numeric sampling parameters." data-i18n="[title]Entirely unrestrict all numeric sampling parameters">
-                                    <input id="enableLabMode" type="checkbox" />
-                                    <small data-i18n="Mad Lab Mode">Mad Lab Mode</small>
                                 </label>
                                 <label for="messageTimerEnabled" class="checkbox_label" title="Time the AI's message generation, and show the duration in the chat log." data-i18n="[title]Time the AI's message generation, and show the duration in the chat log">
                                     <input id="messageTimerEnabled" type="checkbox" />
@@ -5095,20 +4724,6 @@
                                     <input id="show_swipe_num_all_messages" type="checkbox" />
                                     <small data-i18n="Swipe # for All Messages">Swipe # for All Messages</small>
                                 </label>
-                                <label for="hotswapEnabled" class="checkbox_label" title="In the Narrator Configuration panel, show quick selection buttons for favorite narrators." data-i18n="[title]In the Narrator Configuration panel, show quick selection buttons for favorite narrators">
-                                    <input id="hotswapEnabled" type="checkbox" />
-                                    <small data-i18n="Characters Hotswap">Characters Hotswap</small>
-                                </label>
-                                <label for="zoomed_avatar_magnification" class="checkbox_label" title="Enable magnification for zoomed avatar display." data-i18n="[title]Enable magnification for zoomed avatar display.">
-                                    <input id="zoomed_avatar_magnification" type="checkbox" />
-                                    <small data-i18n="Avatar Hover Magnification">Avatar Hover Magnification</small>
-                                    <i title="Enables a magnification effect on hover when you display the zoomed avatar after clicking an avatar's image in chat." data-i18n="[title]Enables a magnification effect on hover when you display the zoomed avatar after clicking an avatar's image in chat." class="right_menu_button fa-solid fa-circle-exclamation"></i>
-                                </label>
-                                <label for="bogus_folders" class="checkbox_label" title="Show tagged character folders in the character list." data-i18n="[title]Show tagged character folders in the character list">
-                                    <input id="bogus_folders" type="checkbox" />
-                                    <small data-i18n="Tags as Folders">Tags as Folders</small>
-                                    <i title="Recent change: Tags must be marked as folders in the Tag Management menu to appear as such. Click here to bring it up." data-i18n="[title]Tags_as_Folders_desc" class="tags_view right_menu_button fa-solid fa-circle-exclamation"></i>
-                                </label>
                                 <label for="click_to_edit" class="checkbox_label" title="Click the message text in the chat log to edit it." data-i18n="[title]Click the message text in the chat log to edit it.">
                                     <input id="click_to_edit" type="checkbox" />
                                     <small data-i18n="Click to Edit">Click to Edit</small>
@@ -5117,36 +4732,6 @@
                         </div>
                     </div>
                     <div name="UserSettingsSecondColumn" id="UI-Customization" class="flex-container flexFlowColumn wide100p flexNoGap flex1">
-                        <div name="CharacterHandlingToggles">
-                            <h4 data-i18n="Narrator Library">Narrator Library</h4>
-                            <div class="flex-container alignitemscenter" title="Defines on importing cards which action should be chosen for importing its listed tags. 'Ask' will always display the dialog." data-i18n="[title]Defines on importing cards which action should be chosen for importing its listed tags. 'Ask' will always display the dialog.">
-                                <label for="tag_import_setting"><small data-i18n="Import Card Tags">Import Card Tags</small></label>
-                                <select id="tag_import_setting" class="widthNatural flex1 margin0">
-                                    <option data-i18n="Ask" value="1">Ask</option>
-                                    <option data-i18n="tag_import_none" value="2">None</option>
-                                    <option data-i18n="tag_import_all" value="3">All</option>
-                                    <option data-i18n="tag_import_existing" value="4">Existing</option>
-                                </select>
-                            </div>
-                            <label class="checkbox_label" for="fuzzy_search_checkbox" title="Use fuzzy matching, and search characters in the list by all data fields, not just by a name substring." data-i18n="[title]Use fuzzy matching, and search characters in the list by all data fields, not just by a name substring">
-                                <input id="fuzzy_search_checkbox" type="checkbox" />
-                                <small data-i18n="Advanced Character Search">Advanced Character Search</small>
-                            </label>
-                            <label class="checkbox_label" for="never_resize_avatars" title="Avoid cropping and resizing imported character images. When off, crop/resize to 512x768.&#10;This will disable the upload cropping popup for avatars." data-i18n="[title]never_resize_avatars_tooltip">
-                                <input id="never_resize_avatars" type="checkbox" />
-                                <small data-i18n="Never resize avatars">Never resize avatars</small>
-                            </label>
-                            <label data-i18n="[title]Allow animations for WEBP backgrounds. This is only a change for the selection menu." for="background_thumbnails_animation" class="checkbox_label" title="Allow animations for WEBP backgrounds. This is only a change for the selection menu.">
-                                <input id="background_thumbnails_animation" type="checkbox" />
-                                <small data-i18n="Animated background thumbnails">Animated background thumbnails</small>
-                            </label>
-                            <label class="checkbox_label" for="show_card_avatar_urls" title="Show actual file names on the disk, in the characters list display only." data-i18n="[title]Show actual file names on the disk, in the characters list display only">
-                                <input id="show_card_avatar_urls" type="checkbox" />
-                                <small data-i18n="Show avatar filenames">Show avatar filenames</small>
-                            </label>
-
-                        </div>
-
                         <div name="MiscellaneousToggles">
                             <h4><span data-i18n="Miscellaneous">Miscellaneous</span></h4>
                             <div class="flex-container flexGap2">
@@ -5160,6 +4745,10 @@
                                     <small data-i18n="Clean-Up">Clean-Up</small>
                                 </div>
                             </div>
+                            <label data-i18n="[title]Allow animations for WEBP backgrounds. This is only a change for the selection menu." for="background_thumbnails_animation" class="checkbox_label" title="Allow animations for WEBP backgrounds. This is only a change for the selection menu.">
+                                <input id="background_thumbnails_animation" type="checkbox" />
+                                <small data-i18n="Animated background thumbnails">Animated background thumbnails</small>
+                            </label>
                             <label id="smooth_streaming_control" class="checkbox_label" for="smooth_streaming">
                                 <input id="smooth_streaming" type="checkbox" />
                                 <div class="flex-container alignItemsBaseline">
@@ -5199,10 +4788,6 @@
                                 <input id="play_sound_unfocused" type="checkbox" />
                                 <small data-i18n="Background Sound Only">Background Sound Only</small>
                             </label>
-                            <label class="checkbox_label" for="relaxed_api_urls" title="Reduce the formatting requirements on API URLs." data-i18n="[title]Reduce the formatting requirements on API URLs">
-                                <input id="relaxed_api_urls" type="checkbox" />
-                                <small data-i18n="Relaxed API URLS">Relaxed API URLs</small>
-                            </label>
                             <label class="checkbox_label" for="world_import_dialog" title="Ask to import the World Info/Lorebook for every new character with embedded lorebook. If unchecked, a brief message will be shown instead." data-i18n="[title]Ask to import the World Info/Lorebook for every new character with embedded lorebook. If unchecked, a brief message will be shown instead">
                                 <input id="world_import_dialog" type="checkbox" />
                                 <small data-i18n="Lorebook Import Dialog">Lorebook Import Dialog</small>
@@ -5222,31 +4807,6 @@
                                 <input id="restore_user_input" type="checkbox" />
                                 <small data-i18n="Restore User Input">Restore User Input</small>
                             </label>
-                            <div class="flex-container alignItemsCenter">
-                                <label id="movingUIModeCheckBlock" for="movingUImode" class="checkbox_label" title="Allow repositioning certain UI elements by dragging them. PC only, no effect on mobile." data-i18n="[title]Allow repositioning certain UI elements by dragging them. PC only, no effect on mobile">
-                                    <input id="movingUImode" type="checkbox" />
-                                    <small>
-                                        <span data-i18n="Movable UI Panels">MovingUI</span>
-                                        <i class="fa-solid fa-desktop"></i>
-                                    </small>
-                                </label>
-                                <div id="movingUIreset" title="Reset MovingUI panel sizes/locations." class="menu_button margin0" data-i18n="[title]Reset MovingUI panel sizes/locations.">
-                                    <i class=" fa-solid fa-recycle margin-r5"></i>
-                                    <span data-i18n="mui_reset">Reset</span>
-                                </div>
-                            </div>
-                            <div id="MovingUI-presets-block" class="flex-container alignitemscenter">
-                                <div class="flex-container alignItemsFlexEnd">
-                                    <label for="movingUIPresets" title="MovingUI preset. Predefined/saved draggable positions." data-i18n="[title]MovingUI preset. Predefined/saved draggable positions">
-                                        <small data-i18n="MUI Preset">MovingUI Preset:</small>
-                                        <div class="flex-container flexnowrap">
-                                            <select id="movingUIPresets" class="widthNatural flex1 margin0">
-                                            </select>
-                                        </div>
-                                    </label>
-                                    <div id="movingui-preset-save-button" title="Save changes to a new MovingUI preset file." data-i18n="[title]Save movingUI changes to a new file" class="menu_button margin0 fa-solid fa-save"></div>
-                                </div>
-                            </div>
                             <div id="CustomCSS-block" class="flex-container flexFlowColumn">
                                 <h4 class="title_restorable" title="Apply a custom CSS style to all of the ST GUI." data-i18n="[title]Apply a custom CSS style to all of the ST GUI">
                                     <span data-i18n="Custom CSS">Custom CSS</span>
@@ -5284,29 +4844,6 @@
                                         <input class="neo-range-input" type="number" min="5" max="100" step="5" data-for="streaming_fps" id="streaming_fps_counter">
                                     </div>
                                 </div>
-                                <div id="examples-behavior-block">
-                                    <label for="example_messages_behavior">
-                                        <small data-i18n="Example Messages Behavior">
-                                            Example Messages Behavior:
-                                        </small>
-                                    </label>
-                                    <select id="example_messages_behavior">
-                                        <option value="normal" data-i18n="Gradual push-out">Gradual push-out</option>
-                                        <option value="keep" data-i18n="Always include examples">Always include examples</option>
-                                        <option value="strip" data-i18n="Never include examples">Never include examples</option>
-                                    </select>
-                                </div>
-                                <div>
-                                    <label for="image_overswipe">
-                                        <small data-i18n="Image Swipe Behavior:">
-                                            Image Swipe Behavior:
-                                        </small>
-                                    </label>
-                                    <select id="image_overswipe">
-                                        <option value="generate" data-i18n="Generate new">Generate new</option>
-                                        <option value="rollover" data-i18n="Roll over">Roll over</option>
-                                    </select>
-                                </div>
                                 <div class="flex-container alignitemscenter">
                                     <small data-i18n="Send on Enter">
                                         Enter to Send:
@@ -5317,24 +4854,6 @@
                                         <option value="1" data-i18n="Enabled">Enabled</option>
                                     </select>
                                 </div>
-                                <label class="checkbox_label" for="continue_on_send">
-                                    <input id="continue_on_send" type="checkbox" />
-                                    <small data-i18n="Press Send to continue">
-                                        "Send" to Continue
-                                    </small>
-                                </label>
-                                <label class="checkbox_label" for="quick_continue" title="Show a button in the input area to ask the AI to continue (extend) its last message." data-i18n="[title]Show a button in the input area to ask the AI to continue (extend) its last message">
-                                    <input id="quick_continue" type="checkbox" />
-                                    <small data-i18n="Quick 'Continue' button">
-                                        Quick "Continue" button
-                                    </small>
-                                </label>
-                                <label class="checkbox_label" for="quick_impersonate" title="Show a button in the input area to ask the AI to impersonate your character for a single message." data-i18n="[title]Show a button in the input area to ask the AI to impersonate your character for a single message">
-                                    <input id="quick_impersonate" type="checkbox" />
-                                    <small data-i18n="Quick 'Impersonate' button">
-                                        Quick "Impersonate" button
-                                    </small>
-                                </label>
                                 <div class="checkbox-container flex-container">
                                     <label class="checkbox_label" for="swipes-checkbox" title="Show arrow buttons on the last in-chat message to generate alternative AI responses. Both PC and mobile." data-i18n="[title]Show arrow buttons on the last in-chat message to generate alternative AI responses. Both PC and mobile">
                                         <input id="swipes-checkbox" type="checkbox" />
@@ -5370,85 +4889,14 @@
                                     <input id="forbid_external_media" type="checkbox" />
                                     <small data-i18n="Forbid External Media">Forbid External Media</small>
                                 </label>
-                                <label class="checkbox_label" for="allow_name2_display">
-                                    <input id="allow_name2_display" type="checkbox" />
-                                    <small data-i18n="Allow {{char}}: in bot messages">Show {{char}}: in responses</small>
-                                </label>
-                                <label class="checkbox_label" for="allow_name1_display">
-                                    <input id="allow_name1_display" type="checkbox" />
-                                    <small data-i18n="Allow {{user}}: in bot messages">Show {{user}}: in responses</small>
-                                </label>
                                 <label class="checkbox_label" for="encode_tags" title="Skip encoding &lt; and &gt; characters in message text, allowing a subset of HTML markup as well as Markdown." data-i18n="[title]Skip encoding  and  characters in message text, allowing a subset of HTML markup as well as Markdown">
                                     <input id="encode_tags" type="checkbox" />
                                     <small data-i18n="Show tags in responses">Show &lt;tags&gt; in responses</small>
-                                </label>
-                                <label class="checkbox_label" for="experimental_macro_engine" title="Experimental new Macro Engine.&NewLine;&NewLine;Allows nested macros to be resolved correctly and has a dedicated, logical replacement order.&NewLine;The new engine is designed to cleanly replace the old regex-based macro system.">
-                                    <input id="experimental_macro_engine" type="checkbox" />
-                                    <small data-i18n="Experimental Macro Engine">Experimental Macro Engine</small>
-                                    <i class="fa-solid fa-flask" title="Experimental feature. Currently in development to test." data-i18n="[title]Experimental feature. Currently in development to test."></i>
                                 </label>
                                 <label class="checkbox_label" for="console_log_prompts">
                                     <input id="console_log_prompts" type="checkbox" />
                                     <small data-i18n="Log prompts to console">Log prompts to console</small>
                                 </label>
-                                <label class="checkbox_label" for="request_token_probabilities" title="Requests logprobs from the API for the Token Probabilities feature." data-i18n="[title]Requests logprobs from the API for the Token Probabilities feature">
-                                    <input id="request_token_probabilities" type="checkbox" />
-                                    <small data-i18n="Request token probabilities">Request token probabilities</small>
-                                </label>
-                                <label class="checkbox_label" for="pin_styles" title="Always render style tags from greetings, even if the message is unloaded due to lazy loading." data-i18n="[title]Always render style tags from greetings, even if the message is unloaded due to lazy loading.">
-                                    <input id="pin_styles" type="checkbox" />
-                                    <small data-i18n="Pin greeting message styles">Pin greeting message styles</small>
-                                </label>
-                                <div class="inline-drawer wide100p flexFlowColumn">
-                                    <div class="inline-drawer-toggle inline-drawer-header userSettingsInnerExpandable" title="Automatically reject and re-generate AI message based on configurable criteria." data-i18n="[title]Automatically reject and re-generate AI message based on configurable criteria">
-                                        <b><span data-i18n="Auto-swipe">Auto-swipe</span></b>
-                                        <div class="fa-solid fa-circle-chevron-down inline-drawer-icon down"></div>
-                                    </div>
-                                    <div class="inline-drawer-content">
-                                        <label class="checkbox_label" for="auto_swipe" title="Enable the auto-swipe function. Settings in this section only have an effect when auto-swipe is enabled." data-i18n="[title]Enable the auto-swipe function. Settings in this section only have an effect when auto-swipe is enabled">
-                                            <input id="auto_swipe" type="checkbox" />
-                                            <small data-i18n="Enabled">Enabled</small>
-                                        </label>
-                                        <small data-i18n="Minimum generated message length">Minimum generated message length</small>
-                                        <input id="auto_swipe_minimum_length" name="auto_swipe_minimum_length" type="number" min="0" step="1" value="0" class="text_pole" title="If the generated message is shorter than these many characters, trigger an auto-swipe." data-i18n="[title]If the generated message is shorter than these many characters, trigger an auto-swipe">
-                                        <small data-i18n="Blacklisted words">Blacklisted words</small>
-                                        <div class="auto_swipe">
-                                            <textarea id="auto_swipe_blacklist" name="auto_swipe_blacklist" data-i18n="[placeholder]words you dont want generated separated by comma ','" placeholder="words you don't want generated separated by comma ','" class="text_pole textarea_compact" value="" autocomplete="off" rows="3"></textarea>
-                                            <small data-i18n="Blacklisted word count to swipe">Blacklisted word count to swipe</small>
-                                            <input id="auto_swipe_blacklist_threshold" name="auto_swipe_blacklist_threshold" type="number" min="0" step="1" value="1" class="text_pole" title="Minimum number of blacklisted words detected to trigger an auto-swipe." data-i18n="[title]Minimum number of blacklisted words detected to trigger an auto-swipe">
-                                        </div>
-                                    </div>
-                                </div>
-                                <div nane="AutoContiueBlock" class="inline-drawer wide100p flexFlowColumn">
-                                    <div class="inline-drawer-toggle inline-drawer-header userSettingsInnerExpandable" data-i18n="[title]Automatically 'continue' a response if the model stopped before reaching a certain amount of tokens." title="Automatically 'continue' a response if the model stopped before reaching a certain amount of tokens.">
-                                        <b><span data-i18n="Auto-Continue">Auto-Continue</span></b>
-                                        <div class="fa-solid fa-circle-chevron-down inline-drawer-icon down"></div>
-                                    </div>
-                                    <div class="inline-drawer-content">
-                                        <div class="flex-container">
-                                            <label class="checkbox_label" for="auto_continue_enabled">
-                                                <input id="auto_continue_enabled" type="checkbox" />
-                                                <small data-i18n="Enabled">
-                                                    Enabled
-                                                </small>
-                                            </label>
-                                            <label class="checkbox_label" for="auto_continue_allow_chat_completions">
-                                                <input id="auto_continue_allow_chat_completions" type="checkbox" />
-                                                <small data-i18n="Allow for Chat Completion APIs">
-                                                    Allow for Chat Completion APIs
-                                                </small>
-                                            </label>
-                                        </div>
-                                        <div class="auto_continue_settings_block">
-                                            <label for="auto_continue_target_length">
-                                                <small data-i18n="Target length (tokens)">Target length (tokens)</small>
-                                                <input id="auto_continue_target_length" type="number" class="text_pole textarea_compact" min="0" max="1024" />
-                                            </label>
-                                        </div>
-                                    </div>
-
-
-                                </div>
                             </div>
                             <div name="AutoCompleteToggle" class="inline-drawer wide100p flexFlowColumn">
                                 <div class="inline-drawer-toggle inline-drawer-header userSettingsInnerExpandable" title="Options for the various autocomplete input boxes.">
@@ -5541,30 +4989,6 @@
                                             </div>
                                         </div>
                                     </div>
-                                </div>
-                            </div>
-                            <div name="STscriptToggles">
-                                <h4 data-i18n="STscript Settings">STscript Settings</h4>
-                                <div title="Sets default flags for the STscript parser." data-i18n="[title]Sets default flags for the STscript parser.">
-                                    <label><small data-i18n="Parser Flags">Parser Flags</small></label>
-                                    <label class="checkbox_label" title="Switch to stricter escaping, allowing all delimiting characters to be escaped with a backslash, and backslashes to be escaped as well." data-i18n="[title]Switch to stricter escaping, allowing all delimiting characters to be escaped with a backslash, and backslashes to be escaped as well.">
-                                        <input id="stscript_parser_flag_strict_escaping" type="checkbox" />
-                                        <span>
-                                            <small data-i18n="STRICT_ESCAPING">STRICT_ESCAPING</small>
-                                        </span>
-                                        <a href="https://docs.sillytavern.app/usage/st-script/#strict-escaping" target="_blank" class="notes-link">
-                                            <span class="fa-solid fa-circle-question note-link-span"></span>
-                                        </a>
-                                    </label>
-                                    <label class="checkbox_label" title="Prevents {{getvar::}} {{getglobalvar::}} macros from having literal macro-like values auto-evaluated.&NewLine;e.g. &quot;{{newline}}&quot; remains as literal string &quot;{{newline}}&quot;&NewLine;&NewLine;(This is done by internally replacing {{getvar::}} {{getglobalvar::}} macros with scoped variables.)" data-i18n="[title]stscript_parser_flag_replace_getvar_label">
-                                        <input id="stscript_parser_flag_replace_getvar" type="checkbox" />
-                                        <span>
-                                            <small data-i18n="REPLACE_GETVAR">REPLACE_GETVAR</small>
-                                        </span>
-                                        <a href="https://docs.sillytavern.app/usage/st-script/#replace-variable-macros" target="_blank" class="notes-link">
-                                            <span class="fa-solid fa-circle-question note-link-span"></span>
-                                        </a>
-                                    </label>
                                 </div>
                             </div>
                         </div>
@@ -5932,8 +5356,6 @@
                 </div>
             </div>
             <nav id="right-nav-panel" class="drawer-content closedDrawer fillRight" aria-label="Narrator Configuration" data-i18n="[aria-label]Narrator Configuration">
-                <div id="right-nav-panelheader" class="fa-solid fa-grip drag-grabber">
-                </div>
                 <div id="CharListButtonAndHotSwaps" class="flex-container flexnowrap">
                     <div class="flexFlowColumn flex-container">
                         <div id="rm_button_panel_pin_div" class="alignitemsflexstart" title="Locked = Narrator Configuration panel will stay open" data-i18n="[title]Locked = Narrator Configuration panel will stay open">
@@ -5948,9 +5370,6 @@
                         <div class="narrator-header">
                             <h2 class="margin0" data-i18n="Narrator Configuration">Narrator Configuration</h2>
                             <button type="button" id="rm_button_characters" class="menu_button"><i class="fa-solid fa-list-ul"></i><span data-i18n="Narrator Library">Narrator Library</span></button>
-                        </div>
-                        <div id="HotSwapWrapper">
-                            <div class="hotswap avatars_inline scroll-reset-container expander"></div>
                         </div>
                     </div>
                 </div>
@@ -6030,7 +5449,6 @@
                             </div>
                             <div class="rm_tag_controls">
                                 <div class="tags rm_tag_filter"></div>
-                                <div class="tags rm_tag_bogus_drilldown"></div>
                             </div>
                         </div>
 
@@ -6054,11 +5472,10 @@
         <div id="zoomed_avatar_template" class="template_element">
             <div class="zoomed_avatar">
                 <div class="panelControlBar flex-container">
-                    <div class="fa-fw fa-solid fa-grip drag-grabber"></div>
                     <div class="fa-fw fa-solid fa-circle-xmark dragClose" id="closeZoom"></div>
                 </div>
                 <div class="zoomed_avatar_container">
-                    <img class="zoomed_avatar_img" src="" data-izoomify-url="" data-izoomify-magnify="1.8" data-izoomify-duration="300" alt="">
+                    <img class="zoomed_avatar_img" src="" alt="">
                 </div>
             </div>
         </div>
@@ -6066,7 +5483,6 @@
             <div class="draggable">
                 <div class="dragTitle"></div>
                 <div class="panelControlBar flex-container">
-                    <div class="fa-fw fa-solid fa-grip drag-grabber"></div>
                     <div class="fa-fw fa-solid fa-circle-xmark dragClose"></div>
                 </div>
             </div>
@@ -6263,9 +5679,6 @@
         <div id="tag_view_template" class="template_element">
             <div class="tag_view_item">
                 <div class="drag-handle" data-i18n="[title]Drag to reorder tag">☰</div>
-                <div title="Tag as folder" class="tag_as_folder fa-solid fa-folder-open right_menu_button" data-i18n="[title]Use tag as folder">
-                    <span class="tag_folder_indicator"></span>
-                </div>
                 <div class="right_menu_button fa-solid fa-eye fa-fw eye-toggle"></div>
                 <div class="tag_view_color_picker" data-value="color"></div>
                 <div class="tag_view_color_picker" data-value="color2"></div>
@@ -6535,7 +5948,6 @@
                             <select name="triggers" multiple>
                                 <option data-i18n="Normal" value="normal">Normal</option>
                                 <option data-i18n="Continue" value="continue">Continue</option>
-                                <option data-i18n="Impersonate" value="impersonate">Impersonate</option>
                                 <option data-i18n="Swipe" value="swipe">Swipe</option>
                                 <option data-i18n="Regenerate" value="regenerate">Regenerate</option>
                                 <option data-i18n="Quiet" value="quiet">Quiet</option>
@@ -6702,7 +6114,6 @@
                         <small class="ch_assistant" title="This character will be used as a welcome page assistant." data-i18n="[title]This character will be used as a welcome page assistant.">
                             <i class="fa-solid fa-sm fa-user-graduate"></i>
                         </small>
-                        <small class="ch_additional_info ch_avatar_url"></small>
                     </div>
                     <i class="ch_fav_icon fa-solid fa-star"></i>
                     <input class="ch_fav" value="" hidden />
@@ -6715,14 +6126,6 @@
                 <span class="tag_name"></span>
                 <i class="fa-solid fa-circle-xmark tag_remove"></i>
             </span>
-        </div>
-        <div id="openai_logit_bias_template" class="template_element">
-            <div class="openai_logit_bias_form">
-                <span class="drag-handle">☰</span>
-                <input class="openai_logit_bias_text text_pole" data-i18n="[placeholder]Text or token ids" placeholder="Text or [token ids]" />
-                <input class="openai_logit_bias_value text_pole" type="number" min="-100" value="0" max="100" />
-                <i class="menu_button fa-solid fa-xmark openai_logit_bias_remove"></i>
-            </div>
         </div>
         <div id="logit_bias_template" class="template_element">
             <div class="logit_bias_form">
@@ -6780,7 +6183,6 @@
                                 <select id="completion_prompt_manager_popup_entry_form_injection_trigger" class="text_pole" name="injection_trigger" multiple>
                                     <option data-i18n="Normal" value="normal">Normal</option>
                                     <option data-i18n="Continue" value="continue">Continue</option>
-                                    <option data-i18n="Impersonate" value="impersonate">Impersonate</option>
                                     <option data-i18n="Swipe" value="swipe">Swipe</option>
                                     <option data-i18n="Regenerate" value="regenerate">Regenerate</option>
                                     <option data-i18n="Quiet" value="quiet">Quiet</option>
@@ -6972,36 +6374,6 @@
                 </div>
             </div>
         </div>
-        <div id="bogus_folder_template" class="template_element">
-            <div class="bogus_folder_select entity_block flex-container wide100p alignitemsflexstart">
-                <div class="avatar flex alignitemscenter textAlignCenter">
-                    <i class="bogus_folder_icon fa-solid fa-xl"></i>
-                </div>
-                <div class="flex-container wide100pLess70px character_select_container">
-                    <div class="wide100p character_name_block">
-                        <span class="ch_name"></span>
-                        <small class="ch_additional_info bogus_folder_counter"></small>
-                    </div>
-                    <small class="character_name_block_sub_line bogus_folder_hidden_counter"></small>
-                    <div class="bogus_folder_avatars_block avatars_inline avatars_inline_small tags tags_inline"></div>
-                </div>
-            </div>
-        </div>
-        <div id="bogus_folder_back_template" class="template_element">
-            <div class="bogus_folder_select bogus_folder_select_back flex-container wide100p alignitemsflexstart" id="BogusFolderBack" tagid="back">
-                <div class="avatar flex alignitemscenter textAlignCenter">
-                    <i class="bogus_folder_icon fa-solid fa-xl fa-right-from-bracket fa-flip-horizontal"></i>
-                </div>
-                <div class="bogus_folder_back_placeholder flex alignitemscenter textAlignCenter">
-                    <i class="bogus_folder_icon fa-solid fa-xl fa-right-from-bracket fa-flip-horizontal"></i>
-                </div>
-                <div class="flex-container wide100pLess70px character_select_container height100p alignitemscenter">
-                    <div class="wide100p character_name_block">
-                        <span class="ch_name" data-i18n="Go back">Go back</span>
-                    </div>
-                </div>
-            </div>
-        </div>
         <div id="inline_avatar_template" class="template_element">
             <div class="avatar inline_avatar flex alignitemscenter textAlignCenter">
                 <img src="">
@@ -7075,7 +6447,6 @@
     <div id="movingDivs">
         <div id="floatingPrompt" class="drawer-content flexGap5">
             <div class="panelControlBar flex-container alignItemsBaseline">
-                <div id="floatingPromptheader" class="fa-fw fa-solid fa-grip drag-grabber"></div>
                 <div id="floatingPromptMaximize" class="inline-drawer-maximize">
                     <i class="floating_panel_maximize fa-fw fa-solid fa-window-maximize"></i>
                 </div>
@@ -7218,7 +6589,6 @@
         </div>
         <div id="cfgConfig" class="drawer-content flexGap5">
             <div class="panelControlBar flex-container alignItemsBaseline">
-                <div id="cfgConfigheader" class="fa-fw fa-solid fa-grip drag-grabber"></div>
                 <div id="cfgConfigMaximize" class="inline-drawer-maximize">
                     <i class="floating_panel_maximize fa-fw fa-solid fa-window-maximize"></i>
                 </div>
@@ -7376,40 +6746,9 @@
                 </div>
             </div>
         </div>
-        <div id="logprobsViewer" class="drawer-content inline-drawer flexGap5">
-            <div class="logprobs_panel_header">
-                <div class="logprobs_panel_header">
-                    <b data-i18n="Token Probabilities">Token Probabilities</b>
-                </div>
-                <div class="logprobs_panel_controls">
-                    <div id="logprobsViewerheader" class="logprobs_panel_control_button drag-grabber">
-                        <i class="custom-drawer-icon fa-solid fa-grip"></i>
-                    </div>
-                    <div id="logprobsMaximizeToggle" class="logprobs_panel_control_button inline-drawer-maximize fa-solid">
-                        <i class="inline-drawer-icon fa-solid fa-window-maximize"></i>
-                    </div>
-                    <div id="logprovsViewerBlockToggle" class="logprobs_panel_control_button inline-drawer-toggle">
-                        <i class="inline-drawer-icon fa-solid fa-circle-chevron-up up"></i>
-                    </div>
-                    <div id="logprobsViewerClose" class="logprobs_panel_control_button inline-drawer-icon fa-solid fa-circle-xmark "></div>
-                </div>
-            </div>
-            <div class="logprobs_panel_content inline-drawer-content flex-container flexFlowColumn">
-                <small class="flex-container alignItemsCenter justifySpaceBetween flexNoWrap">
-                    <b data-i18n="Select a token to see alternatives considered by the AI.">Select a token to see alternatives considered by the AI.</b>
-                    <button id="logprobsReroll" class="menu_button margin0" title="Reroll with the entire prefix" data-i18n="[title]Reroll with the entire prefix">
-                        <span class="fa-solid fa-redo logprobs_reroll"></span>
-                    </button>
-                </small>
-                <hr>
-                <div id="logprobs_generation_output"></div>
-                <div id="logprobs_selected_top_logprobs" class="logprobs_candidate_list"></div>
-            </div>
-        </div>
 
     </div>
     <div id="sheld">
-        <div id="sheldheader" class="fa-solid fa-grip drag-grabber"></div>
         <div id="chat">
         </div>
         <div id="form_sheld">
@@ -7449,8 +6788,6 @@
                         <div id="mes_stop" title="Abort request" class="mes_stop" data-i18n="[title]Abort request">
                             <i class="fa-solid fa-circle-stop"></i>
                         </div>
-                        <div id="mes_impersonate" class="fa-solid fa-user-secret interactable displayNone" title="Ask AI to write your message for you" data-i18n="[title]Ask AI to write your message for you" tabindex="0"></div>
-                        <div id="mes_continue" class="fa-fw fa-solid fa-arrow-right interactable displayNone" title="Continue the last message" data-i18n="[title]Continue the last message"></div>
                         <div id="send_but" class="fa-solid fa-paper-plane interactable displayNone" title="Send a message" data-i18n="[title]Send a message"></div>
                     </div>
                 </div>
@@ -7475,10 +6812,6 @@
             <a id="option_toggle_CFG">
                 <i class="fa-lg fa-solid fa-scale-balanced"></i>
                 <span data-i18n="CFG Scale">CFG Scale</span>
-            </a>
-            <a id="option_toggle_logprobs">
-                <i class="fa-lg fa-solid fa-pie-chart"></i>
-                <span data-i18n="Token Probabilities">Token Probabilities</span>
             </a>
             <a id="option_back_to_main">
                 <i class="fa-lg fa-solid fa-left-long"></i>
@@ -7510,10 +6843,6 @@
                 <i class="fa-lg fa-solid fa-repeat"></i>
                 <span data-i18n="Regenerate">Regenerate</span>
             </a>
-            <a id="option_impersonate" title="Ask AI to write your message for you" data-i18n="[title]Ask AI to write your message for you">
-                <i class="fa-lg fa-solid fa-user-secret"></i>
-                <span data-i18n="Impersonate">Impersonate</span>
-            </a>
             <a id="option_continue" title="Continue the last message" data-i18n="[title]Continue the last message">
                 <i class="fa-lg fa-solid fa-arrow-right"></i>
                 <span data-i18n="Continue">Continue</span>
@@ -7538,7 +6867,6 @@
     <script src="lib/select2-search-placeholder.js"></script>
     <script src="lib/pagination.js"></script>
     <script src="lib/toolcool-color-picker.js"></script>
-    <script src="lib/jquery.izoomify.js"></script>
     <script type="module" src="lib/structured-clone/monkey-patch.js"></script>
     <script type="module" src="lib/swiped-events.js"></script>
     <script type="module" src="lib/eventemitter.js"></script>

@@ -341,67 +341,6 @@ export function initDefaultSlashCommands() {
         `,
     }));
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'impersonate',
-        callback: async function (args, prompt) {
-            const options = prompt?.toString()?.trim() ? { quiet_prompt: prompt.toString().trim(), quietToLoud: true } : {};
-            const shouldAwait = isTrueBoolean(args?.await?.toString());
-            const outerPromise = new Promise((outerResolve) => setTimeout(async () => {
-                try {
-                    await waitUntilCondition(() => !is_send_press && !is_group_generating, 10000, 100);
-                } catch {
-                    console.warn('Timeout waiting for generation unlock');
-                    toastr.warning(t`Cannot run /impersonate command while the reply is being generated.`);
-                    return '';
-                }
-
-                // Prevent generate recursion
-                $('#send_textarea').val('')[0].dispatchEvent(new Event('input', { bubbles: true }));
-
-                outerResolve(new Promise(innerResolve => setTimeout(() => innerResolve(Generate('impersonate', options)), 1)));
-            }, 1));
-
-            if (shouldAwait) {
-                const innerPromise = await outerPromise;
-                await innerPromise;
-            }
-
-            return '';
-        }
-        ,
-        aliases: ['imp'],
-        namedArgumentList: [
-            new SlashCommandNamedArgument(
-                'await',
-                t`Whether to await for the triggered generation before continuing`,
-                [ARGUMENT_TYPE.BOOLEAN],
-                false,
-                false,
-                'false',
-            ),
-        ],
-        unnamedArgumentList: [
-            new SlashCommandArgument(
-                'prompt', [ARGUMENT_TYPE.STRING], false,
-            ),
-        ],
-        helpString: `
-            <div>
-                ${t`Calls an impersonation response, with an optional additional prompt.`}
-            </div>
-            <div>
-                ${t`If <code>await=true</code> named argument is passed, the command will wait for the impersonation to end before continuing.`}
-            </div>
-            <div>
-                <strong>${t`Example:`}</strong>
-                <ul>
-                    <li>
-                        <pre><code class="language-stscript">/impersonate What is the meaning of life?</code></pre>
-                    </li>
-                </ul>
-            </div>
-        `,
-    }));
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'delchat',
         callback: async function () {
             return displayPastChats().then(() => new Promise((resolve) => {
@@ -4716,18 +4655,14 @@ async function uploadCharacterAvatar(avatarKey, base64Data, { resizePrompt = fal
 
     // Handle resize prompt
     if (resizePrompt) {
-        if (power_user.never_resize_avatars) {
-            toastr.warning(t`Avatar resizing is disabled in settings. The image will be uploaded as-is.`);
-        } else {
-            const dlg = new Popup(t`Set the crop position of the avatar image`, POPUP_TYPE.CROP, '', { cropImage: base64Data });
-            const croppedImage = await dlg.show();
-            if (!croppedImage) {
-                // User cancelled the crop dialog
-                return false;
-            }
-            // The dialog returns the already-cropped image
-            finalImageData = String(croppedImage);
+        const dlg = new Popup(t`Set the crop position of the avatar image`, POPUP_TYPE.CROP, '', { cropImage: base64Data });
+        const croppedImage = await dlg.show();
+        if (!croppedImage) {
+            // User cancelled the crop dialog
+            return false;
         }
+        // The dialog returns the already-cropped image
+        finalImageData = String(croppedImage);
     }
 
     try {

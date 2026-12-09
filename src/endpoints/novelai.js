@@ -237,7 +237,6 @@ router.post('/generate', async function (req, res) {
             'return_full_text': req.body.return_full_text,
             'prefix': req.body.prefix,
             'order': req.body.order,
-            'num_logprobs': req.body.num_logprobs,
             'min_p': req.body.min_p,
             'math1_temp': req.body.math1_temp,
             'math1_quad': req.body.math1_quad,

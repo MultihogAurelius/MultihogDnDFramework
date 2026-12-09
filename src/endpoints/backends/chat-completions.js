@@ -58,13 +58,7 @@ import {
 
 import { readSecret, SECRET_KEYS } from '../secrets.js';
 import {
-    getTokenizerModel,
-    getSentencepiceTokenizer,
-    getTiktokenTokenizer,
-    sentencepieceTokenizers,
     TEXT_COMPLETION_MODELS,
-    webTokenizers,
-    getWebTokenizer,
 } from '../tokenizers.js';
 import { getVertexAIAuth, getProjectIdFromServiceAccount } from '../google.js';
 import { getCookieSecret } from '../../users.js';
@@ -245,8 +239,8 @@ async function sendClaudeRequest(request, response) {
         const additionalHeaders = {};
         const betaHeaders = ['output-128k-2025-02-19', 'context-1m-2025-08-07'];
         const useTools = Array.isArray(request.body.tools) && request.body.tools.length > 0;
-        const useSystemPrompt = Boolean(request.body.use_sysprompt);
-        const convertedPrompt = convertClaudeMessages(request.body.messages, request.body.assistant_prefill, useSystemPrompt, useTools, getPromptNames(request));
+        const useSystemPrompt = true;
+        const convertedPrompt = convertClaudeMessages(request.body.messages, '', useSystemPrompt, useTools, getPromptNames(request));
         // Unanchored to also match prefixed ids passed through proxies, e.g. 'anthropic/claude-fable-5'
         const isFableModel = /claude-fable/.test(request.body.model);
         const isClaude5Model = /claude-(opus-5|sonnet-5)/.test(request.body.model);
@@ -497,7 +491,6 @@ async function sendMakerSuiteRequest(request, response) {
         topK: request.body.top_k || undefined,
         responseMimeType: responseMimeType,
         responseSchema: responseSchema,
-        seed: request.body.seed,
     };
 
     function getGeminiBody() {
@@ -551,7 +544,7 @@ async function sendMakerSuiteRequest(request, response) {
             }
         }
 
-        const useSystemPrompt = !enableImageModality && !isGemma3 && request.body.use_sysprompt;
+        const useSystemPrompt = !enableImageModality && !isGemma3;
 
         const tools = [];
         const prompt = convertGooglePrompt(request.body.messages, model, useSystemPrompt, getPromptNames(request));
@@ -894,7 +887,6 @@ async function sendMistralAIRequest(request, response) {
             'max_tokens': request.body.max_tokens,
             'stream': request.body.stream,
             'safe_prompt': request.body.safe_prompt,
-            'random_seed': request.body.seed === -1 ? undefined : request.body.seed,
             'stop': Array.isArray(request.body.stop) && request.body.stop.length > 0 ? request.body.stop : undefined,
         };
 
@@ -992,7 +984,6 @@ async function sendCohereRequest(request, response) {
             max_tokens: request.body.max_tokens,
             k: request.body.top_k,
             p: request.body.top_p,
-            seed: request.body.seed,
             stop_sequences: request.body.stop,
             frequency_penalty: request.body.frequency_penalty,
             presence_penalty: request.body.presence_penalty,
@@ -1075,11 +1066,6 @@ async function sendDeepSeekRequest(request, response) {
     try {
         let bodyParams = {};
 
-        if (request.body.logprobs > 0) {
-            bodyParams['top_logprobs'] = request.body.logprobs;
-            bodyParams['logprobs'] = true;
-        }
-
         if (Array.isArray(request.body.tools) && request.body.tools.length > 0) {
             bodyParams['tools'] = request.body.tools;
             bodyParams['tool_choice'] = request.body.tool_choice;
@@ -1122,7 +1108,6 @@ async function sendDeepSeekRequest(request, response) {
             'frequency_penalty': request.body.frequency_penalty,
             'top_p': request.body.top_p,
             'stop': request.body.stop,
-            'seed': request.body.seed,
             'thinking': { type: request.body.include_reasoning ? 'enabled' : 'disabled' },
             ...bodyParams,
         };
@@ -1187,11 +1172,6 @@ async function sendXaiRequest(request, response) {
     try {
         let bodyParams = {};
 
-        if (request.body.logprobs > 0) {
-            bodyParams['top_logprobs'] = request.body.logprobs;
-            bodyParams['logprobs'] = true;
-        }
-
         if (Array.isArray(request.body.tools) && request.body.tools.length > 0) {
             bodyParams['tools'] = request.body.tools;
             bodyParams['tool_choice'] = request.body.tool_choice;
@@ -1228,8 +1208,6 @@ async function sendXaiRequest(request, response) {
             'presence_penalty': request.body.presence_penalty,
             'frequency_penalty': request.body.frequency_penalty,
             'top_p': request.body.top_p,
-            'seed': request.body.seed,
-            'n': request.body.n,
             ...bodyParams,
         };
 
@@ -1293,11 +1271,6 @@ async function sendAimlapiRequest(request, response) {
     try {
         let bodyParams = {};
 
-        if (request.body.logprobs > 0) {
-            bodyParams['top_logprobs'] = request.body.logprobs;
-            bodyParams['logprobs'] = true;
-        }
-
         if (Array.isArray(request.body.tools) && request.body.tools.length > 0) {
             bodyParams['tools'] = request.body.tools;
             bodyParams['tool_choice'] = request.body.tool_choice;
@@ -1332,8 +1305,6 @@ async function sendAimlapiRequest(request, response) {
             'presence_penalty': request.body.presence_penalty,
             'frequency_penalty': request.body.frequency_penalty,
             'top_p': request.body.top_p,
-            'seed': request.body.seed,
-            'n': request.body.n,
             ...bodyParams,
         };
 
@@ -1445,8 +1416,6 @@ async function sendElectronHubRequest(request, response) {
             'frequency_penalty': request.body.frequency_penalty,
             'top_p': request.body.top_p,
             'top_k': request.body.top_k,
-            'logit_bias': request.body.logit_bias,
-            'seed': request.body.seed,
             ...bodyParams,
         };
 
@@ -1515,11 +1484,6 @@ async function sendChutesRequest(request, response) {
             bodyParams['tool_choice'] = request.body.tool_choice;
         }
 
-        if (request.body.logprobs > 0) {
-            bodyParams['top_logprobs'] = request.body.logprobs;
-            bodyParams['logprobs'] = true;
-        }
-
         if (request.body.json_schema) {
             bodyParams['response_format'] = {
                 type: 'json_schema',
@@ -1544,10 +1508,8 @@ async function sendChutesRequest(request, response) {
             'min_p': request.body.min_p,
             'top_p': request.body.top_p,
             'top_k': request.body.top_k,
-            'seed': request.body.seed,
             'stop': request.body.stop,
             'reasoning_effort': request.body.reasoning_effort,
-            'logit_bias': request.body.logit_bias,
             ...bodyParams,
         };
 
@@ -1708,12 +1670,6 @@ async function sendAzureOpenAIRequest(request, response) {
                 schema: request.body.json_schema.value,
             },
         };
-    }
-
-    // Adjust logprobs for Azure OpenAI, which follows the OpenAI Chat Completions API spec.
-    if (typeof apiRequestBody.logprobs === 'number' && apiRequestBody.logprobs > 0) {
-        apiRequestBody.top_logprobs = apiRequestBody.logprobs;
-        apiRequestBody.logprobs = true;
     }
 
     // Do not send reasoning effort to models which do not support it
@@ -2152,90 +2108,6 @@ router.post('/status', async function (request, statusResponse) {
     }
 });
 
-router.post('/bias', async function (request, response) {
-    if (!request.body || !Array.isArray(request.body))
-        return response.sendStatus(400);
-
-    try {
-        const result = {};
-        const model = getTokenizerModel(String(request.query.model || ''));
-
-        // no bias for claude
-        if (model == 'claude') {
-            return response.send(result);
-        }
-
-        let encodeFunction;
-
-        if (sentencepieceTokenizers.includes(model)) {
-            const tokenizer = getSentencepiceTokenizer(model);
-            const instance = await tokenizer?.get();
-            if (!instance) {
-                console.error('Tokenizer not initialized:', model);
-                return response.send({});
-            }
-            encodeFunction = (text) => new Uint32Array(instance.encodeIds(text));
-        } else if (webTokenizers.includes(model)) {
-            const tokenizer = getWebTokenizer(model);
-            const instance = await tokenizer?.get();
-            if (!instance) {
-                console.warn('Tokenizer not initialized:', model);
-                return response.send({});
-            }
-            encodeFunction = (text) => new Uint32Array(instance.encode(text));
-        } else {
-            const tokenizer = getTiktokenTokenizer(model);
-            encodeFunction = (tokenizer.encode.bind(tokenizer));
-        }
-
-        for (const entry of request.body) {
-            if (!entry || !entry.text) {
-                continue;
-            }
-
-            try {
-                const tokens = getEntryTokens(entry.text, encodeFunction);
-
-                for (const token of tokens) {
-                    result[token] = entry.value;
-                }
-            } catch {
-                console.warn('Tokenizer failed to encode:', entry.text);
-            }
-        }
-
-        // not needed for cached tokenizers
-        //tokenizer.free();
-        return response.send(result);
-
-        /**
-         * Gets tokenids for a given entry
-         * @param {string} text Entry text
-         * @param {(string) => Uint32Array} encode Function to encode text to token ids
-         * @returns {Uint32Array} Array of token ids
-         */
-        function getEntryTokens(text, encode) {
-            // Get raw token ids from JSON array
-            if (text.trim().startsWith('[') && text.trim().endsWith(']')) {
-                try {
-                    const json = JSON.parse(text);
-                    if (Array.isArray(json) && json.every(x => typeof x === 'number')) {
-                        return new Uint32Array(json);
-                    }
-                } catch {
-                    // ignore
-                }
-            }
-
-            // Otherwise, get token ids from tokenizer
-            return encode(text);
-        }
-    } catch (error) {
-        console.error(error);
-        return response.send({});
-    }
-});
-
 router.post('/generate', async function (request, response) {
     try {
         if (!request.body) return response.status(400).send({ error: true });
@@ -2279,16 +2151,7 @@ router.post('/generate', async function (request, response) {
             apiUrl = new URL(request.body.reverse_proxy || API_OPENAI).toString();
             apiKey = request.body.reverse_proxy ? request.body.proxy_password : readSecret(request.user.directories, SECRET_KEYS.OPENAI, request.body.secret_id);
             headers = {};
-            bodyParams = {
-                logprobs: request.body.logprobs,
-                top_logprobs: undefined,
-            };
-
-            // Adjust logprobs params for Chat Completions API, which expects { top_logprobs: number; logprobs: boolean; }
-            if (!isTextCompletion && bodyParams.logprobs > 0) {
-                bodyParams.top_logprobs = bodyParams.logprobs;
-                bodyParams.logprobs = true;
-            }
+            bodyParams = {};
 
             if (getConfigValue('openai.randomizeUserId', false, 'boolean')) {
                 bodyParams['user'] = uuidv4();
@@ -2308,11 +2171,6 @@ router.post('/generate', async function (request, response) {
                     exclude: !includeReasoning,
                 },
             };
-
-            if (request.body.logprobs > 0) {
-                bodyParams['top_logprobs'] = request.body.logprobs;
-                bodyParams['logprobs'] = true;
-            }
 
             if (request.body.min_p !== undefined) {
                 bodyParams['min_p'] = request.body.min_p;
@@ -2392,16 +2250,7 @@ router.post('/generate', async function (request, response) {
             apiUrl = request.body.custom_url;
             apiKey = readSecret(request.user.directories, SECRET_KEYS.CUSTOM, request.body.secret_id);
             headers = {};
-            bodyParams = {
-                logprobs: request.body.logprobs,
-                top_logprobs: undefined,
-            };
-
-            // Adjust logprobs params for Chat Completions API, which expects { top_logprobs: number; logprobs: boolean; }
-            if (!isTextCompletion && bodyParams.logprobs > 0) {
-                bodyParams.top_logprobs = bodyParams.logprobs;
-                bodyParams.logprobs = true;
-            }
+            bodyParams = {};
 
             mergeObjectWithYaml(bodyParams, request.body.custom_include_body);
             mergeObjectWithYaml(headers, request.body.custom_include_headers);
@@ -2512,7 +2361,7 @@ router.post('/generate', async function (request, response) {
             apiKey = isAnonymous ? 'anonymous' : readSecret(request.user.directories, SECRET_KEYS.POLLINATIONS, request.body.secret_id);
             headers = {};
             bodyParams = {
-                seed: request.body.seed ?? Math.floor(Math.random() * 99999999),
+                seed: Math.floor(Math.random() * 99999999),
             };
             if (!isAnonymous) {
                 bodyParams['reasoning_effort'] = request.body.reasoning_effort;
@@ -2659,9 +2508,6 @@ router.post('/generate', async function (request, response) {
             'top_p': request.body.top_p,
             'top_k': request.body.top_k,
             'stop': isTextCompletion === false ? request.body.stop : undefined,
-            'logit_bias': request.body.logit_bias,
-            'seed': request.body.seed,
-            'n': request.body.n,
             ...bodyParams,
         };
 

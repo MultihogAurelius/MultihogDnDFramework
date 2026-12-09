@@ -6,7 +6,6 @@
 @import url(css/loader.css);
 @import url(css/character-group-overlay.css);
 @import url(css/file-form.css);
-@import url(css/logprobs.css);
 @import url(css/accounts.css);
 @import url(css/tags.css);
 @import url(css/scrollable-button.css);
@@ -200,10 +199,6 @@ body {
     background-clip: content-box;
     border: 2px solid transparent;
     min-height: 40px;
-}
-
-body.movingUI ::-webkit-scrollbar-thumb:vertical {
-    border-top: 20px solid transparent;
 }
 
 ::-webkit-scrollbar-thumb:horizontal {
@@ -791,33 +786,6 @@ hr {
     width: var(--sheldWidth);
 }
 
-.drag-grabber {
-    position: absolute;
-    /*     width: 20px !important;
-    height: 20px !important; */
-    margin: 0px 5px;
-    color: var(--SmartThemeBodyColor);
-    z-index: 2000;
-    text-align: center;
-    /* border-radius: 5px; */
-    vertical-align: middle;
-    right: 0px;
-    top: 0px;
-    opacity: 0.5;
-    cursor: grab;
-    /* border: 1px solid var(--SmartThemeBorderColor); */
-    cursor: -moz-grab;
-    cursor: -webkit-grab;
-    display: none;
-    filter: drop-shadow(0px 0px 0px black);
-    transition: all var(--animation-duration-2x);
-    font-size: calc(var(--mainFontSize)*1.3);
-}
-
-.drag-grabber:hover {
-    opacity: 1;
-}
-
 body .panelControlBar {
     position: absolute;
     right: 5px;
@@ -835,27 +803,6 @@ body .panelControlBar {
 
 .zoomed_avatar:hover .panelControlBar {
     opacity: 1;
-}
-
-.panelControlBar .drag-grabber {
-    position: unset;
-}
-
-#sheldheader:active {
-    cursor: grabbing;
-    cursor: -moz-grabbing;
-    cursor: -webkit-grabbing;
-}
-
-.pull-tab {
-    height: 10px;
-    width: 10px;
-    background-color: var(--SmartThemeEmColor);
-    position: absolute;
-    bottom: 0px;
-    right: 0px;
-    pointer-events: none;
-    z-index: 2001;
 }
 
 #chat {
@@ -977,14 +924,6 @@ body .panelControlBar {
     order: 2;
 }
 
-#mes_continue {
-    order: 1;
-}
-
-#mes_impersonate {
-    order: 1;
-}
-
 #send_form .mes_stop {
     display: none;
     order: 2;
@@ -998,8 +937,7 @@ body .panelControlBar {
 
 #form_sheld.isExecutingCommandsFromChatInput {
 
-    #send_but,
-    #mes_continue {
+    #send_but {
         visibility: hidden;
         width: 0;
         height: 0;
@@ -1211,17 +1149,6 @@ body .panelControlBar {
 #chat .mes.selected {
     /* background-color: rgb(from var(--SmartThemeQuoteColor) r g b / .5); */
     background-color: rgb(102, 0, 0);
-}
-
-#chat .style-pins {
-    visibility: hidden;
-    position: fixed;
-    left: -9999px;
-    top: -9999px;
-    width: 0;
-    height: 0;
-    opacity: 0;
-    pointer-events: none;
 }
 
 .mes q:before,
@@ -1436,15 +1363,6 @@ body.hideAllSwipeButtons :is(.swipe_left, .swipe_right),
     cursor: pointer;
 }
 
-.hotswap {
-    margin: 5px;
-    justify-content: space-evenly;
-}
-
-#HotSwapWrapper {
-    justify-content: space-evenly;
-}
-
 .avatar.interactable {
     opacity: 0.6;
 }
@@ -1474,7 +1392,6 @@ body.hideAllSwipeButtons :is(.swipe_left, .swipe_right),
     box-shadow: 0 0 5px var(--black50a);
 }
 
-.bogus_folder_select .avatar,
 .character_select .avatar,
 .avatars_inline .avatar {
     flex: unset;
@@ -1488,15 +1405,6 @@ body.hideAllSwipeButtons :is(.swipe_left, .swipe_right),
     max-height: calc(var(--avatar-base-height) + 2 * var(--avatar-base-border-radius));
 }
 
-.bogus_folder_select .avatar {
-    justify-content: center;
-    background-color: var(--SmartThemeBlurTintColor);
-    color: var(--SmartThemeBodyColor);
-    outline-style: solid;
-    outline-width: 1px;
-    outline-color: var(--SmartThemeBorderColor);
-}
-
 .avatars_inline_small .avatar,
 .avatars_inline_small .avatar img {
     width: calc(var(--avatar-base-width) * var(--inline-avatar-small-factor));
@@ -1505,10 +1413,6 @@ body.hideAllSwipeButtons :is(.swipe_left, .swipe_right),
 
 .avatars_inline_small {
     height: calc(var(--avatar-base-height) * var(--inline-avatar-small-factor) + 2 * var(--avatar-base-border-radius));
-}
-
-.bogus_folder_select:not(.folder_closed) .bogus_folder_avatars_block {
-    opacity: 1 !important;
 }
 
 .avatars_inline .avatar {
@@ -3051,10 +2955,6 @@ input[type="file"] {
     opacity: 1;
 }
 
-#floatingPrompt .drag-grabber {
-    position: unset;
-}
-
 /* ################################################################*/
 /*   CUSTOMIZE THE DROPDOWN SELECT COLORS FOR RIGHT MENU
 /*#################################################################*/
@@ -3296,7 +3196,6 @@ input[type=search]:focus::-webkit-search-cancel-button {
     pointer-events: all;
 }
 
-.bogus_folder_select,
 .character_select {
     display: flex;
     flex-direction: row;
@@ -3340,11 +3239,6 @@ input[type=search]:focus::-webkit-search-cancel-button {
     display: none;
 }
 
-.ch_avatar_url {
-    font-style: italic;
-}
-
-.bogus_folder_select .avatar,
 .character_select .avatar {
     align-self: center;
 }
@@ -3396,7 +3290,6 @@ input[type=search]:focus::-webkit-search-cancel-button {
     text-overflow: ellipsis;
 }
 
-.bogus_folder_select:hover,
 .character_select:hover,
 .avatar-container:hover {
     background-color: var(--white30a);
@@ -4693,8 +4586,6 @@ input[type="range"]::-webkit-slider-thumb {
 
 body:is([data-generating="true"], [data-swiping="true"]) :is(
     #send_but,
-    #mes_continue,
-    #mes_impersonate,
     #chat .last_mes .mes_buttons,
     #chat .last_mes .mes_reasoning_actions) {
     display: none;
@@ -4713,22 +4604,11 @@ body:is([data-generating="true"], [data-swiping="true"]) :is(
 
 #anchor_checkbox label,
 #power-user-option-checkboxes label,
-.checkbox_label,
-.auto_continue_settings_block {
+.checkbox_label {
     display: flex;
     flex-direction: row;
     column-gap: 5px;
     align-items: baseline;
-}
-
-.auto_continue_settings_block {
-    margin-top: 10px;
-}
-
-.auto_continue_settings_block label {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
 }
 
 #shadow_character_popup {
@@ -5732,18 +5612,14 @@ body:has(#character_popup.open) #top-settings-holder:has(.drawer-content.openDra
     }
 }
 
-body.movingUI .inline-drawer-maximize {
-    display: none;
-}
-
-body:not(.movingUI) .drawer-content.maximized {
+.drawer-content.maximized {
     width: var(--sheldWidth) !important;
     top: var(--topBarBlockSize) !important;
     margin: 0 auto !important;
     right: 0 !important;
 }
 
-/*to prevent draggables from being made too small to see*/
+/* Minimum dimensions and fixed positioning for side drawers and floating panels */
 .fillRight,
 .fillLeft,
 #WorldInfo,
@@ -5840,11 +5716,6 @@ body:not(.movingUI) .drawer-content.maximized {
     display: none !important;
 }
 
-.openai_logit_bias_text,
-.openai_logit_bias_value {
-    flex: 1;
-}
-
 .editable-slider-notification {
     position: absolute;
     right: 0px;
@@ -5855,24 +5726,6 @@ body:not(.movingUI) .drawer-content.maximized {
     padding: 0;
     display: block;
     text-align: center;
-}
-
-.openai_logit_bias_form {
-    display: flex;
-    flex-direction: row;
-    column-gap: 10px;
-    align-items: center;
-}
-
-.openai_logit_bias_list {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-}
-
-.openai_logit_bias_list:empty {
-    width: 100%;
-    height: 100%;
 }
 
 .logit_bias_form {
@@ -5910,7 +5763,7 @@ body:not(.movingUI) .drawer-content.maximized {
     min-height: 2.5em;
 }
 
-.openai_logit_bias_preset_form {
+.openai_proxy_preset_form {
     display: flex;
     flex-direction: row;
     width: 100%;
@@ -5918,24 +5771,8 @@ body:not(.movingUI) .drawer-content.maximized {
     align-items: baseline;
 }
 
-#openai_logit_bias_new_entry {
-    margin-top: 0.5rem;
-}
-
-.openai_logit_bias_preset_form select {
+.openai_proxy_preset_form select {
     flex: 1;
-}
-
-.openai_logit_bias_list:empty::before {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    content: "No items";
-    font-weight: bolder;
-    width: 100%;
-    height: 100%;
-    opacity: 0.8;
-    min-height: 2.5em;
 }
 
 .openai_restorable,

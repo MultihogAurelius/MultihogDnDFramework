@@ -247,7 +247,6 @@ export async function executeNarratorJob({
             extra: run.mode === 'continue' ? { ...asObject(continuation?.extra) } : {},
             ...(interruptMessages.length ? { interruptMessages: interruptMessages.slice() } : {}),
         };
-        delete next.extra.tokenProbabilities;
         return next;
     };
     let payload = baseRoundPayload(Date.now());
@@ -255,10 +254,6 @@ export async function executeNarratorJob({
     let emittedStreamingEvent = false;
     let pendingBytes = 0;
     let lastCheckpointAt = Date.now();
-    const continuationPrefix = payload.mes;
-    delete payload.extra.tokenProbabilities;
-    let tokenProbabilities = [];
-    let probabilityBytes = 0;
 
     const persist = async (nextPayload) => {
         signal?.throwIfAborted();
@@ -346,13 +341,6 @@ export async function executeNarratorJob({
                     };
                     pendingBytes += Buffer.byteLength(String(event.text));
                     await flushPending();
-                } else if (event.type === 'token_probabilities' && tokenProbabilities) {
-                    probabilityBytes += Buffer.byteLength(JSON.stringify(event.tokens));
-                    if (probabilityBytes > 256 * 1024 || tokenProbabilities.length + event.tokens.length > 4096) {
-                        tokenProbabilities = null;
-                    } else {
-                        tokenProbabilities.push(...event.tokens);
-                    }
                 } else if (event.type === 'tool_call' && event.name) {
                     pendingTools.push(event);
                 } else if (event.type === 'done') {
@@ -464,8 +452,6 @@ export async function executeNarratorJob({
             }));
             payload = baseRoundPayload(Date.now());
             streamed = false;
-            tokenProbabilities = [];
-            probabilityBytes = 0;
             await persist(payload);
         }
     }
@@ -479,10 +465,6 @@ export async function executeNarratorJob({
     }
     invoke('beforeFinalize');
     signal?.throwIfAborted();
-    if (tokenProbabilities?.length
-        && continuationPrefix + tokenProbabilities.map(entry => entry.token).join('') === finalDraftPayload.mes) {
-        finalDraftPayload.extra.tokenProbabilities = { messageLogprobs: tokenProbabilities, continueFrom: continuationPrefix };
-    }
     const finalized = chats.finalizeGeneration({
         runId: run.id,
         jobId: job.id,

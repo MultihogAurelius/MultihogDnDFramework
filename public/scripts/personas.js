@@ -405,17 +405,15 @@ async function changeUserAvatar(e) {
     const dataUrl = await getBase64Async(file);
     let url = '/api/avatars/upload';
 
-    if (!power_user.never_resize_avatars) {
-        const dlg = new Popup(t`Set the crop position of the avatar image`, POPUP_TYPE.CROP, '', { cropImage: dataUrl });
-        const result = await dlg.show();
+    const dlg = new Popup(t`Set the crop position of the avatar image`, POPUP_TYPE.CROP, '', { cropImage: dataUrl });
+    const result = await dlg.show();
 
-        if (!result) {
-            return;
-        }
+    if (!result) {
+        return;
+    }
 
-        if (dlg.cropData !== undefined) {
-            url += `?crop=${encodeURIComponent(JSON.stringify(dlg.cropData))}`;
-        }
+    if (dlg.cropData !== undefined) {
+        url += `?crop=${encodeURIComponent(JSON.stringify(dlg.cropData))}`;
     }
 
     const rawFile = formData.get('avatar');
@@ -2030,7 +2028,7 @@ async function uploadPersonaAvatar(avatarId, base64Data, { resizePrompt = false 
 
     let finalImageData = base64Data;
 
-    if (resizePrompt && !power_user.never_resize_avatars) {
+    if (resizePrompt) {
         const dlg = new Popup(t`Set the crop position of the avatar image`, POPUP_TYPE.CROP, '', { cropImage: base64Data });
         const croppedImage = await dlg.show();
         if (!croppedImage) return false;

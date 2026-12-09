@@ -88,8 +88,6 @@
         "tokenizer": 99,
         "token_padding": 64,
         "collapse_newlines": false,
-        "pin_examples": false,
-        "strip_examples": false,
         "trim_sentences": false,
         "always_force_name2": true,
         "user_prompt_bias": "",
@@ -99,8 +97,6 @@
         "avatar_style": 0,
         "chat_display": 0,
         "chat_width": 40,
-        "never_resize_avatars": false,
-        "show_card_avatar_urls": false,
         "play_message_sound": false,
         "play_sound_unfocused": true,
         "auto_save_msg_edits": false,
@@ -120,23 +116,12 @@
         "user_mes_blur_tint_color": "rgba(30, 30, 30, 0.9)",
         "bot_mes_blur_tint_color": "rgba(30, 30, 30, 0.9)",
         "shadow_color": "rgba(0, 0, 0, 1)",
-        "waifuMode": false,
-        "movingUI": false,
-        "movingUIState": {},
-        "movingUIPreset": "Default",
         "noShadows": true,
         "theme": "Dark Lite",
-        "auto_swipe": false,
-        "auto_swipe_minimum_length": 0,
-        "auto_swipe_blacklist": [],
-        "auto_swipe_blacklist_threshold": 2,
         "auto_scroll_chat_to_bottom": true,
         "auto_fix_generated_markdown": false,
         "send_on_enter": 0,
         "console_log_prompts": false,
-        "allow_name1_display": false,
-        "allow_name2_display": false,
-        "hotswap_enabled": true,
         "timer_enabled": false,
         "timestamps_enabled": true,
         "timestamp_model_icon": true,
@@ -145,10 +130,7 @@
         "max_context_unlocked": false,
         "prefer_character_prompt": false,
         "prefer_character_jailbreak": false,
-        "quick_continue": false,
-        "continue_on_send": false,
         "trim_spaces": true,
-        "relaxed_api_urls": false,
         "instruct": {
             "enabled": false,
             "preset": "Alpaca",
@@ -189,21 +171,10 @@
         "persona_show_notifications": true,
         "custom_stopping_strings": "",
         "custom_stopping_strings_macro": true,
-        "fuzzy_search": true,
         "encode_tags": false,
-        "experimental_macro_engine": true,
-        "enableLabMode": false,
         "enableZenSliders": false,
         "ui_mode": 1,
-        "forbid_external_media": true,
-        "stscript": {
-            "parser": {
-                "flags": {
-                    "1": true,
-                    "2": true
-                }
-            }
-        }
+        "forbid_external_media": true
     },
     "extension_settings": {
         "apiUrl": "http://localhost:5100",
@@ -480,12 +451,6 @@
                 "identifier": "nsfw"
             },
             {
-                "identifier": "dialogueExamples",
-                "name": "Chat Examples",
-                "system_prompt": true,
-                "marker": true
-            },
-            {
                 "name": "Post-History Instructions",
                 "system_prompt": true,
                 "role": "system",
@@ -509,32 +474,6 @@
                 "name": "World Info (before)",
                 "system_prompt": true,
                 "marker": true
-            },
-            {
-                "identifier": "enhanceDefinitions",
-                "role": "system",
-                "name": "Enhance Definitions",
-                "content": "If you have more knowledge of {{char}}, add to the character's lore and personality to enhance them but keep the Character Sheet's definitions absolute.",
-                "system_prompt": true,
-                "marker": false
-            },
-            {
-                "identifier": "charDescription",
-                "name": "Char Description",
-                "system_prompt": true,
-                "marker": true
-            },
-            {
-                "identifier": "charPersonality",
-                "name": "Char Personality",
-                "system_prompt": true,
-                "marker": true
-            },
-            {
-                "identifier": "scenario",
-                "name": "Scenario",
-                "system_prompt": true,
-                "marker": true
             }
         ],
         "prompt_order": [
@@ -550,31 +489,11 @@
                         "enabled": true
                     },
                     {
-                        "identifier": "charDescription",
-                        "enabled": true
-                    },
-                    {
-                        "identifier": "charPersonality",
-                        "enabled": true
-                    },
-                    {
-                        "identifier": "scenario",
-                        "enabled": true
-                    },
-                    {
-                        "identifier": "enhanceDefinitions",
-                        "enabled": false
-                    },
-                    {
                         "identifier": "nsfw",
                         "enabled": true
                     },
                     {
                         "identifier": "worldInfoAfter",
-                        "enabled": true
-                    },
-                    {
-                        "identifier": "dialogueExamples",
                         "enabled": true
                     },
                     {
@@ -588,51 +507,14 @@
                 ]
             }
         ],
-        "send_if_empty": "",
-        "impersonation_prompt": "[Write your next reply from the point of view of {{user}}, using the chat history so far as a guideline for the writing style of {{user}}. Write 1 reply only in internet RP style. Don't write as {{char}} or system. Don't describe actions of {{char}}.]",
-        "new_chat_prompt": "[Start a new Chat]",
-        "new_example_chat_prompt": "[Example Chat]",
-        "continue_nudge_prompt": "[Continue your last message without repeating its original content.]",
-        "bias_preset_selected": "Default (none)",
-        "bias_presets": {
-            "Default (none)": [],
-            "Anti-bond": [
-                {
-                    "id": "22154f79-dd98-41bc-8e34-87015d6a0eaf",
-                    "text": " bond",
-                    "value": -50
-                },
-                {
-                    "id": "8ad2d5c4-d8ef-49e4-bc5e-13e7f4690e0f",
-                    "text": " future",
-                    "value": -50
-                },
-                {
-                    "id": "52a4b280-0956-4940-ac52-4111f83e4046",
-                    "text": " bonding",
-                    "value": -50
-                },
-                {
-                    "id": "e63037c7-c9d1-4724-ab2d-7756008b433b",
-                    "text": " connection",
-                    "value": -25
-                }
-            ]
-        },
-        "wi_format": "{0}",
         "openai_model": "gpt-5.6-terra",
         "claude_model": "claude-sonnet-5",
         "ai21_model": "jamba-large",
         "openrouter_model": "OR_Website",
         "reverse_proxy": "",
         "chat_completion_source": "openai",
-        "max_context_unlocked": false,
         "api_url_scale": "",
         "show_external_models": false,
-        "proxy_password": "",
-        "assistant_prefill": "",
-        "assistant_impersonation": "",
-        "use_sysprompt": false,
-        "squash_system_messages": false
+        "proxy_password": ""
     }
 }

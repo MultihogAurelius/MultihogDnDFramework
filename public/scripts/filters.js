@@ -1,21 +1,20 @@
-import { fuzzySearchCharacters, fuzzySearchGroups, fuzzySearchPersonas, fuzzySearchTags, fuzzySearchWorldInfo, power_user } from './power-user.js';
+import { fuzzySearchPersonas, fuzzySearchWorldInfo } from './power-user.js';
 import { tag_map } from './tags.js';
 import { includesIgnoreCaseAndAccents } from './utils.js';
 
 
 /**
  * @typedef FilterType The filter type possible for this filter helper
- * @type {'search'|'tag'|'folder'|'fav'|'group'|'world_info_search'|'persona_search'}
+ * @type {'search'|'tag'|'fav'|'group'|'world_info_search'|'persona_search'}
  */
 
 /**
  * The filter types
- * @type {{ SEARCH: 'search', TAG: 'tag', FOLDER: 'folder', FAV: 'fav', GROUP: 'group', WORLD_INFO_SEARCH: 'world_info_search', PERSONA_SEARCH: 'persona_search'}}
+ * @type {{ SEARCH: 'search', TAG: 'tag', FAV: 'fav', GROUP: 'group', WORLD_INFO_SEARCH: 'world_info_search', PERSONA_SEARCH: 'persona_search'}}
  */
 export const FILTER_TYPES = {
     SEARCH: 'search',
     TAG: 'tag',
-    FOLDER: 'folder',
     FAV: 'fav',
     GROUP: 'group',
     WORLD_INFO_SEARCH: 'world_info_search',
@@ -57,14 +56,11 @@ export function isFilterState(a, b) {
 
 /**
  * The fuzzy search categories
- * @type {{ characters: string, worldInfo: string, personas: string, tags: string, groups: string }}
+ * @type {{ worldInfo: string, personas: string }}
  */
 export const fuzzySearchCategories = Object.freeze({
-    characters: 'characters',
     worldInfo: 'worldInfo',
     personas: 'personas',
-    tags: 'tags',
-    groups: 'groups',
 });
 
 
@@ -98,11 +94,8 @@ export class FilterHelper {
         this.onDataChanged = onDataChanged;
         this.scoreCache = new Map();
         this.fuzzySearchCaches = {
-            [fuzzySearchCategories.characters]: { resultMap: new Map() },
             [fuzzySearchCategories.worldInfo]: { resultMap: new Map() },
             [fuzzySearchCategories.personas]: { resultMap: new Map() },
-            [fuzzySearchCategories.tags]: { resultMap: new Map() },
-            [fuzzySearchCategories.groups]: { resultMap: new Map() },
         };
     }
 
@@ -144,7 +137,6 @@ export class FilterHelper {
         [FILTER_TYPES.SEARCH]: this.searchFilter.bind(this),
         [FILTER_TYPES.FAV]: this.favFilter.bind(this),
         [FILTER_TYPES.GROUP]: this.groupFilter.bind(this),
-        [FILTER_TYPES.FOLDER]: this.folderFilter.bind(this),
         [FILTER_TYPES.TAG]: this.tagFilter.bind(this),
         [FILTER_TYPES.WORLD_INFO_SEARCH]: this.wiSearchFilter.bind(this),
         [FILTER_TYPES.PERSONA_SEARCH]: this.personaSearchFilter.bind(this),
@@ -158,7 +150,6 @@ export class FilterHelper {
         [FILTER_TYPES.SEARCH]: '',
         [FILTER_TYPES.FAV]: false,
         [FILTER_TYPES.GROUP]: false,
-        [FILTER_TYPES.FOLDER]: false,
         [FILTER_TYPES.TAG]: { excluded: [], selected: [] },
         [FILTER_TYPES.WORLD_INFO_SEARCH]: '',
         [FILTER_TYPES.PERSONA_SEARCH]: '',
@@ -261,7 +252,7 @@ export class FilterHelper {
         const state = this.filterData[FILTER_TYPES.FAV];
         const isFav = entity => entity.item.fav || entity.item.fav == 'true';
 
-        return this.filterDataByState(data, state, isFav, { includeFolders: true });
+        return this.filterDataByState(data, state, isFav);
     }
 
     /**
@@ -273,20 +264,7 @@ export class FilterHelper {
         const state = this.filterData[FILTER_TYPES.GROUP];
         const isGroup = entity => entity.type === 'group';
 
-        return this.filterDataByState(data, state, isGroup, { includeFolders: true });
-    }
-
-    /**
-     * Applies a "folder" filter to the data.
-     * @param {any[]} data The data to filter.
-     * @returns {any[]} The filtered data.
-     */
-    folderFilter(data) {
-        const state = this.filterData[FILTER_TYPES.FOLDER];
-        // Filter directly on folder. Special rules on still displaying characters with active folder filter are implemented in 'getEntitiesList' directly.
-        const isFolder = entity => entity.type === 'tag';
-
-        return this.filterDataByState(data, state, isFolder);
+        return this.filterDataByState(data, state, isGroup);
     }
 
     /**
@@ -295,23 +273,21 @@ export class FilterHelper {
      * @param {any[]} data The data to filter
      * @param {FilterState|string} state The tri-state filter value (SELECTED, EXCLUDED, or UNDEFINED)
      * @param {Function} filterFunc A predicate function applied to each entity
-     * @param {object} [options] Options object
-     * @param {boolean} [options.includeFolders=false] If true, entities with type 'tag' always pass through
      * @returns {any[]} The filtered data
      */
-    filterDataByState(data, state, filterFunc, { includeFolders = false } = {}) {
+    filterDataByState(data, state, filterFunc) {
         if (isFilterState(state, FILTER_STATES.SELECTED)) {
-            return data.filter(entity => filterFunc(entity) || (includeFolders && entity.type == 'tag'));
+            return data.filter(entity => filterFunc(entity));
         }
         if (isFilterState(state, FILTER_STATES.EXCLUDED)) {
-            return data.filter(entity => !filterFunc(entity) || (includeFolders && entity.type == 'tag'));
+            return data.filter(entity => !filterFunc(entity));
         }
 
         return data;
     }
 
     /**
-     * Applies a search filter to the data. Uses fuzzy search if enabled.
+     * Applies a search filter to the data.
      * @param {any[]} data The data to filter.
      * @returns {any[]} The filtered data.
      */
@@ -321,30 +297,7 @@ export class FilterHelper {
         }
 
         const searchValue = this.filterData[FILTER_TYPES.SEARCH];
-
-        // Save fuzzy search results and scores if enabled
-        if (power_user.fuzzy_search) {
-            const fuzzySearchCharactersResults = fuzzySearchCharacters(searchValue, this.fuzzySearchCaches);
-            const fuzzySearchGroupsResults = fuzzySearchGroups(searchValue, this.fuzzySearchCaches);
-            const fuzzySearchTagsResult = fuzzySearchTags(searchValue, this.fuzzySearchCaches);
-            this.cacheScores(FILTER_TYPES.SEARCH, new Map(fuzzySearchCharactersResults.map(i => [`character.${i.refIndex}`, i.score])));
-            this.cacheScores(FILTER_TYPES.SEARCH, new Map(fuzzySearchGroupsResults.map(i => [`group.${i.item.id}`, i.score])));
-            this.cacheScores(FILTER_TYPES.SEARCH, new Map(fuzzySearchTagsResult.map(i => [`tag.${i.item.id}`, i.score])));
-        }
-
-        const _this = this;
-        function getIsValidSearch(entity) {
-            if (power_user.fuzzy_search) {
-                // We can filter easily by checking if we have saved a score
-                const score = _this.getScore(FILTER_TYPES.SEARCH, `${entity.type}.${entity.id}`);
-                return score !== undefined;
-            } else {
-                // Compare insensitive and without accents
-                return includesIgnoreCaseAndAccents(entity.item?.name, searchValue);
-            }
-        }
-
-        return data.filter(entity => getIsValidSearch(entity));
+        return data.filter(entity => includesIgnoreCaseAndAccents(entity.item?.name, searchValue));
     }
 
     /**

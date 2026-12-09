@@ -20,8 +20,8 @@ import {
     waitUntilCondition,
 } from './utils.js';
 import { appStateClient } from './app-state-client.js';
-import { RA_CountCharTokens, humanizedDateTime, dragElement, favsToHotswap, getMessageTimeStamp } from './RossAscends-mods.js';
-import { power_user, loadMovingUIState, sortEntitiesList } from './power-user.js';
+import { RA_CountCharTokens, humanizedDateTime, getMessageTimeStamp } from './RossAscends-mods.js';
+import { power_user, sortEntitiesList } from './power-user.js';
 import { debounce_timeout } from './constants.js';
 
 import {
@@ -71,7 +71,6 @@ import {
     depth_prompt_depth_default,
     animation_duration,
     depth_prompt_role_default,
-    shouldAutoContinue,
     unshallowCharacter,
     chatElement,
     ensureMessageMediaIsArray,
@@ -99,7 +98,6 @@ export {
     selected_group,
     openGroupId,
     is_group_automode_enabled,
-    hideMutedSprites,
     is_group_generating,
     group_generation_id,
     groups,
@@ -115,7 +113,6 @@ export {
 
 let is_group_generating = false; // Group generation flag
 let is_group_automode_enabled = false;
-let hideMutedSprites = false;
 /** @type {Group[]} */
 let groups = [];
 /** @type {string|null} */
@@ -768,8 +765,6 @@ function updateGroupAvatar(group) {
             $(this).find('.avatar').replaceWith(getGroupAvatar(group));
         }
     });
-
-    favsToHotswap();
 }
 
 /**
@@ -866,7 +861,7 @@ function getGroupChatNames(groupId) {
  */
 async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
     const sourceView = getChatViewSignal();
-    const durableNormal = !['swipe', 'impersonate', 'quiet', 'continue'].includes(type);
+    const durableNormal = !['swipe', 'quiet', 'continue'].includes(type);
     function throwIfAborted() {
         sourceView.throwIfAborted();
         if (params.signal instanceof AbortSignal && params.signal.aborted) {
@@ -945,8 +940,6 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
                 toastr.warning(t`Deleted group member swiped. To get a reply, add them back to the group.`);
                 throw new Error('Deleted group member swiped');
             }
-        } else if (type === 'impersonate') {
-            activatedMembers = activateImpersonate(group.members);
         } else if (activationStrategy === group_activation_strategy.NATURAL) {
             activatedMembers = activateNaturalOrder(enabledMembers, activationText, lastMessage, group.allow_self_responses, isUserInput);
         } else if (activationStrategy === group_activation_strategy.LIST) {
@@ -992,7 +985,7 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
             throwIfAborted();
 
             // Wait for generation to finish
-            const generateType = ['swipe', 'impersonate', 'quiet', 'continue'].includes(type) ? type : 'normal';
+            const generateType = ['swipe', 'quiet', 'continue'].includes(type) ? type : 'normal';
             const generationParams = { automatic_trigger: byAutoMode, ...(params || {}) };
             if (!firstMember) delete generationParams.userInput;
             if (durableNormal) {
@@ -1006,16 +999,6 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
             }
             memberIndex++;
             firstMember = false;
-            let messageChunk = textResult?.messageChunk;
-
-            if (messageChunk) {
-                while (shouldAutoContinue(messageChunk, type === 'impersonate')) {
-                    const continueParams = { automatic_trigger: byAutoMode, ...(params || {}) };
-                    delete continueParams.userInput;
-                    textResult = await Generate('continue', continueParams);
-                    messageChunk = textResult?.messageChunk;
-                }
-            }
             if (power_user.show_group_chat_queue) {
                 groupChatQueueOrder.delete(characters[chId].avatar);
                 groupChatQueueOrder.forEach((value, key, map) => map.set(key, value - 1));
@@ -1036,20 +1019,6 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
     }
 
     return Promise.resolve(textResult);
-}
-
-/**
- * Activate group chat members for 'impersonate' generation type.
- * @param {string[]} members Array of group member avatar ids
- * @returns {number[]} Array of character ids
- */
-function activateImpersonate(members) {
-    const randomIndex = Math.floor(Math.random() * members.length);
-    const activatedMembers = [members[randomIndex]];
-    const memberIds = activatedMembers
-        .map((x) => characters.findIndex((y) => y.avatar === x))
-        .filter((x) => x !== -1);
-    return memberIds;
 }
 
 /**
@@ -1687,7 +1656,6 @@ async function onFavoriteGroupClick() {
         let _thisGroup = groups.find((x) => x.id == openGroupId);
         _thisGroup.fav = fav_grp_checked;
         await editGroup(openGroupId, false, false);
-        favsToHotswap();
     }
 }
 
@@ -1697,16 +1665,6 @@ async function onGroupSelfResponsesClick() {
         const value = $(this).prop('checked');
         _thisGroup.allow_self_responses = value;
         await editGroup(openGroupId, false, false);
-    }
-}
-
-async function onHideMutedSpritesClick(value) {
-    if (openGroupId) {
-        let _thisGroup = groups.find((x) => x.id == openGroupId);
-        _thisGroup.hideMutedSprites = value;
-        console.log(`_thisGroup.hideMutedSprites = ${_thisGroup.hideMutedSprites}`);
-        await editGroup(openGroupId, false, false);
-        await eventSource.emit(event_types.GROUP_UPDATED);
     }
 }
 
@@ -1764,7 +1722,6 @@ function select_group_chats(groupId, skipAnimation) {
     const groupHasMembers = !!$('#rm_group_members').children().length;
     $('#rm_group_submit').prop('disabled', !groupHasMembers);
     $('#rm_group_allow_self_responses').prop('checked', group && group.allow_self_responses);
-    $('#rm_group_hidemutedsprites').prop('checked', group && group.hideMutedSprites);
     $('#rm_group_automode_delay').val(group?.auto_mode_delay ?? DEFAULT_AUTO_MODE_DELAY);
 
     $('#rm_group_generation_mode_join_prefix').val(group?.generation_mode_join_prefix ?? '').attr('setting', 'generation_mode_join_prefix');
@@ -1810,9 +1767,6 @@ function select_group_chats(groupId, skipAnimation) {
         });
     }
 
-    hideMutedSprites = group?.hideMutedSprites ?? false;
-    $('#rm_group_hidemutedsprites').prop('checked', hideMutedSprites);
-
     eventSource.emit('groupSelected', { detail: { id: openGroupId, group: group } });
 }
 
@@ -1840,8 +1794,7 @@ async function uploadGroupAvatar(event) {
 
     $('#dialogue_popup').addClass('large_dialogue_popup wide_dialogue_popup');
 
-    const croppedImage = power_user.never_resize_avatars ? result :
-        await callGenericPopup('Set the crop position of the avatar image', POPUP_TYPE.CROP, '', { cropImage: result });
+    const croppedImage = await callGenericPopup('Set the crop position of the avatar image', POPUP_TYPE.CROP, '', { cropImage: result });
 
     if (!croppedImage) {
         return;
@@ -2212,7 +2165,6 @@ function doCurMemberListPopout() {
         const memberListClone = $(this).parent().parent().find('.inline-drawer-content').html();
         const template = $('#zoomed_avatar_template').html();
         const controlBarHtml = `<div class="panelControlBar flex-container">
-        <div id="groupMemberListPopoutheader" class="fa-solid fa-grip drag-grabber hoverglow"></div>
         <div id="groupMemberListPopoutClose" class="fa-solid fa-circle-xmark hoverglow"></div>
     </div>`;
         const newElement = $(template);
@@ -2228,9 +2180,7 @@ function doCurMemberListPopout() {
         newElement.find('.group_pagination').empty();
 
         $('#movingDivs').append(newElement);
-        loadMovingUIState();
         $('#groupMemberListPopout').fadeIn(animation_duration);
-        dragElement(newElement);
         $('#groupMemberListPopoutClose').off('click').on('click', function () {
             $('#groupMemberListPopout').fadeOut(animation_duration, () => { $('#groupMemberListPopout').remove(); });
         });
@@ -2257,11 +2207,6 @@ jQuery(() => {
         const value = $(this).prop('checked');
         is_group_automode_enabled = value;
         eventSource.once(event_types.GENERATION_STOPPED, stopAutoModeGeneration);
-    });
-    $('#rm_group_hidemutedsprites').on('input', function () {
-        const value = $(this).prop('checked');
-        hideMutedSprites = value;
-        onHideMutedSpritesClick(value);
     });
     $('#send_textarea').on('keyup', onSendTextareaInput);
     $('#groupCurrentMemberPopoutButton').on('click', doCurMemberListPopout);

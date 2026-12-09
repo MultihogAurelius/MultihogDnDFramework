@@ -1,13 +1,11 @@
 import { Fuse } from '../../../lib.js';
 
 import { characters, eventSource, event_types, generateQuietPrompt, generateRaw, getRequestHeaders, online_status, saveSettingsDebounced, substituteParams, substituteParamsExtended, system_message_types, this_chid } from '../../../script.js';
-import { dragElement, isMobile } from '../../RossAscends-mods.js';
 import { getContext, getApiUrl, modules, extension_settings, ModuleWorkerWrapper, doExtrasFetch, renderExtensionTemplateAsync } from '../../extensions.js';
-import { loadMovingUIState, performFuzzySearch, power_user } from '../../power-user.js';
-import { onlyUnique, debounce, getCharaFilename, trimToEndSentence, trimToStartSentence, waitUntilCondition, findChar, isFalseBoolean, includesIgnoreCaseAndAccents } from '../../utils.js';
-import { hideMutedSprites, selected_group } from '../../group-chats.js';
+import { performFuzzySearch } from '../../power-user.js';
+import { onlyUnique, getCharaFilename, trimToEndSentence, trimToStartSentence, waitUntilCondition, findChar, isFalseBoolean, includesIgnoreCaseAndAccents } from '../../utils.js';
+import { selected_group } from '../../group-chats.js';
 import { isJsonSchemaSupported } from '../../textgen-settings.js';
-import { debounce_timeout } from '../../constants.js';
 import { SlashCommandParser } from '../../slash-commands/SlashCommandParser.js';
 import { SlashCommand } from '../../slash-commands/SlashCommand.js';
 import { ARGUMENT_TYPE, SlashCommandArgument, SlashCommandNamedArgument } from '../../slash-commands/SlashCommandArgument.js';
@@ -19,7 +17,6 @@ import { Popup, POPUP_RESULT } from '../../popup.js';
 import { t } from '../../i18n.js';
 import { removeReasoningFromString } from '../../reasoning.js';
 import { macros } from '../../macros/macro-system.js';
-import { MacrosParser } from '/scripts/macros.js';
 export { MODULE_NAME };
 
 /**
@@ -135,264 +132,6 @@ function getPlaceholderImage(expression, isCustom = false) {
     };
 }
 
-function isVisualNovelMode() {
-    return Boolean(!isMobile() && power_user.waifuMode && getContext().groupId);
-}
-
-async function forceUpdateVisualNovelMode() {
-    if (isVisualNovelMode()) {
-        await updateVisualNovelMode();
-    }
-}
-
-const updateVisualNovelModeDebounced = debounce(forceUpdateVisualNovelMode, debounce_timeout.quick);
-
-async function updateVisualNovelMode(spriteFolderName, expression) {
-    const vnContainer = $('#visual-novel-wrapper');
-
-    await visualNovelRemoveInactive(vnContainer);
-
-    const setSpritePromises = await visualNovelSetCharacterSprites(vnContainer, spriteFolderName, expression);
-
-    // calculate layer indices based on recent messages
-    await visualNovelUpdateLayers(vnContainer);
-
-    await Promise.allSettled(setSpritePromises);
-
-    // update again based on new sprites
-    if (setSpritePromises.length > 0) {
-        await visualNovelUpdateLayers(vnContainer);
-    }
-}
-
-async function visualNovelRemoveInactive(container) {
-    const context = getContext();
-    const group = context.groups.find(x => x.id == context.groupId);
-    const removeInactiveCharactersPromises = [];
-
-    // remove inactive characters after 1 second
-    container.find('.expression-holder').each((_, current) => {
-        const promise = new Promise(resolve => {
-            const element = $(current);
-            const avatar = element.data('avatar');
-
-            if (!group.members.includes(avatar) || group.disabled_members.includes(avatar)) {
-                element.fadeOut(250, () => {
-                    element.remove();
-                    resolve();
-                });
-            } else {
-                resolve();
-            }
-        });
-
-        removeInactiveCharactersPromises.push(promise);
-    });
-
-    await Promise.allSettled(removeInactiveCharactersPromises);
-}
-
-/**
- * Sets the character sprites for visual novel mode based on the provided container, name, and expression.
- *
- * @param {JQuery<HTMLElement>} vnContainer - The container element where the sprites will be set
- * @param {string} spriteFolderName - The name of the sprite folder
- * @param {string} expression - The expression to set for the characters
- * @returns {Promise<Array>} - An array of promises that resolve when the sprites are set
- */
-async function visualNovelSetCharacterSprites(vnContainer, spriteFolderName, expression) {
-    const originalExpression = expression;
-    const context = getContext();
-    const group = context.groups.find(x => x.id == context.groupId);
-
-    const setSpritePromises = [];
-
-    for (const avatar of group.members) {
-        // skip disabled characters
-        const isDisabled = group.disabled_members.includes(avatar);
-        if (isDisabled && hideMutedSprites) {
-            continue;
-        }
-
-        const character = context.characters.find(x => x.avatar == avatar);
-        if (!character) {
-            continue;
-        }
-
-        const expressionImage = vnContainer.find(`.expression-holder[data-avatar="${avatar}"]`);
-        /** @type {JQuery<HTMLElement>} */
-        let img;
-
-        const memberSpriteFolderName = getSpriteFolderName({ original_avatar: character.avatar }, character.name);
-
-        // download images if not downloaded yet
-        if (spriteCache[memberSpriteFolderName] === undefined) {
-            spriteCache[memberSpriteFolderName] = await getSpritesList(memberSpriteFolderName);
-        }
-
-        const prevExpressionSrc = expressionImage.find('img').attr('src') || null;
-
-        if (!originalExpression && Array.isArray(spriteCache[memberSpriteFolderName]) && spriteCache[memberSpriteFolderName].length > 0) {
-            expression = await getLastMessageSprite(avatar);
-        }
-
-        const spriteFile = chooseSpriteForExpression(memberSpriteFolderName, expression, { prevExpressionSrc: prevExpressionSrc });
-        if (expressionImage.length) {
-            if (!spriteFolderName || spriteFolderName == memberSpriteFolderName) {
-                await validateImages(memberSpriteFolderName, true);
-                setExpressionOverrideHtml(true); // <= force clear expression override input
-                const path = spriteFile?.imageSrc || '';
-                img = expressionImage.find('img');
-                await setImage(img, path);
-            }
-            expressionImage.toggleClass('hidden', !spriteFile);
-        } else {
-            const template = $('#expression-holder').clone();
-            template.attr('id', `expression-${avatar}`);
-            template.attr('data-avatar', avatar);
-            template.find('.drag-grabber').attr('id', `expression-${avatar}header`);
-            $('#visual-novel-wrapper').append(template);
-            dragElement($(template[0]));
-            template.toggleClass('hidden', !spriteFile);
-            img = template.find('img');
-            await setImage(img, spriteFile?.imageSrc || '');
-            const fadeInPromise = new Promise(resolve => {
-                template.fadeIn(250, () => resolve());
-            });
-            setSpritePromises.push(fadeInPromise);
-        }
-
-        if (!img) {
-            continue;
-        }
-
-        img.attr('data-sprite-folder-name', spriteFolderName);
-        img.attr('data-expression', expression);
-        img.attr('data-sprite-filename', spriteFile?.fileName || null);
-        img.attr('title', expression);
-
-        if (spriteFile) console.info(`Expression set for group member ${character.name}`, { expression: spriteFile.expression, file: spriteFile.fileName });
-        else if (expressionImage.length) console.info(`Expression unset for group member ${character.name} - No sprite found`, { expression: expression });
-        else console.info(`Expression not available for group member ${character.name}`, { expression: expression });
-    }
-
-    return setSpritePromises;
-}
-
-/**
- * Classifies the text of the latest message and returns the expression label.
- * @param {string} avatar - The avatar of the character to get the last message for
- * @returns {Promise<string>} - The expression label
- */
-async function getLastMessageSprite(avatar) {
-    const context = getContext();
-    const lastMessage = context.chat.slice().reverse().find(x => x.original_avatar == avatar || (x.force_avatar && x.force_avatar.includes(encodeURIComponent(avatar))));
-
-    if (lastMessage) {
-        const text = lastMessage.mes || '';
-        return await getExpressionLabel(text);
-    }
-
-    return null;
-}
-
-export async function visualNovelUpdateLayers(container) {
-    const context = getContext();
-    const group = context.groups.find(x => x.id == context.groupId);
-    const recentMessages = context.chat.map(x => x.original_avatar).filter(x => x).reverse().filter(onlyUnique);
-    const filteredMembers = group.members.filter(x => !group.disabled_members.includes(x));
-    const layerIndices = filteredMembers.slice().sort((a, b) => {
-        const aRecentIndex = recentMessages.indexOf(a);
-        const bRecentIndex = recentMessages.indexOf(b);
-        const aFilteredIndex = filteredMembers.indexOf(a);
-        const bFilteredIndex = filteredMembers.indexOf(b);
-
-        if (aRecentIndex !== -1 && bRecentIndex !== -1) {
-            return bRecentIndex - aRecentIndex;
-        } else if (aRecentIndex !== -1) {
-            return 1;
-        } else if (bRecentIndex !== -1) {
-            return -1;
-        } else {
-            return aFilteredIndex - bFilteredIndex;
-        }
-    });
-
-    const setLayerIndicesPromises = [];
-
-    const sortFunction = (a, b) => {
-        const avatarA = $(a).data('avatar');
-        const avatarB = $(b).data('avatar');
-        const indexA = filteredMembers.indexOf(avatarA);
-        const indexB = filteredMembers.indexOf(avatarB);
-        return indexA - indexB;
-    };
-
-    const containerWidth = container.width();
-    const pivotalPoint = containerWidth * 0.5;
-
-    let images = Array.from($('#visual-novel-wrapper .expression-holder')).sort(sortFunction);
-    let imagesWidth = [];
-
-    for (const image of images) {
-        if (image instanceof HTMLImageElement && !image.complete) {
-            await new Promise(resolve => image.addEventListener('load', resolve, { once: true }));
-        }
-    }
-
-    images.forEach(image => {
-        imagesWidth.push($(image).width());
-    });
-
-    let totalWidth = imagesWidth.reduce((a, b) => a + b, 0);
-    let currentPosition = pivotalPoint - (totalWidth / 2);
-
-    if (totalWidth > containerWidth) {
-        let totalOverlap = totalWidth - containerWidth;
-        let totalWidthWithoutWidest = imagesWidth.reduce((a, b) => a + b, 0) - Math.max(...imagesWidth);
-        let overlaps = imagesWidth.map(width => (width / totalWidthWithoutWidest) * totalOverlap);
-        imagesWidth = imagesWidth.map((width, index) => width - overlaps[index]);
-        currentPosition = 0; // Reset the initial position to 0
-    }
-
-    images.forEach((current, index) => {
-        const element = $(current);
-        const elementID = element.attr('id');
-
-        // skip repositioning of dragged elements
-        if (element.data('dragged')
-            || (power_user.movingUIState[elementID]
-                && (typeof power_user.movingUIState[elementID] === 'object')
-                && Object.keys(power_user.movingUIState[elementID]).length > 0)) {
-            loadMovingUIState();
-            //currentPosition += imagesWidth[index];
-            return;
-        }
-
-        const avatar = element.data('avatar');
-        const layerIndex = layerIndices.indexOf(avatar);
-        element.css('z-index', layerIndex);
-        element.show();
-
-        const promise = new Promise(resolve => {
-            if (power_user.reduced_motion) {
-                element.css('left', currentPosition + 'px');
-                requestAnimationFrame(() => resolve());
-            } else {
-                element.animate({ left: currentPosition + 'px' }, 500, () => {
-                    resolve();
-                });
-            }
-        });
-
-        currentPosition += imagesWidth[index];
-
-        setLayerIndicesPromises.push(promise);
-    });
-
-    await Promise.allSettled(setLayerIndicesPromises);
-}
-
 /**
  * Sets the expression for the given character image.
  * @param {JQuery<HTMLElement>} img - The image element to set the image on
@@ -498,24 +237,7 @@ async function moduleWorker({ newChat = false } = {}) {
         return;
     }
 
-    const vnMode = isVisualNovelMode();
-    const vnWrapperVisible = $('#visual-novel-wrapper').is(':visible');
-
-    if (vnMode) {
-        $('#expression-wrapper').hide();
-        $('#visual-novel-wrapper').show();
-    } else {
-        $('#expression-wrapper').show();
-        $('#visual-novel-wrapper').hide();
-    }
-
-    const vnStateChanged = vnMode !== vnWrapperVisible;
-
-    if (vnStateChanged) {
-        lastMessage = null;
-        $('#visual-novel-wrapper').empty();
-        $('#expression-holder').css({ top: '', left: '', right: '', bottom: '', height: '', width: '', margin: '' });
-    }
+    $('#expression-wrapper').show();
 
     const currentLastMessage = getLastCharacterMessage();
     let spriteFolderName = getSpriteFolderName(currentLastMessage, currentLastMessage.name);
@@ -535,7 +257,6 @@ async function moduleWorker({ newChat = false } = {}) {
 
         if (context.groupId) {
             await validateImages(spriteFolderName, true);
-            await forceUpdateVisualNovelMode();
         }
 
         return;
@@ -546,19 +267,13 @@ async function moduleWorker({ newChat = false } = {}) {
             spriteCache = {};
             expressionsList = await getExpressionsList();
             await validateImages(spriteFolderName, true);
-            await forceUpdateVisualNovelMode();
         }
 
         if (context.groupId && !Array.isArray(spriteCache[spriteFolderName])) {
             await validateImages(spriteFolderName, true);
-            await forceUpdateVisualNovelMode();
         }
 
         offlineMode.css('display', 'none');
-    }
-
-    if (context.groupId && vnMode && newChat) {
-        await forceUpdateVisualNovelMode();
     }
 
     // Don't bother classifying if current char has no sprites and no default expressions are enabled
@@ -664,17 +379,9 @@ function getFolderNameByMessage(message) {
  * @param {boolean} [options.vnMode=null] If true, the expression will be sent in Visual Novel mode. If null, it will be determined by the current chat mode.
  * @param {string?} [options.overrideSpriteFile=null] - Set if a specific sprite file should be used. Must be sprite file name.
  */
-export async function sendExpressionCall(spriteFolderName, expression, { force = false, vnMode = null, overrideSpriteFile = null } = {}) {
+export async function sendExpressionCall(spriteFolderName, expression, { force = false, overrideSpriteFile = null } = {}) {
     lastExpression[spriteFolderName.split('/')[0]] = expression;
-    if (vnMode === null) {
-        vnMode = isVisualNovelMode();
-    }
-
-    if (vnMode) {
-        await updateVisualNovelMode(spriteFolderName, expression);
-    } else {
-        setExpression(spriteFolderName, expression, { force: force, overrideSpriteFile: overrideSpriteFile });
-    }
+    setExpression(spriteFolderName, expression, { force: force, overrideSpriteFile: overrideSpriteFile });
 }
 
 /**
@@ -1608,22 +1315,6 @@ async function setExpression(spriteFolderName, expression, { force = false, over
 
     const spriteFile = chooseSpriteForExpression(spriteFolderName, expression, { prevExpressionSrc: prevExpressionSrc, overrideSpriteFile: overrideSpriteFile });
     if (spriteFile) {
-        if (force && isVisualNovelMode()) {
-            const context = getContext();
-            const group = context.groups.find(x => x.id === context.groupId);
-
-            // If it's a folder, make sure we find the group member based on the actual name
-            const memberName = spriteFolderName.split('/')[0] ?? spriteFolderName;
-
-            const groupMember = group.members
-                .map(member => context.characters.find(x => x.avatar === member))
-                .find(groupMember => groupMember && groupMember.name === memberName);
-            if (groupMember) {
-                await setImage($(`.expression-holder[data-avatar="${groupMember.avatar}"] img`), spriteFile.imageSrc);
-                return;
-            }
-        }
-
         //only swap expressions when necessary
         if (prevExpressionSrc !== spriteFile.imageSrc
             && !img.hasClass('expression-animating')) {
@@ -2060,12 +1751,10 @@ async function onClickExpressionOverrideButton() {
     // Refresh sprites list. Assume the override path has been properly handled.
     try {
         inApiCall = true;
-        $('#visual-novel-wrapper').empty();
         await validateImages(overridePath.length === 0 ? currentLastMessage.name : overridePath, true);
         const name = overridePath.length === 0 ? currentLastMessage.name : overridePath;
         const expression = await getExpressionLabel(currentLastMessage.mes);
         await sendExpressionCall(name, expression, { force: true });
-        forceUpdateVisualNovelMode();
     } catch (error) {
         console.debug(`Setting expression override for ${avatarFileName} failed with error: ${error}`);
     } finally {
@@ -2086,12 +1775,10 @@ async function onClickExpressionOverrideRemoveAllButton() {
 
     // Refresh sprites list to use the default name if applicable
     try {
-        $('#visual-novel-wrapper').empty();
         const currentLastMessage = getLastCharacterMessage();
         await validateImages(currentLastMessage.name, true);
         const expression = await getExpressionLabel(currentLastMessage.mes);
         await sendExpressionCall(currentLastMessage.name, expression, { force: true });
-        forceUpdateVisualNovelMode();
 
         console.debug(extension_settings.expressionOverrides);
     } catch (error) {
@@ -2256,20 +1943,10 @@ export async function init() {
         const html = `
         <div id="expression-wrapper">
             <div id="expression-holder" class="expression-holder" style="display:none;">
-                <div id="expression-holderheader" class="fa-solid fa-grip drag-grabber"></div>
                 <img id="expression-image" class="expression">
             </div>
         </div>`;
         $('body').append(html);
-        loadMovingUIState();
-    }
-    function addVisualNovelMode() {
-        const html = `
-        <div id="visual-novel-wrapper">
-        </div>`;
-        const element = $(html);
-        element.hide();
-        $('body').append(element);
     }
     async function addSettings() {
         const template = await renderExtensionTemplateAsync(MODULE_NAME, 'settings');
@@ -2300,7 +1977,6 @@ export async function init() {
         $(document).on('click', '.expression_list_item', onClickExpressionImage);
         $(document).on('click', '.expression_list_upload', onClickExpressionUpload);
         $(document).on('click', '.expression_list_delete', onClickExpressionDelete);
-        $(window).on('resize', () => updateVisualNovelModeDebounced());
         $('#open_chat_expressions').hide();
 
         await renderAdditionalExpressionSettings();
@@ -2334,14 +2010,12 @@ export async function init() {
     }
 
     addExpressionImage();
-    addVisualNovelMode();
     migrateSettings();
     await addSettings();
     const wrapper = new ModuleWorkerWrapper(moduleWorker);
     const updateFunction = wrapper.update.bind(wrapper);
     setInterval(updateFunction, UPDATE_INTERVAL);
     moduleWorker();
-    dragElement($('#expression-holder'));
     eventSource.on(event_types.CHAT_CHANGED, () => {
         // character changed
         removeExpression();
@@ -2356,14 +2030,8 @@ export async function init() {
 
         setExpressionOverrideHtml(true); // force-clear, as the character might not have an override defined
 
-        if (isVisualNovelMode()) {
-            $('#visual-novel-wrapper').empty();
-        }
-
         updateFunction({ newChat: true });
     });
-    eventSource.on(event_types.MOVABLE_PANELS_RESET, updateVisualNovelModeDebounced);
-    eventSource.on(event_types.GROUP_UPDATED, updateVisualNovelModeDebounced);
 
     const localEnumProviders = {
         expressions: () => {
@@ -2650,72 +2318,48 @@ export async function init() {
         `,
     }));
 
-    if (power_user.experimental_macro_engine) {
-        macros.register('defaultExpression', {
-            handler: getCurrentFallbackExpression,
-            category: macros.category.MISC,
-            description: 'Returns the global fallback expression.',
-            returns: 'Expression label',
-            exampleUsage: '{{defaultExpression}}',
-        });
+    macros.register('defaultExpression', {
+        handler: getCurrentFallbackExpression,
+        category: macros.category.MISC,
+        description: 'Returns the global fallback expression.',
+        returns: 'Expression label',
+        exampleUsage: '{{defaultExpression}}',
+    });
 
-        macros.register('lastExpression', {
-            handler: function ({ args: [name = '{{char}}'], resolve }) {
-                try {
-                    return getLastExpression({ characterName: resolve(name || '') });
-                } catch (error) {
-                    console.error(error);
-                    return '';
-                }
-            },
-            unnamedArgs: [{
-                name: 'name',
-                description: 'The name of the target character',
-                defaultValue: '{{char}}',
-                optional: true,
-                type: macros.valueType.STRING,
-            }],
-            delayArgResolution: true,
-            category: macros.category.MISC,
-            description: 'Returns the last expression used by the selected character. The currently active character is used if no character name is provided.',
-            returns: 'Expression label',
-            exampleUsage: [
-                '{{lastExpression}}',
-                '{{lastExpression::John}}',
-                '{{lastExpression::{{char}}}}',
-            ],
-        });
+    macros.register('lastExpression', {
+        handler: function ({ args: [name = '{{char}}'], resolve }) {
+            try {
+                return getLastExpression({ characterName: resolve(name || '') });
+            } catch (error) {
+                console.error(error);
+                return '';
+            }
+        },
+        unnamedArgs: [{
+            name: 'name',
+            description: 'The name of the target character',
+            defaultValue: '{{char}}',
+            optional: true,
+            type: macros.valueType.STRING,
+        }],
+        delayArgResolution: true,
+        category: macros.category.MISC,
+        description: 'Returns the last expression used by the selected character. The currently active character is used if no character name is provided.',
+        returns: 'Expression label',
+        exampleUsage: [
+            '{{lastExpression}}',
+            '{{lastExpression::John}}',
+            '{{lastExpression::{{char}}}}',
+        ],
+    });
 
-        macros.register('availableExpressions', {
-            handler: function () {
-                return getCachedExpressions().join(', ');
-            },
-            category: macros.category.MISC,
-            description: 'Returns a list with all the available expressions provided by the Classifier API.',
-            returns: 'Expression label list',
-            exampleUsage: '{{availableExpressions}}',
-        });
-    } else {
-        MacrosParser.registerMacro('defaultExpression',
-            getCurrentFallbackExpression,
-            t`Returns the global fallback expression.`,
-        );
-
-        MacrosParser.registerMacro('lastExpression',
-            () => {
-                try {
-                    return getLastExpression();
-                } catch (error) {
-                    console.error(error);
-                    return '';
-                }
-            },
-            t`Returns the last expression used.`,
-        );
-
-        MacrosParser.registerMacro('availableExpressions',
-            () => getCachedExpressions().join(', '),
-            t`Returns a list with all the available expressions provided by the Classifier API.`,
-        );
-    }
+    macros.register('availableExpressions', {
+        handler: function () {
+            return getCachedExpressions().join(', ');
+        },
+        category: macros.category.MISC,
+        description: 'Returns a list with all the available expressions provided by the Classifier API.',
+        returns: 'Expression label list',
+        exampleUsage: '{{availableExpressions}}',
+    });
 }

@@ -534,9 +534,9 @@ describe('browser generation subscriber', () => {
         ['http://localhost:1234/v1', 'http://localhost:1234/generate', 'http://localhost:1234/generate'],
     ])('captures a native Custom API base or explicit endpoint (%s, %s)', (customUrl, endpoint, expected) => {
         expect(buildGenerationProfileDraft({
-            mainApi: 'openai', endpoint, power_user: { request_token_probabilities: true },
+            mainApi: 'openai', endpoint,
             chatCompletionSettings: { chat_completion_source: 'custom', custom_url: customUrl, custom_model: 'fixture' },
-        })).toMatchObject({ provider: 'custom', config: { endpoint: expected, model: 'fixture', tokenProbabilities: true },
+        })).toMatchObject({ provider: 'custom', config: { endpoint: expected, model: 'fixture' },
             secretRefs: { apiKey: 'api_key_custom' } });
     });
 
@@ -562,7 +562,6 @@ describe('browser generation subscriber', () => {
                 mainApi: 'openai',
                 chatCompletionSource: 'openai',
                 model: 'gpt-4.1',
-                power_user: { request_token_probabilities: true },
             },
         })).resolves.toBe('st-connection');
         expect(requests[1]).toMatchObject({
@@ -570,7 +569,6 @@ describe('browser generation subscriber', () => {
             body: {
                 id: 'st-connection',
                 provider: 'openai',
-                config: { tokenProbabilities: true },
                 secretRefs: { apiKey: 'api_key_openai' },
                 expectedRevision: 0,
                 mutationId: 'mut-profile',
@@ -923,5 +921,70 @@ describe('browser generation subscriber', () => {
         await first;
         await iterator.return();
         expect(fakeEventSource.last.closed).toBe(true);
+    });
+
+    test('buildGenerationProfileDraft and applyCompletionPreset ignore removed legacy preset fields', () => {
+        const legacyRemovedFields = {
+            seed: 42,
+            max_context_unlocked: true,
+            n: 3,
+            bias_preset_selected: 'My Bias',
+            bias_presets: { 'My Bias': [{ text: 'foo', value: -10 }] },
+            names_behavior: 2,
+            function_calling: false,
+            tool_call_recurse_limit: 5,
+            squash_system_messages: true,
+            continue_prefill: true,
+            continue_postfix: '\n',
+            use_sysprompt: false,
+            assistant_prefill: 'Sure:',
+            assistant_impersonation_prefill: 'Me:',
+            impersonation_prompt: 'Write as {{user}}',
+            wi_format: '{0}',
+            scenario_format: '{{scenario}}',
+            personality_format: '{{personality}}',
+            new_chat_prompt: '[Start]',
+            new_example_chat_prompt: '[Example]',
+            continue_nudge_prompt: '[Continue]',
+            send_if_empty: '...',
+            wrap_in_quotes: true,
+        };
+        const draft = buildGenerationProfileDraft({
+            mainApi: 'openai',
+            chatCompletionSource: 'openai',
+            model: 'gpt-4o',
+            chatCompletionSettings: {
+                chat_completion_source: 'openai',
+                openai_model: 'gpt-4o',
+                temp_openai: 0.7,
+                openai_max_tokens: 1024,
+                top_p_openai: 0.9,
+                ...legacyRemovedFields,
+            },
+        });
+        expect(draft).not.toBeNull();
+        expect(draft.config).toMatchObject({
+            model: 'gpt-4o',
+            temperature: 0.7,
+            max_tokens: 1024,
+            top_p: 0.9,
+        });
+        for (const removedKey of Object.keys(legacyRemovedFields)) {
+            expect(draft.config).not.toHaveProperty(removedKey);
+        }
+
+        const updatedConfig = applyCompletionPreset(
+            { model: 'small/model', seed: 17 },
+            { temp_openai: 0.4, top_p_openai: 0.85, ...legacyRemovedFields },
+        );
+        expect(updatedConfig).toEqual({
+            model: 'small/model',
+            temperature: 0.4,
+            top_p: 0.85,
+        });
+        expect(updatedConfig).not.toHaveProperty('seed');
+        for (const removedKey of Object.keys(legacyRemovedFields)) {
+            expect(updatedConfig).not.toHaveProperty(removedKey);
+        }
     });
 });

@@ -15,7 +15,6 @@ export const event_types = {
     MESSAGE_REASONING_DELETED: 'message_reasoning_deleted',
     MESSAGE_SWIPE_DELETED: 'message_swipe_deleted',
     MORE_MESSAGES_LOADED: 'more_messages_loaded',
-    IMPERSONATE_READY: 'impersonate_ready',
     CHAT_CHANGED: 'chat_id_changed',
     // TODO: Naming convention is inconsistent with other events
     CHAT_LOADED: 'chatLoaded',
@@ -29,7 +28,6 @@ export const event_types = {
     SETTINGS_LOADED: 'settings_loaded',
     SETTINGS_UPDATED: 'settings_updated',
     GROUP_UPDATED: 'group_updated',
-    MOVABLE_PANELS_RESET: 'movable_panels_reset',
     SETTINGS_LOADED_BEFORE: 'settings_loaded_before',
     SETTINGS_LOADED_AFTER: 'settings_loaded_after',
     CHATCOMPLETION_SOURCE_CHANGED: 'chatcompletion_source_changed',

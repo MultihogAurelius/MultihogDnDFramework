@@ -32,19 +32,8 @@
     "repetition_penalty": 1,
     "openai_max_context": 100000,
     "openai_max_tokens": 20000,
-    "names_behavior": 0,
-    "send_if_empty": "",
-    "impersonation_prompt": "[Write your next reply from the point of view of {{user}}, using the chat history so far as a guideline for the writing style of {{user}}. Don't write as {{char}} or system. Don't describe actions of {{char}}.]",
-    "new_chat_prompt": "[Start a new Chat]",
-    "new_example_chat_prompt": "[Example Chat]",
-    "continue_nudge_prompt": "[Continue your last message without repeating its original content.]",
-    "bias_preset_selected": "Default (none)",
     "reverse_proxy": "",
     "proxy_password": "",
-    "max_context_unlocked": false,
-    "wi_format": "{0}",
-    "scenario_format": "{{scenario}}",
-    "personality_format": "{{personality}}",
     "stream_openai": true,
     "prompts": [
         {
@@ -60,12 +49,6 @@
             "role": "system",
             "content": "",
             "identifier": "nsfw"
-        },
-        {
-            "identifier": "dialogueExamples",
-            "name": "Chat Examples",
-            "system_prompt": true,
-            "marker": true
         },
         {
             "name": "Post-History Instructions",
@@ -91,38 +74,6 @@
             "name": "World Info (before)",
             "system_prompt": true,
             "marker": true
-        },
-        {
-            "identifier": "enhanceDefinitions",
-            "role": "system",
-            "name": "Enhance Definitions",
-            "content": "If you have more knowledge of {{char}}, add to the character's lore and personality to enhance them but keep the Character Sheet's definitions absolute.",
-            "system_prompt": true,
-            "marker": false
-        },
-        {
-            "identifier": "charDescription",
-            "name": "Char Description",
-            "system_prompt": true,
-            "marker": true
-        },
-        {
-            "identifier": "charPersonality",
-            "name": "Char Personality",
-            "system_prompt": true,
-            "marker": true
-        },
-        {
-            "identifier": "scenario",
-            "name": "Scenario",
-            "system_prompt": true,
-            "marker": true
-        },
-        {
-            "identifier": "personaDescription",
-            "name": "Persona Description",
-            "system_prompt": true,
-            "marker": true
         }
     ],
     "prompt_order": [
@@ -138,31 +89,11 @@
                     "enabled": true
                 },
                 {
-                    "identifier": "charDescription",
-                    "enabled": true
-                },
-                {
-                    "identifier": "charPersonality",
-                    "enabled": true
-                },
-                {
-                    "identifier": "scenario",
-                    "enabled": true
-                },
-                {
-                    "identifier": "enhanceDefinitions",
-                    "enabled": false
-                },
-                {
                     "identifier": "nsfw",
                     "enabled": true
                 },
                 {
                     "identifier": "worldInfoAfter",
-                    "enabled": true
-                },
-                {
-                    "identifier": "dialogueExamples",
                     "enabled": true
                 },
                 {
@@ -187,35 +118,11 @@
                     "enabled": true
                 },
                 {
-                    "identifier": "personaDescription",
-                    "enabled": true
-                },
-                {
-                    "identifier": "charDescription",
-                    "enabled": true
-                },
-                {
-                    "identifier": "charPersonality",
-                    "enabled": true
-                },
-                {
-                    "identifier": "scenario",
-                    "enabled": true
-                },
-                {
-                    "identifier": "enhanceDefinitions",
-                    "enabled": false
-                },
-                {
                     "identifier": "nsfw",
                     "enabled": true
                 },
                 {
                     "identifier": "worldInfoAfter",
-                    "enabled": true
-                },
-                {
-                    "identifier": "dialogueExamples",
                     "enabled": true
                 },
                 {
@@ -230,14 +137,6 @@
         }
     ],
     "show_external_models": false,
-    "assistant_prefill": "",
-    "assistant_impersonation": "",
-    "use_sysprompt": false,
-    "squash_system_messages": false,
     "media_inlining": true,
-    "bypass_status_check": false,
-    "continue_prefill": false,
-    "continue_postfix": " ",
-    "seed": -1,
-    "n": 1
+    "bypass_status_check": false
 }

@@ -47,6 +47,6 @@ test('the public Generate entry dispatches regeneration before browser prompt co
     const source=fs.readFileSync(new URL('../public/script.js',import.meta.url),'utf8');
     const start=source.indexOf('export async function Generate('),branch=source.indexOf('return regenerateCommittedReply(',start);
     expect(branch).toBeGreaterThan(start);expect(branch).toBeLessThan(source.indexOf("console.log('Generate entered')",start));
-    const menu=source.slice(source.indexOf("id == 'option_regenerate'"),source.indexOf("id == 'option_impersonate'"));
+    const menu=source.slice(source.indexOf("id == 'option_regenerate'"),source.indexOf("id == 'option_continue'"));
     expect(menu).not.toContain('regenerateGroup');expect(menu).not.toContain('is_send_press = true');expect(menu).toContain("await Generate('regenerate'");
 });

@@ -113,24 +113,6 @@ describe('server-owned Narrator execution', () => {
         fs.rmSync(directories.root, { recursive: true, force: true });
     });
 
-    test.each(['Narrated.', 'Different.'])('persists only probabilities that reconstruct the reply (%s)', async token => {
-        const queued = queue();
-        const provider = { async *dispatch({ purpose }) {
-            if (purpose === 'narrator') {
-                yield { type: 'token_probabilities', tokens: [{ token, topLogprobs: [[token, -0.1]] }] };
-            }
-            yield { type: 'delta', text: 'Narrated.' };
-        } };
-        await coordinator(provider).waitForIdle();
-        close();
-        open();
-        const message = chats.getChat(chat.chatId).messages.find(row => row.message_id === queued.assistantMessageId);
-        expect(message.mes).toBe('Narrated.');
-        expect(message.extra.tokenProbabilities).toEqual(token === message.mes
-            ? { continueFrom: '', messageLogprobs: [{ token, topLogprobs: [[token, -0.1]] }] }
-            : undefined);
-    });
-
     test('freezes authorized text uploads into an attachment-only Narrator turn', async () => {
         const files = path.join(directories.root, 'user', 'files');
         fs.mkdirSync(files, { recursive: true });

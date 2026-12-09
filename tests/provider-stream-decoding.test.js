@@ -44,37 +44,6 @@ test('rejects a provider error finish reason even after receiving partial text',
     await expect(collect(new Response(wire))).rejects.toMatchObject({ code: 'PROVIDER_DISPATCH_FAILED' });
 });
 
-test.each([['openai', true], ['openai', false], ['custom', true], ['custom', false]])(
-    'normalizes opt-in %s Narrator token probabilities (stream=%s)', async (provider, stream) => {
-        const input = requestInput();
-        input.profile.provider = provider;
-        if (provider === 'custom') input.profile.config.endpoint = 'http://localhost:1234/v1/chat/completions';
-        input.stream = stream;
-        input.purpose = 'narrator';
-        input.profile.config.tokenProbabilities = true;
-        const choice = { [stream ? 'delta' : 'message']: { content: 'Hello' }, finish_reason: 'stop',
-            logprobs: { content: [null, { token: 'Hello', logprob: -0.1,
-                top_logprobs: [{ token: 'test-key', logprob: -2 }] }] } };
-        const json = JSON.stringify({ choices: [choice] });
-        expect(buildProviderRequest(input).body).toMatchObject({ logprobs: true, top_logprobs: 5 });
-        expect(buildProviderRequest({ ...input, purpose: 'state-tracker' }).body).not.toHaveProperty('logprobs');
-        const events = await collect(new Response(stream ? `data: ${json}\n\n` : json), input);
-        expect(events).toContainEqual({ type: 'token_probabilities', tokens: [
-            { token: 'Hello', topLogprobs: [['[redacted]', -2], ['Hello', -0.1]] },
-        ] });
-    });
-
-test.each([
-    ['openai', 'gpt-5.6-terra'],
-    ['openrouter', 'openai/o3-mini'],
-    ['openai', 'gpt-4-vision-preview'],
-    ['groq', 'llama'],
-])('does not send logprob parameters to unsupported %s model %s', (provider, model) => {
-    const input = requestInput();
-    input.profile = { provider, config: { model, tokenProbabilities: true } };
-    expect(buildProviderRequest({ ...input, purpose: 'narrator' }).body).not.toHaveProperty('logprobs');
-});
-
 test('provider requests preserve snapshotted sampler policy', () => {
     const request = buildProviderRequest({
         profile: { provider: 'openrouter', config: { model: 'test/model', temperature: 0.2,
@@ -295,8 +264,9 @@ test.each(Object.entries(PROVIDER_CHAT_URLS).flatMap(([provider, endpoint]) =>
     expect(received.url).toBe(endpoint || 'https://custom.test/v1/chat/completions');
     expect(received.headers.Authorization).toBe('Bearer test-key');
     expect(received.body).toMatchObject({ model: 'test/model', stream, messages: input.messages,
-        temperature: 0.3, max_tokens: 400, seed: 17, top_p: 0.8,
+        temperature: 0.3, max_tokens: 400, top_p: 0.8,
         tools: input.tools, response_format: input.responseFormat });
+    expect(received.body).not.toHaveProperty('seed');
     if (provider === 'openrouter') expect(received.body).toMatchObject({ provider: input.profile.config.provider,
         reasoning: { effort: 'medium', exclude: false } });
     expect(events).toEqual([{ type: 'delta', text: '{"ok":true}' }, { type: 'done', finishReason: 'stop' }]);

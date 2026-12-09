@@ -8,11 +8,8 @@ import { buildNpcGenerationPayload, validateNpcGenerationIntent } from './npc-ge
 import { buildPortraitPayload, validatePortraitIntent } from './portrait-generation.js';
 import { buildGameSystemPayload, validateGameSystemIntent } from './game-system-generation.js';
 import { buildCompanionPayload, validateCompanionIntent } from './companion-context.js';
-import { buildImpersonationPayload, validateImpersonationIntent } from './impersonation-generation.js';
 
 const definitions = {
-    'native-impersonation': { purpose: 'Player Message Draft', scopes: ['campaign'], kind: 'chat-impersonation',
-        error: 'INVALID_IMPERSONATION_INTENT', validate: validateImpersonationIntent, build: buildImpersonationPayload },
     'companion-turn': { purpose: 'Adventure Companion', scopes: ['campaign'], kind: 'companion-turn', tracker: true, companion: true,
         error: 'INVALID_COMPANION_INTENT', validate: validateCompanionIntent, build: buildCompanionPayload },
     'game-system-preview': { purpose: 'Game Systems Wizard', scopes: ['global', 'campaign'], kind: 'game-system', tracker: 'campaign',

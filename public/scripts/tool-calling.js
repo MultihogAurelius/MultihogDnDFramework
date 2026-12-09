@@ -603,7 +603,7 @@ export class ToolManager {
         settings = settings ?? oai_settings;
         model = model ?? getChatCompletionModel(settings);
 
-        if (main_api !== 'openai' || !settings.function_calling) {
+        if (main_api !== 'openai') {
             return false;
         }
 

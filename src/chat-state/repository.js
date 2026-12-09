@@ -25,7 +25,7 @@ import { registerRecoveryLog, unregisterRecoveryLog } from '../user-state/recove
 import { ensureMultihogSchema } from '../multihog/schema.js';
 import { recordLifecycleEvent } from '../multihog/lifecycle-events.js';
 import { applyVariantDerivedState, inheritVariantEffect, readVariantEffect, variantEffectNeedsRebuild } from '../multihog/variant-effects.js';
-import { queueDerivedRebuild, rebuildProfile, rewindDerivedTimeline } from '../multihog/derived-rebuild.js';
+import { rewindDerivedTimeline } from '../multihog/derived-rebuild.js';
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
 import { isGenerationAgentKind } from '../multihog/generation-profile-selection.js';
 import { queuePostTurnPipeline } from '../multihog/post-turn-pipeline.js';
@@ -99,17 +99,6 @@ function directoryBytes(directory) {
 function messageSearchText(payload) {
     return [payload?.name, payload?.mes, payload?.extra?.reasoning]
         .filter(value => typeof value === 'string').join('\n');
-}
-
-/** Semantic transcript fields that invalidate derived campaign state when edited historically. */
-function transcriptPayloadSignature(payload) {
-    return json({
-        mes: String(payload?.mes ?? ''),
-        name: String(payload?.name ?? ''),
-        is_user: Boolean(payload?.is_user),
-        is_system: Boolean(payload?.is_system),
-        swipe_id: Number(payload?.swipe_id ?? 0),
-    });
 }
 
 function publicMessage(row) {
@@ -884,39 +873,31 @@ export class ChatStateRepository {
             .get(chatId));
     }
 
-    #changedTranscriptOrdinal(chatId, operations) {
-        const rows = this.database.prepare('SELECT message_id, payload_json, payload_checksum FROM chat_messages WHERE chat_id = ? ORDER BY ordinal').all(chatId);
-        const transcriptChanged = (row, clean) => row.payload_checksum !== checksum(json(clean))
-            && transcriptPayloadSignature(parse(row.payload_json, {})) !== transcriptPayloadSignature(clean);
-        let first = rows.length;
+    #tailRewindOrdinal(chatId, operations) {
+        const rows = this.database.prepare('SELECT message_id FROM chat_messages WHERE chat_id = ? ORDER BY ordinal').all(chatId);
+        if (!rows.length) return null;
+        const remainingIds = rows.map(row => row.message_id);
+        let rewindFrom = rows.length;
         for (const operation of operations) {
-            if (operation?.type === 'message.replace' || operation?.type === 'message.delete') {
-                const index = rows.findIndex(row => row.message_id === operation.messageId);
-                if (index < 0) continue; // The operation validator reports unknown IDs.
-                if (operation.type === 'message.replace' && index === rows.length - 1) continue;
-                const clean = { ...(operation.payload || {}) };
-                delete clean.message_id;
-                if (operation.type === 'message.delete' || transcriptChanged(rows[index], clean)) first = Math.min(first, index);
+            if (operation?.type === 'messages.clear') {
+                remainingIds.length = 0;
+                rewindFrom = 0;
+            } else if (operation?.type === 'message.delete') {
+                const messageId = String(operation.messageId || '');
+                if (remainingIds.length && remainingIds.at(-1) === messageId) {
+                    remainingIds.pop();
+                    rewindFrom = Math.min(rewindFrom, remainingIds.length);
+                }
             } else if (operation?.type === 'snapshot.replace') {
                 const incoming = Array.isArray(operation.messages) ? operation.messages : [];
-                let common = 0;
-                while (common < rows.length && common < incoming.length) {
-                    const clean = { ...(incoming[common] || {}) };
-                    delete clean.message_id;
-                    if (rows[common].message_id !== incoming[common]?.message_id || transcriptChanged(rows[common], clean)) break;
-                    common++;
+                if (incoming.length < remainingIds.length
+                    && incoming.every((message, index) => message?.message_id === remainingIds[index])) {
+                    remainingIds.length = incoming.length;
+                    rewindFrom = Math.min(rewindFrom, incoming.length);
                 }
-                const replacesOnlyTail = common === rows.length - 1 && incoming.length === rows.length
-                    && incoming.at(-1)?.message_id === rows.at(-1)?.message_id;
-                if (!replacesOnlyTail) first = Math.min(first, common);
-            } else if (operation?.type === 'messages.reorder') {
-                const incoming = operation.messageIds || [];
-                let common = 0;
-                while (common < rows.length && rows[common].message_id === incoming[common]) common++;
-                first = Math.min(first, common);
-            } else if (operation?.type === 'messages.clear') first = 0;
+            }
         }
-        return first < rows.length ? first : null;
+        return rewindFrom < rows.length ? rewindFrom : null;
     }
 
     #assertNoSnapshotSwipeSwitch(chatId, messageId, nextPayload) {
@@ -957,9 +938,9 @@ export class ChatStateRepository {
                 if (messageId && affectedMessageIds.size < 33) affectedMessageIds.add(messageId);
             };
             const hasEffects = this.#hasVariantEffects(id);
-            const changedOrdinal = hasEffects ? this.#changedTranscriptOrdinal(id, operations) : null;
-            const derived = changedOrdinal === null ? { componentRevisions: {}, loreChanged: false }
-                : rewindDerivedTimeline(this.database, { chatId: id, ordinal: changedOrdinal, now });
+            const rewindOrdinal = hasEffects ? this.#tailRewindOrdinal(id, operations) : null;
+            const derived = rewindOrdinal === null ? { componentRevisions: {}, loreChanged: false }
+                : rewindDerivedTimeline(this.database, { chatId: id, ordinal: rewindOrdinal, now });
             for (const operation of operations) {
                 switch (operation?.type) {
                     case 'metadata.replace': {
@@ -1033,11 +1014,7 @@ export class ChatStateRepository {
             const nextRevision = expectedRevision + 1;
             this.database.prepare(`UPDATE chats SET revision = ?, projection_dirty = 1, updated_at = ? WHERE id = ?`)
                 .run(nextRevision, now, id);
-            const rebuild = changedOrdinal !== null && this.database.prepare(`SELECT 1 FROM chat_messages
-                WHERE chat_id = ? AND ordinal >= ? AND coalesce(json_extract(payload_json, '$.is_user'), 0) = 0
-                AND coalesce(json_extract(payload_json, '$.is_system'), 0) = 0 LIMIT 1`).get(id, changedOrdinal)
-                ? queueDerivedRebuild(this.database, { chatId: id, ordinal: changedOrdinal, revision: nextRevision,
-                    profile: rebuildProfile(this.database, id), mutationId, now }) : null;
+            const rebuild = null;
             return { chatId: id, revision: nextRevision, createdMessageIds,
                 affectedMessageIds: [...affectedMessageIds],
                 componentRevisions: derived.componentRevisions, loreChanged: derived.loreChanged,
@@ -1252,8 +1229,7 @@ export class ChatStateRepository {
                             this.#insertMessage(targetId, messageMap[row.message_id], ordinal, remap(messagePayload), now);
                         }
                     } });
-                const rebuild = baseline.needsRebuild ? queueDerivedRebuild(this.database, { chatId: targetId,
-                    ordinal: boundary, revision: 1, profile: baseline.profile, mutationId, now }) : null;
+                const rebuild = null;
                 const componentRevisions = Object.fromEntries(this.database.prepare(`SELECT component_name FROM multihog_components
                     WHERE scope_type = 'campaign' AND scope_id = ?`).all(targetId).map(row => [row.component_name, 1]));
                 recordLifecycleEvent(this.database, { type: 'campaign:changed', chatId: targetId, chatRevision: 1,
@@ -1786,12 +1762,9 @@ export class ChatStateRepository {
             const now = Date.now();
             const outgoingVariantId = this.database.prepare('SELECT variant_id FROM multihog_variant_selection WHERE message_id = ?')
                 .get(messageId)?.variant_id || null;
-            const needsRebuild = outgoingVariantId && outgoingVariantId !== variantId
-                && (Number(variant.ordinal) < maxOrdinal || variantEffectNeedsRebuild(this.database, variantId));
-            const profile = needsRebuild ? rebuildProfile(this.database, id) : null;
-            const derived = needsRebuild
-                ? rewindDerivedTimeline(this.database, { chatId: id, ordinal: Number(variant.ordinal), now })
-                : outgoingVariantId && outgoingVariantId !== variantId
+            const canSwapTailVariant = Boolean(outgoingVariantId && outgoingVariantId !== variantId
+                && Number(variant.ordinal) === maxOrdinal && !variantEffectNeedsRebuild(this.database, variantId));
+            const derived = canSwapTailVariant
                 ? applyVariantDerivedState(this.database, {
                     chatId: id, outgoingVariantId, incomingVariantId: variantId, now,
                 })
@@ -1823,8 +1796,7 @@ export class ChatStateRepository {
             const nextRevision = expectedRevision + 1;
             this.database.prepare(`UPDATE chats SET revision = ?, projection_dirty = 1, updated_at = ? WHERE id = ?`)
                 .run(nextRevision, now, id);
-            const rebuild = needsRebuild ? queueDerivedRebuild(this.database, { chatId: id,
-                ordinal: Number(variant.ordinal), revision: nextRevision, profile, mutationId, now }) : null;
+            const rebuild = null;
             this.database.prepare(`INSERT INTO multihog_lifecycle_events(
                 event_type, chat_id, message_id, variant_id, chat_revision,
                 component_revisions_json, mutation_id, payload_json, committed_at
@@ -1875,15 +1847,15 @@ export class ChatStateRepository {
                 : selectedIndex - Number(deleted.swipeId < selectedIndex);
             const nextVariantId = remaining[nextIndex].variantId;
             const now = Date.now();
-            const needsRebuild = nextVariantId !== selectedVariantId && (Number(message.ordinal) < Number(this.database.prepare(
-                'SELECT max(ordinal) AS ordinal FROM chat_messages WHERE chat_id = ?').get(id).ordinal)
-                || variantEffectNeedsRebuild(this.database, nextVariantId));
-            const profile = needsRebuild ? rebuildProfile(this.database, id) : null;
-            const derived = nextVariantId !== selectedVariantId
-                ? needsRebuild ? rewindDerivedTimeline(this.database, { chatId: id, ordinal: Number(message.ordinal), now })
-                    : applyVariantDerivedState(this.database, {
+            const maxOrdinal = Number(this.database.prepare(`SELECT coalesce(max(ordinal), -1) AS ordinal
+                FROM chat_messages WHERE chat_id = ?`).get(id).ordinal);
+            const canSwapTailVariant = Boolean(nextVariantId !== selectedVariantId
+                && Number(message.ordinal) === maxOrdinal && !variantEffectNeedsRebuild(this.database, nextVariantId));
+            const derived = canSwapTailVariant
+                ? applyVariantDerivedState(this.database, {
                     chatId: id, outgoingVariantId: selectedVariantId, incomingVariantId: nextVariantId, now,
-                }) : { componentRevisions: {}, loreChanged: false };
+                })
+                : { componentRevisions: {}, loreChanged: false };
             const nextPayload = nextVariantId === selectedVariantId ? { ...current }
                 : parse(remaining[nextIndex].payloadJson, {});
             nextPayload.swipes = [...current.swipes];
@@ -1923,8 +1895,7 @@ export class ChatStateRepository {
             const revision = expectedRevision + 1;
             this.database.prepare(`UPDATE chats SET revision = ?, projection_dirty = 1, updated_at = ? WHERE id = ?`)
                 .run(revision, now, id);
-            const rebuild = needsRebuild ? queueDerivedRebuild(this.database, { chatId: id,
-                ordinal: Number(message.ordinal), revision, profile, mutationId, now }) : null;
+            const rebuild = null;
             if (nextVariantId !== selectedVariantId) {
                 recordLifecycleEvent(this.database, { type: 'message:variant-selected', chatId: id,
                     messageId, variantId: nextVariantId, chatRevision: revision,

@@ -12,7 +12,7 @@ import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
 import { recoverUserStateDatabase } from '../src/user-state/recovery.js';
-import { chatReaderForRebuild } from '../src/multihog/derived-rebuild.js';
+import { chatReaderForRebuild, queueDerivedRebuild, rebuildProfile } from '../src/multihog/derived-rebuild.js';
 import { pruneVariantEffectData } from '../src/multihog/effect-retention.js';
 
 function makeDirectories() {
@@ -107,187 +107,67 @@ describe('variant-owned derived state', () => {
         return { last, messageId: message.message_id, incoming, futureId: future.message_id };
     }
 
-    test('historical selection atomically rewinds and queues prefix-isolated durable re-derivation', async () => {
+    test('historical swipe selection switches the message without rewinding or queueing a rebuild', () => {
         const history = historicalTimeline();
+        commitField('tracker', 'lastDelta', 'Hand edit', { mutationId: 'historical-hand-edit', revision: 2 });
+        pruneVariantEffectData(chats.database, 0);
         const request = { chatId: chat.chatId, messageId: history.messageId, variantId: history.incoming,
             expectedRevision: history.last.revision, loadToken: history.last.loadToken, mutationId: 'historical-select' };
         const selected = chats.selectMessageVariant(request);
-        expect(selected.rebuild.turns).toHaveLength(2);
-        expect(chats.selectMessageVariant(request).rebuild).toEqual(selected.rebuild);
-        expect(multihog.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toBeUndefined();
+        expect(selected.rebuild).toBeNull();
+        expect(chats.selectMessageVariant(request).rebuild).toBeNull();
         expect(chats.getChat(chat.chatId).messages.map(message => message.mes)).toEqual(['Alternate past', 'Later question', 'Future reply']);
-        const firstRun = multihog.getGenerationRun(selected.rebuild.runId);
-        expect(chatReaderForRebuild(chats, { ...firstRun, promptSnapshot: { rebuild: { throughMessageId: history.messageId } } })
-            .getChat(chat.chatId).messages.map(message => message.mes)).toEqual(['Alternate past']);
-        expect(multihog.getJobsStatus({ chatId: chat.chatId }).generationReady).toBe(false);
-        expect(() => chats.queueGeneration({ chatId: chat.chatId, expectedRevision: selected.revision,
-            loadToken: selected.loadToken, mutationId: 'during-rebuild', userMessage: { is_user: true, mes: 'Too soon' } }))
-            .toThrow(expect.objectContaining({ code: 'TURN_BARRIER_PENDING' }));
-        const prompts = [];
-        const provider = { async *dispatch(request) {
-            prompts.push(request);
-            const time = prompts.length === 1 ? '03:00 PM' : '04:00 PM';
-            yield { type: 'delta', text: `[TIME]\nCurrent Time: ${time}, Day 1\n[/TIME]` };
-        } };
-        await new GenerationCoordinator(multihog, { chats, lore: lorebooks, directories, provider, readSecret: () => '' }).waitForIdle();
+        expect(multihog.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toContain('02:00 PM');
+        expect(multihog.getComponent('campaign', chat.chatId, 'tracker').value.lastDelta).toBe('Hand edit');
         expect(multihog.getJobsStatus({ chatId: chat.chatId }).generationReady).toBe(true);
-        expect(prompts.map(request => request.purpose)).toEqual(['state-tracker', 'state-tracker']);
-        expect(JSON.stringify(prompts[0].messages)).toContain('Alternate past');
-        expect(JSON.stringify(prompts[0].messages)).not.toContain('Future reply');
-        expect(JSON.stringify(prompts[1].messages)).toContain('Future reply');
-        expect(multihog.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toContain('04:00 PM');
-        expect(effectRow(chats.database, history.incoming).effect.components.tracker.fields.currentMemo.after.value)
-            .toContain('03:00 PM');
-        const futureVariant = chats.listMessageVariants({ chatId: chat.chatId, messageId: history.futureId }).selectedVariantId;
-        expect(effectRow(chats.database, futureVariant).effect.components.tracker.fields.currentMemo.after.value)
-            .toContain('04:00 PM');
-        expect(chats.getChat(chat.chatId).messages[2].message_id).toBe(history.futureId);
-        expect(chats.database.prepare('PRAGMA quick_check').get().quick_check).toBe('ok');
-    });
-
-    test('historical keyword replay uses the committed scope and each turn owns its own effects', async () => {
-        const history = historicalTimeline();
-        const scopeId = 'independent-history-scope';
-        commitField('campaign-config', 'lorebookScopeId', scopeId, { mutationId: 'rebuild-scoped-config', revision: 0 });
-        const book = lorebooks.replaceBook('History NPCs', { entries: {
-            0: { uid: 0, comment: 'Alternate', key: ['Alternate'], content: 'Earlier NPC.', extensions: { rpgCategory: 'NPC' } },
-            1: { uid: 1, comment: 'Future', key: ['Future'], content: 'Later NPC.', extensions: { rpgCategory: 'NPC' } },
-        } }, { scopeId });
-        const earlier = book.data.entries[0].extensions.multihogStableId;
-        const later = book.data.entries[1].extensions.multihogStableId;
-        const selected = chats.selectMessageVariant({ chatId: chat.chatId, messageId: history.messageId,
-            variantId: history.incoming, expectedRevision: history.last.revision,
-            loadToken: history.last.loadToken, mutationId: 'scoped-historical-rebuild' });
-        const provider = { async *dispatch() { yield { type: 'delta', text: 'NO_CHANGES_DETECTED' }; } };
-        await new GenerationCoordinator(multihog, { chats, lore: lorebooks, directories, provider, readSecret: () => '' }).waitForIdle();
-        expect(multihog.getGenerationRun(selected.rebuild.runId).status).toBe('finalized');
-        expect(lorebooks.getScopeState(scopeId).value.keywordActivatedKeys).toEqual([earlier, later]);
-        expect(lorebooks.getScopeState(chat.chatId).value).toEqual({});
-        expect(effectRow(chats.database, history.incoming).effect.lore.scopeFields.keywordActivatedKeys.after.value).toEqual([earlier]);
-        const future = chats.listMessageVariants({ chatId: chat.chatId, messageId: history.futureId }).selectedVariantId;
-        expect(effectRow(chats.database, future).effect.lore.scopeFields.keywordActivatedKeys.after.value).toEqual([earlier, later]);
-        const events = multihog.listEvents().filter(event => event.type === 'lore:changed' && event.generationId === selected.rebuild.runId);
-        expect(events.map(event => event.variantId)).toEqual(expect.arrayContaining([history.incoming, future]));
-    });
-
-    test('a historical hand-edit conflict leaves the message, effects and job queue untouched', () => {
-        const history = historicalTimeline();
-        commitField('tracker', 'currentMemo', 'Hand edit', { mutationId: 'historical-hand-edit', revision: 2 });
-        expect(() => chats.selectMessageVariant({ chatId: chat.chatId, messageId: history.messageId,
-            variantId: history.incoming, expectedRevision: history.last.revision,
-            loadToken: history.last.loadToken, mutationId: 'historical-conflict' }))
-            .toThrow(expect.objectContaining({ code: 'VARIANT_EFFECT_CONFLICT' }));
-        expect(chats.getChat(chat.chatId).messages[0].mes).toBe('Original past');
-        expect(multihog.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toBe('Hand edit');
         expect(chats.database.prepare('SELECT count(*) AS count FROM multihog_generation_runs').get().count).toBe(0);
     });
 
-    test('historical rebuild rolls back before commit and resumes its acknowledged queue after restart', async () => {
+    test('explicitly queued rebuild runs isolate prefix history and reject waiving a missing context', () => {
         const history = historicalTimeline();
-        const request = { chatId: chat.chatId, messageId: history.messageId, variantId: history.incoming,
-            expectedRevision: history.last.revision, loadToken: history.last.loadToken, mutationId: 'restart-rebuild' };
-        chats.testHooks.beforeCommit = () => { throw new Error('rebuild rollback'); };
-        expect(() => chats.selectMessageVariant(request)).toThrow('rebuild rollback');
-        delete chats.testHooks.beforeCommit;
-        expect(chats.getChat(chat.chatId).messages[0].mes).toBe('Original past');
-        expect(multihog.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toContain('02:00 PM');
-        expect(multihog.getJobsStatus({ chatId: chat.chatId }).requiredPending).toBe(0);
-        const selected = chats.selectMessageVariant(request);
-        multihog.close(); lorebooks.close(); chats.close();
-        chats = new ChatStateRepository(directories, { reconcileProjections: false });
-        lorebooks = new LorebookRepository(directories.root, { worldsDirectory: directories.worlds });
-        multihog = new MultihogRepository(directories.root);
-        expect(chats.selectMessageVariant(request).rebuild.runId).toBe(selected.rebuild.runId);
-        const provider = { async *dispatch() { yield { type: 'delta', text: '[TIME]\nCurrent Time: 03:00 PM, Day 1\n[/TIME]' }; } };
-        await new GenerationCoordinator(multihog, { chats, lore: lorebooks, directories, provider, readSecret: () => '' }).waitForIdle();
-        expect(multihog.getJobsStatus({ chatId: chat.chatId }).generationReady).toBe(true);
-        expect(multihog.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toContain('03:00 PM');
-    });
-
-    test('corruption recovery replays the acknowledged rewind and rebuild including deduplicated effects', async () => {
-        const history = historicalTimeline();
-        await maintainRecoveryBases(chats);
-        const selected = chats.selectMessageVariant({ chatId: chat.chatId, messageId: history.messageId,
-            variantId: history.incoming, expectedRevision: history.last.revision, loadToken: history.last.loadToken,
-            mutationId: 'corruption-rebuild' });
-        const provider = { async *dispatch() { yield { type: 'delta', text: '[TIME]\nCurrent Time: 07:00 PM, Day 1\n[/TIME]' }; } };
-        await new GenerationCoordinator(multihog, { chats, lore: lorebooks, directories, provider, readSecret: () => '' }).waitForIdle();
-        multihog.close(); multihog = null; lorebooks.close(); lorebooks = null;
-        chats.close(); chats = null; app.close(); app = null;
-        fs.writeFileSync(path.join(directories.root, 'user-state.sqlite3'), 'corrupt disposable rebuild database');
-        recoverUserStateDatabase(directories);
-        chats = new ChatStateRepository(directories, { reconcileProjections: false });
-        multihog = new MultihogRepository(directories.root);
-        expect(chats.getChat(chat.chatId).messages[0].mes).toBe('Alternate past');
-        expect(multihog.getGenerationRun(selected.rebuild.runId).status).toBe('finalized');
-        expect(multihog.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toContain('07:00 PM');
-        expect(effectRow(chats.database, history.incoming).effect.components.tracker.fields.currentMemo.after.value).toContain('07:00 PM');
-        expect(chats.database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
-    });
-
-    test('historical context failures cannot be waived into an unvalidated replay', () => {
-        const history = historicalTimeline();
-        const selected = chats.selectMessageVariant({ chatId: chat.chatId, messageId: history.messageId,
-            variantId: history.incoming, expectedRevision: history.last.revision, loadToken: history.last.loadToken,
-            mutationId: 'context-waiver-test' });
-        const context = multihog.getGenerationRun(selected.rebuild.runId).jobs.find(job => job.kind === 'derived-rebuild-context');
+        const rebuilt = queueDerivedRebuild(chats.database, {
+            chatId: chat.chatId, ordinal: 0, revision: history.last.revision,
+            profile: rebuildProfile(chats.database, chat.chatId), mutationId: 'explicit-rebuild-check', now: Date.now(),
+        });
+        expect(rebuilt.turns).toHaveLength(2);
+        const firstRun = multihog.getGenerationRun(rebuilt.runId);
+        expect(chatReaderForRebuild(chats, { ...firstRun, promptSnapshot: { rebuild: { throughMessageId: history.messageId } } })
+            .getChat(chat.chatId).messages.map(message => message.mes)).toEqual(['Original past']);
+        const context = firstRun.jobs.find(job => job.kind === 'derived-rebuild-context');
         chats.database.prepare("UPDATE multihog_generation_jobs SET status = 'failed' WHERE id = ?").run(context.id);
-        chats.database.prepare("UPDATE multihog_generation_runs SET status = 'barrier_failed' WHERE id = ?").run(selected.rebuild.runId);
-        const run = multihog.getGenerationRun(selected.rebuild.runId);
+        chats.database.prepare("UPDATE multihog_generation_runs SET status = 'barrier_failed' WHERE id = ?").run(rebuilt.runId);
+        const run = multihog.getGenerationRun(rebuilt.runId);
         expect(() => multihog.waiveFailedJobs({ runId: run.id, jobIds: [context.id], inputRevisions: run.inputRevisions,
-            expectedRevision: selected.revision, mutationId: 'waive-missing-context' }))
+            expectedRevision: history.last.revision, mutationId: 'waive-missing-context' }))
             .toThrow(expect.objectContaining({ code: 'REBUILD_CONTEXT_WAIVER_REJECTED' }));
         expect(multihog.getJobsStatus({ chatId: chat.chatId }).generationReady).toBe(false);
     });
 
-    test('pruning keeps selected pictures and invalidated markers; selecting a pruned variant recomputes it', async () => {
-        const history = historicalTimeline();
-        const before = chats.listMessageVariants({ chatId: chat.chatId, messageId: history.messageId }).selectedVariantId;
-        expect(pruneVariantEffectData(chats.database, 0).bytes).toBe(0);
-        expect(chats.database.prepare('SELECT selected, raw_bytes FROM multihog_variant_effect_sets WHERE variant_id = ?')
-            .get(before).raw_bytes).toBeGreaterThan(0);
-        const marker = chats.database.prepare('SELECT raw_bytes, invalidated_at FROM multihog_variant_effect_sets WHERE variant_id = ?')
-            .get(history.incoming);
-        expect(marker.raw_bytes).toBe(0);
-        expect(marker.invalidated_at).not.toBeNull();
-        commitField('tracker', 'lastDelta', 'Later field', { variantId: before, mutationId: 'post-prune-field', revision: 2 });
-        expect(chats.database.prepare('SELECT raw_bytes FROM multihog_variant_effect_sets WHERE variant_id = ?')
-            .get(history.incoming).raw_bytes).toBe(0);
-        const selected = chats.selectMessageVariant({ chatId: chat.chatId, messageId: history.messageId,
-            variantId: history.incoming, expectedRevision: history.last.revision, loadToken: history.last.loadToken, mutationId: 'select-pruned' });
-        expect(selected.rebuild.turns).toHaveLength(2);
-        const provider = { async *dispatch() { yield { type: 'delta', text: '[TIME]\nCurrent Time: 05:00 PM, Day 1\n[/TIME]' }; } };
-        await new GenerationCoordinator(multihog, { chats, lore: lorebooks, directories, provider, readSecret: () => '' }).waitForIdle();
-        expect(multihog.getJobsStatus({ chatId: chat.chatId }).generationReady).toBe(true);
-        expect(effectRow(chats.database, history.incoming).effect.components.tracker.fields.currentMemo.after.value).toContain('05:00 PM');
-        expect(chats.database.prepare('SELECT invalidated_at FROM multihog_variant_effect_sets WHERE variant_id = ?')
-            .get(history.incoming).invalidated_at).toBeNull();
-    });
-
-    test.each(['replace', 'delete', 'reorder', 'snapshot', 'clear'])('historical %s rewinds and queues only the remaining transcript', async kind => {
+    test.each(['replace', 'delete', 'reorder', 'snapshot', 'clear'])('historical %s preserves derived state without rebuilding; clear still rewinds', kind => {
         const history = historicalTimeline();
         const messages = chats.getChat(chat.chatId).messages;
         const operations = {
-            replace: [{ type: 'message.replace', messageId: history.messageId, payload: { ...messages[0], mes: 'Edited past' } }],
+            replace: [{ type: 'message.replace', messageId: history.messageId, payload: { ...messages[0], mes: `${messages[0].mes}!` } }],
             delete: [{ type: 'message.delete', messageId: history.messageId }],
             reorder: [{ type: 'messages.reorder', messageIds: messages.map(row => row.message_id).reverse() }],
-            snapshot: [{ type: 'snapshot.replace', messages: [{ ...messages[0], mes: 'Edited snapshot' }, ...messages.slice(1)] }],
+            snapshot: [{ type: 'snapshot.replace', messages: [{ ...messages[0], mes: `${messages[0].mes}!` }, ...messages.slice(1)] }],
             clear: [{ type: 'messages.clear', confirm: 'CLEAR_CHAT' }],
         }[kind];
         const committed = chats.commitChat({ chatId: chat.chatId, expectedRevision: history.last.revision,
             loadToken: history.last.loadToken, mutationId: `historical-${kind}`, operations });
-        expect(multihog.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toBeUndefined();
-        if (kind === 'clear') { expect(committed.rebuild).toBeNull(); expect(chats.getChat(chat.chatId).messages).toEqual([]); }
-        else {
-            expect(committed.rebuild.required).toBe(true);
-            const provider = { async *dispatch() { yield { type: 'delta', text: '[TIME]\nCurrent Time: 06:00 PM, Day 1\n[/TIME]' }; } };
-            await new GenerationCoordinator(multihog, { chats, lore: lorebooks, directories, provider, readSecret: () => '' }).waitForIdle();
-            expect(multihog.getJobsStatus({ chatId: chat.chatId }).generationReady).toBe(true);
+        expect(committed.rebuild).toBeNull();
+        expect(multihog.getJobsStatus({ chatId: chat.chatId }).generationReady).toBe(true);
+        expect(chats.database.prepare('SELECT count(*) AS count FROM multihog_generation_runs').get().count).toBe(0);
+        if (kind === 'clear') {
+            expect(multihog.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toBeUndefined();
+            expect(chats.getChat(chat.chatId).messages).toEqual([]);
+        } else {
+            expect(multihog.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toContain('02:00 PM');
         }
         expect(chats.database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
     });
 
-    test('deleting a selected historical swipe with a pruned replacement rebuilds the surviving variant', async () => {
+    test('deleting a selected historical swipe compacts slots without rewinding or rebuilding even when pruned', () => {
         const history = historicalTimeline();
         const catalog = chats.listMessageVariants({ chatId: chat.chatId, messageId: history.messageId });
         pruneVariantEffectData(chats.database, 0);
@@ -295,11 +175,9 @@ describe('variant-owned derived state', () => {
             variantId: catalog.selectedVariantId, expectedRevision: history.last.revision,
             loadToken: history.last.loadToken, mutationId: 'delete-old-selected' });
         expect(deleted.message).toMatchObject({ mes: 'Alternate past', swipe_id: 0, swipes: ['Alternate past'] });
-        expect(deleted.rebuild.turns).toHaveLength(2);
-        const provider = { async *dispatch() { yield { type: 'delta', text: '[TIME]\nCurrent Time: 08:00 PM, Day 1\n[/TIME]' }; } };
-        await new GenerationCoordinator(multihog, { chats, lore: lorebooks, directories, provider, readSecret: () => '' }).waitForIdle();
+        expect(deleted.rebuild).toBeNull();
         expect(multihog.getJobsStatus({ chatId: chat.chatId }).generationReady).toBe(true);
-        expect(multihog.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toContain('08:00 PM');
+        expect(multihog.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toContain('02:00 PM');
         expect(chats.listMessageVariants({ chatId: chat.chatId, messageId: history.messageId }).variants).toHaveLength(1);
     });
 
@@ -668,7 +546,7 @@ describe('variant-owned derived state', () => {
         expect(lorebooks.getScopeState(chat.chatId).value.keywordActivatedKeys).toEqual([miraId]);
     });
 
-    test('historical edits without a captured provider fail closed before changing state', () => {
+    test('historical edits without a captured rebuild profile succeed without rewinding or rebuilding', () => {
         const first = chats.commitChat({
             chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
             mutationId: 'append-first',
@@ -685,27 +563,26 @@ describe('variant-owned derived state', () => {
             mutationId: 'append-second',
             operations: [{ type: 'message.append', payload: { name: 'Player', mes: 'Second.' } }],
         });
-        const messages = chats.getChat(chat.chatId).messages;
-        const attempt = (mutationId, operations) => chats.commitChat({
-            chatId: chat.chatId, expectedRevision: second.revision, loadToken: second.loadToken,
-            mutationId, operations,
+        let revision = second.revision;
+        let loadToken = second.loadToken;
+        const edited = chats.commitChat({
+            chatId: chat.chatId, expectedRevision: revision, loadToken,
+            mutationId: 'edit-first',
+            operations: [{ type: 'message.replace', messageId: firstId, payload: { name: 'Narrator', mes: 'First! ' } }],
         });
-        const unsafe = [
-            ['edit-first', [{ type: 'message.replace', messageId: firstId, payload: { name: 'Narrator', mes: 'Changed.' } }]],
-            ['delete-first', [{ type: 'message.delete', messageId: firstId }]],
-            ['reorder', [{ type: 'messages.reorder', messageIds: messages.map(row => row.message_id).reverse() }]],
-            ['snapshot-edit', [{ type: 'snapshot.replace', messages: [
-                { ...messages[0], mes: 'Changed.' }, messages[1],
-            ] }]],
-            ['snapshot-remove-first', [{ type: 'snapshot.replace', messages: [messages[1]] }]],
-        ];
-        for (const [mutationId, operations] of unsafe) {
-            expect(() => attempt(mutationId, operations))
-                .toThrow(expect.objectContaining({ code: 'REBUILD_PROFILE_REQUIRED' }));
-        }
-        expect(chats.getChat(chat.chatId).messages).toEqual(messages);
+        expect(edited.rebuild).toBeNull();
+        revision = edited.revision;
+        loadToken = edited.loadToken;
+
+        const reordered = chats.commitChat({
+            chatId: chat.chatId, expectedRevision: revision, loadToken,
+            mutationId: 'reorder',
+            operations: [{ type: 'messages.reorder', messageIds: chats.getChat(chat.chatId).messages.map(row => row.message_id).reverse() }],
+        });
+        expect(reordered.rebuild).toBeNull();
         expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER).value.currentMemo)
             .toBe('Derived from first');
+        expect(multihog.getJobsStatus({ chatId: chat.chatId }).generationReady).toBe(true);
     });
 
     test('deleting the latest message reverses its effects atomically, including snapshot omission', () => {
@@ -838,13 +715,93 @@ describe('variant-owned derived state', () => {
         expect(multihog.getJobsStatus({ chatId: chat.chatId }).generationReady).toBe(true);
     });
 
+    test('hiding and unhiding historical messages via snapshot or message.replace does not rewind or rebuild campaign state', () => {
+        const history = historicalTimeline();
+        const messages = chats.getChat(chat.chatId).messages;
+        const originalThirdVariant = chats.listMessageVariants({ chatId: chat.chatId, messageId: messages[2].message_id }).selectedVariantId;
+
+        const hiddenSnapshot = chats.commitChat({
+            chatId: chat.chatId,
+            expectedRevision: history.last.revision,
+            loadToken: history.last.loadToken,
+            mutationId: 'hide-historical-snapshot',
+            operations: [{
+                type: 'snapshot.replace',
+                metadata: { summaryception: { lastSummarizedIndex: 2 } },
+                messages: messages.map(message => ({
+                    ...message,
+                    is_system: true,
+                    extra: { ...(message.extra || {}), summaryception_hidden: true },
+                })),
+            }],
+        });
+        expect(hiddenSnapshot.rebuild).toBeNull();
+        expect(chats.getChat(chat.chatId).messages.every(message => message.is_system === true)).toBe(true);
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER).value.currentMemo).toContain('02:00 PM');
+        expect(multihog.getJobsStatus({ chatId: chat.chatId }).generationReady).toBe(true);
+
+        chats.database.prepare(`UPDATE multihog_variant_effect_sets
+            SET effect_json = x'', checksum = '', raw_bytes = 0, invalidated_at = 1 WHERE variant_id = ?`).run(originalThirdVariant);
+        const prunedThird = chats.database.prepare('SELECT invalidated_at, raw_bytes FROM multihog_variant_effect_sets WHERE variant_id = ?')
+            .get(originalThirdVariant);
+        expect(prunedThird.invalidated_at).not.toBeNull();
+        expect(Number(prunedThird.raw_bytes)).toBe(0);
+
+        const unhiddenSnapshot = chats.commitChat({
+            chatId: chat.chatId,
+            expectedRevision: hiddenSnapshot.revision,
+            loadToken: hiddenSnapshot.loadToken,
+            mutationId: 'unhide-historical-snapshot',
+            operations: [{
+                type: 'snapshot.replace',
+                messages,
+            }],
+        });
+        expect(unhiddenSnapshot.rebuild).toBeNull();
+        expect(chats.getChat(chat.chatId).messages.every(message => !message.is_system)).toBe(true);
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER).value.currentMemo).toContain('02:00 PM');
+        expect(multihog.getJobsStatus({ chatId: chat.chatId }).generationReady).toBe(true);
+
+        expect(chats.listMessageVariants({ chatId: chat.chatId, messageId: messages[2].message_id }).selectedVariantId)
+            .toBe(originalThirdVariant);
+        const restoredThird = chats.database.prepare('SELECT selected, invalidated_at, raw_bytes FROM multihog_variant_effect_sets WHERE variant_id = ?')
+            .get(originalThirdVariant);
+        expect(restoredThird.selected).toBe(1);
+        expect(restoredThird.invalidated_at).toBeNull();
+        expect(Number(restoredThird.raw_bytes)).toBeGreaterThan(0);
+
+        const activeFirstVariant = chats.listMessageVariants({ chatId: chat.chatId, messageId: messages[0].message_id }).selectedVariantId;
+        const restoredFirst = chats.database.prepare('SELECT selected, invalidated_at, raw_bytes FROM multihog_variant_effect_sets WHERE variant_id = ?')
+            .get(activeFirstVariant);
+        expect(restoredFirst.selected).toBe(1);
+        expect(restoredFirst.invalidated_at).toBeNull();
+        expect(Number(restoredFirst.raw_bytes)).toBeGreaterThan(0);
+
+        const currentMessages = chats.getChat(chat.chatId).messages;
+        const hiddenSingle = chats.commitChat({
+            chatId: chat.chatId,
+            expectedRevision: unhiddenSnapshot.revision,
+            loadToken: unhiddenSnapshot.loadToken,
+            mutationId: 'hide-historical-replace',
+            operations: [{
+                type: 'message.replace',
+                messageId: currentMessages[0].message_id,
+                payload: { ...currentMessages[0], is_system: true },
+            }],
+        });
+        expect(hiddenSingle.rebuild).toBeNull();
+        expect(chats.getChat(chat.chatId).messages[0].is_system).toBe(true);
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER).value.currentMemo).toContain('02:00 PM');
+        expect(multihog.getJobsStatus({ chatId: chat.chatId }).generationReady).toBe(true);
+    });
+
     test('an in-flight or failed campaign rebuild can be aborted to cancel remaining jobs and unblock the chat', async () => {
         const history = historicalTimeline();
-        const selected = chats.selectMessageVariant({
-            chatId: chat.chatId, messageId: history.messageId, variantId: history.incoming,
-            expectedRevision: history.last.revision, loadToken: history.last.loadToken, mutationId: 'abortable-rebuild',
+        const rebuilt = queueDerivedRebuild(chats.database, {
+            chatId: chat.chatId, ordinal: 0, revision: history.last.revision,
+            profile: rebuildProfile(chats.database, chat.chatId), mutationId: 'abortable-rebuild', now: Date.now(),
         });
-        expect(selected.rebuild.required).toBe(true);
+        expect(rebuilt.required).toBe(true);
         let dispatched;
         let release;
         const started = new Promise(resolve => { dispatched = resolve; });
@@ -863,8 +820,8 @@ describe('variant-owned derived state', () => {
         coordinator.runOnce();
         const request = await started;
         try {
-            const aborted = coordinator.abortGeneration(selected.rebuild.runId, {
-                expectedRevision: selected.revision, mutationId: 'stop-rebuild-run',
+            const aborted = coordinator.abortGeneration(rebuilt.runId, {
+                expectedRevision: history.last.revision, mutationId: 'stop-rebuild-run',
             });
             expect(aborted.aborted).toBe(true);
             expect(aborted.run.status).toBe('aborted');

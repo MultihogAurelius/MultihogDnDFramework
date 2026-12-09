@@ -8,7 +8,6 @@ import { maintainRecoveryBases } from '../src/app-state/backup.js';
 import { ChatStateRepository } from '../src/chat-state/repository.js';
 import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
-import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js';
 import { readVariantEffect, inheritVariantEffect, writeBranchVariantEffect } from '../src/multihog/variant-effects.js';
 import { recoverUserStateDatabase } from '../src/user-state/recovery.js';
 import { readVisualSubject } from '../src/multihog/visual-subjects.js';
@@ -342,32 +341,18 @@ describe('historical isolated campaign branches', () => {
         expect(sourcePicture()).toEqual(before);
     });
 
-    test('a pruned requested swipe branches from the original pre-turn baseline and rebuilds after restart', async () => {
+    test('a pruned requested swipe branches from the original pre-turn baseline without queueing a rebuild', () => {
         swipeSource();
-        multihog.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config',
-            expectedRevision: 0, mutationId: 'disable-lore-model', operations: [{ type: 'set', path: 'routerEnabled', value: false }] });
-        const profile = multihog.saveGenerationProfile({ name: 'Rebuild', provider: 'openrouter', config: { model: 'test/model' },
-            secretRefs: {}, expectedRevision: 0, mutationId: 'rebuild-profile' });
-        const payload = JSON.stringify(profile);
-        multihog.database.prepare('INSERT INTO multihog_rebuild_profiles(chat_id, profile_json, checksum, updated_at) VALUES (?, ?, ?, ?)')
-            .run(source.chatId, payload, crypto.createHash('sha256').update(payload).digest('hex'), Date.now());
         multihog.database.prepare('UPDATE multihog_variant_effect_sets SET invalidated_at = 1 WHERE variant_id = ?').run(firstVariant);
         const before = sourcePicture();
         const result = chats.branchChat(request({ throughVariantId: firstVariant }));
-        expect(result.rebuild).toMatchObject({ required: true });
+        expect(result.rebuild).toBeNull();
         expect(multihog.getComponent('campaign', result.chatId, 'tracker').value.currentMemo).toBeUndefined();
-        expect(multihog.getGenerationRun(result.rebuild.runId).mode).toBe('rebuild');
         expect(chats.getChat(result.chatId).messages[0].mes).toBe('Alpha');
         expect(sourcePicture()).toEqual(before);
-        expect(() => chats.queueGeneration({ chatId: result.chatId, expectedRevision: 1, loadToken: result.loadToken,
-            mutationId: 'too-early', userMessage: { is_user: true, mes: 'Continue' } }))
-            .toThrow(expect.objectContaining({ code: 'TURN_BARRIER_PENDING' }));
-        close(); open();
-        const provider = { async *dispatch() { yield { type: 'delta', text: '[TIME]\nCurrent Time: 03:00 PM, Day 1\n[/TIME]' }; } };
-        await new GenerationCoordinator(multihog, { chats, lore, directories, provider, readSecret: () => '' }).waitForIdle();
-        expect(multihog.getGenerationRun(result.rebuild.runId).status).toBe('finalized');
         expect(multihog.getJobsStatus({ chatId: result.chatId }).generationReady).toBe(true);
-        expect(multihog.getComponent('campaign', result.chatId, 'tracker').value.currentMemo).toContain('03:00 PM');
-        expect(sourcePicture()).toEqual(before);
+        expect(multihog.database.prepare(`SELECT count(*) AS count FROM multihog_generation_runs
+            WHERE chat_id = ? AND json_extract(prompt_snapshot_json, '$.mode') = 'rebuild'`)
+            .get(result.chatId).count).toBe(0);
     });
 });

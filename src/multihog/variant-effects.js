@@ -76,7 +76,7 @@ function assignPath(target, path, fieldLeaf) {
 
 function readEffectRow(database, variantId) {
     return database.prepare(`SELECT e.variant_id, e.chat_id, e.effect_json, e.checksum, e.selected, e.raw_bytes,
-        b.compressed_json FROM multihog_variant_effect_sets e LEFT JOIN multihog_variant_effect_blobs b
+        e.invalidated_at, b.compressed_json FROM multihog_variant_effect_sets e LEFT JOIN multihog_variant_effect_blobs b
         ON b.checksum = e.checksum WHERE e.variant_id = ?`).get(variantId) || null;
 }
 
@@ -210,8 +210,15 @@ function rememberLore(effect, scopeId) {
  */
 export function inheritVariantEffect(database, { fromVariantId, toVariantId, chatId, now = Date.now() }) {
     if (!fromVariantId || !toVariantId || fromVariantId === toVariantId) return;
-    if (readEffectRow(database, toVariantId)) return;
-    const source = parseEffect(readEffectRow(database, fromVariantId));
+    const targetRow = readEffectRow(database, toVariantId);
+    if (targetRow && targetRow.invalidated_at == null && Number(targetRow.raw_bytes) > 0) {
+        database.prepare('UPDATE multihog_variant_effect_sets SET selected = CASE WHEN variant_id = ? THEN 1 ELSE 0 END, updated_at = ? WHERE variant_id IN (?, ?)')
+            .run(toVariantId, now, fromVariantId, toVariantId);
+        return;
+    }
+    const sourceRow = readEffectRow(database, fromVariantId);
+    const source = sourceRow && sourceRow.invalidated_at == null && Number(sourceRow.raw_bytes) > 0
+        ? parseEffect(sourceRow) : null;
     if (!source) {
         writeEffect(database, { variantId: fromVariantId, chatId, effect: emptyEffect(), now });
         writeEffect(database, { variantId: toVariantId, chatId, effect: emptyEffect(), now });

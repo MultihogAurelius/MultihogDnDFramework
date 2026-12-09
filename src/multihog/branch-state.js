@@ -60,9 +60,9 @@ export function captureBranchBaseline(database, { chatId, boundary, boundaryVari
         const selected = database.prepare(`SELECT s.variant_id FROM chat_messages m JOIN multihog_variant_selection s
             ON s.message_id = m.message_id WHERE m.chat_id = ? AND m.ordinal = ?`).get(chatId, boundary)?.variant_id;
         const alternate = boundaryVariantId && boundaryVariantId !== selected;
-        const needsRebuild = Boolean(alternate && variantEffectNeedsRebuild(database, boundaryVariantId));
+        const prunedAlternate = Boolean(alternate && variantEffectNeedsRebuild(database, boundaryVariantId));
         if (alternate) applyVariantDerivedState(database, { chatId, outgoingVariantId: selected,
-            incomingVariantId: needsRebuild ? null : boundaryVariantId, now });
+            incomingVariantId: prunedAlternate ? null : boundaryVariantId, now });
         const components = database.prepare(`SELECT component_name, payload FROM multihog_components
             WHERE scope_type = 'campaign' AND scope_id = ? ORDER BY component_name`).all(chatId)
             .map(row => ({ name: row.component_name, value: JSON.parse(row.payload) }));
@@ -92,7 +92,7 @@ export function captureBranchBaseline(database, { chatId, boundary, boundaryVari
             LEFT JOIN multihog_variant_effect_sets e ON e.variant_id = v.id
             WHERE m.chat_id = ? AND m.ordinal <= ? ORDER BY m.ordinal`).all(boundary, boundaryVariantId || null,
                 boundaryVariantId || null, chatId, boundary).map(row => {
-            if (row.selected && row.invalidated_at != null && !(needsRebuild && row.variant_id === boundaryVariantId)) {
+            if (row.selected && row.invalidated_at != null && !(prunedAlternate && row.variant_id === boundaryVariantId)) {
                 throw new ChatStateError('Branch history needs a derived-state rebuild first.', 'BRANCH_BASELINE_UNAVAILABLE', 409);
             }
             const effect = row.invalidated_at == null ? readVariantEffect(database, row.variant_id) : null;
@@ -105,9 +105,8 @@ export function captureBranchBaseline(database, { chatId, boundary, boundaryVari
         let profile = null;
         try { profile = rebuildProfile(database, chatId); }
         catch (error) { if (error.code !== 'REBUILD_PROFILE_REQUIRED') throw error; }
-        if (needsRebuild && !profile) throw new ChatStateError('This branch needs a saved generation profile to rebuild its selected swipe.', 'REBUILD_PROFILE_REQUIRED', 409);
         const subjects = database.prepare('SELECT id, source_kind, source_key FROM multihog_visual_subjects WHERE chat_id = ? ORDER BY id').all(chatId);
-        return { chatId, components, scopeId, scopeState: scope ? JSON.parse(scope.state_json) : {}, books, effects, subjects, profile, needsRebuild };
+        return { chatId, components, scopeId, scopeState: scope ? JSON.parse(scope.state_json) : {}, books, effects, subjects, profile, needsRebuild: false };
     } finally {
         database.exec('ROLLBACK TO branch_baseline');
         database.exec('RELEASE branch_baseline');

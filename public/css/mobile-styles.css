@@ -15,10 +15,6 @@
         display: none;
     }
 
-    #rm_button_characters {
-        font-size: var(--topBarIconSize);
-    }
-
     #CharListButtonAndHotSwaps {
         align-items: center;
     }

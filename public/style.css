@@ -2788,7 +2788,6 @@ input[type="file"] {
     filter: brightness(150%);
 }
 
-#rm_button_characters,
 #rm_button_panel_pin_div,
 #lm_button_panel_pin_div,
 #WI_button_panel_pin_div {
@@ -3514,8 +3513,110 @@ input[type=search]:focus::-webkit-search-cancel-button {
     width: 100%;
 }
 
-#create_button {
-    display: none;
+.narrator-identity {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 12px;
+    margin: 8px 0 12px;
+}
+
+.narrator-portrait {
+    position: relative;
+    display: grid;
+    justify-items: center;
+    gap: 6px;
+}
+
+.narrator-portrait img {
+    width: 84px;
+    aspect-ratio: 2 / 3;
+    object-fit: cover;
+    border: 1px solid var(--SmartThemeBorderColor);
+    border-radius: 8px;
+}
+
+.narrator-portrait input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+}
+
+.narrator-portrait:has(input:focus-visible) label {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+}
+
+.narrator-name {
+    flex: 1 1 160px;
+    min-width: 0;
+}
+
+.narrator-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.narrator-header .menu_button {
+    flex: 0 0 auto;
+    width: auto;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.narrator-portrait-pick {
+    position: relative;
+    display: block;
+    cursor: pointer;
+}
+
+.narrator-portrait-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    background: rgba(0, 0, 0, 0.45);
+    color: #fff;
+    font-size: 22px;
+    opacity: 0;
+    transition: opacity 0.15s;
+}
+
+.narrator-portrait-pick:hover .narrator-portrait-overlay,
+.narrator-portrait:has(input:focus-visible) .narrator-portrait-overlay {
+    opacity: 1;
+}
+
+@media (hover: none) {
+    .narrator-portrait-overlay {
+        opacity: 1;
+        inset: auto 4px 4px auto;
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        font-size: 14px;
+    }
+}
+
+#form_create .menu_button {
+    width: auto;
+    white-space: nowrap;
+}
+
+#narrator-legacy-fields > summary {
+    cursor: pointer;
+}
+
+#narrator-legacy-fields > :is(label, textarea) {
+    display: block;
+    margin-top: 6px;
 }
 
 .suggested_replies {

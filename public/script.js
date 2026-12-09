@@ -8080,7 +8080,6 @@ export function select_selected_character(chid, { switchMenu = true } = {}) {
     $('#chat_import_character_name').val(narrator.name);
     $('#character_json_data').val(narrator.json_data);
     $('#avatar_load_preview').attr('src', narrator.avatar === 'none' ? default_avatar : getThumbnailUrl('avatar', narrator.avatar));
-    $('#narrator-legacy-fields').prop('open', false);
     updateFavButtonState(Boolean(narrator.fav && narrator.fav !== 'false'));
 
     eventSource.emit(event_types.CHARACTER_EDITOR_OPENED, chid);
@@ -8099,7 +8098,6 @@ function select_rm_create() {
     $('#character_json_data, #selected_chat_pole, #create_date_pole, #avatar_url_pole, #add_avatar_button').val('');
     if (create_save.avatar) document.getElementById('add_avatar_button').files = create_save.avatar;
     $('#avatar_load_preview').attr('src', create_save.avatarPreview || default_avatar);
-    $('#narrator-legacy-fields').prop('open', false);
     crop_data = create_save.crop;
     updateFavButtonState(false);
 }

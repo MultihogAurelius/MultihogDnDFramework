@@ -3503,15 +3503,6 @@ input[type=search]:focus::-webkit-search-cancel-button {
     white-space: nowrap;
 }
 
-#narrator-legacy-fields > summary {
-    cursor: pointer;
-}
-
-#narrator-legacy-fields > :is(label, textarea) {
-    display: block;
-    margin-top: 6px;
-}
-
 .suggested_replies {
     display: none;
 }

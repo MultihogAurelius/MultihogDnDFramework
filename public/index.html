@@ -5401,13 +5401,8 @@
                                     </div>
                                 </div>
                             </div>
-                            <details id="narrator-legacy-fields">
-                                <summary class="standoutHeader" data-i18n="Legacy Prompt Fields">Legacy Prompt Fields</summary>
-                                <label for="description_textarea" data-i18n="Description">Description</label>
-                                <textarea id="description_textarea" class="text_pole mdHotkeys" data-macros name="description" rows="4"></textarea>
-                                <label for="firstmessage_textarea" data-i18n="First message">First message</label>
-                                <textarea id="firstmessage_textarea" class="text_pole mdHotkeys" data-macros name="first_mes" rows="4"></textarea>
-                            </details>
+                            <input id="description_textarea" name="description" type="hidden">
+                            <input id="firstmessage_textarea" name="first_mes" type="hidden">
                             <input id="character_json_data" name="json_data" type="hidden">
                             <input id="avatar_url_pole" name="avatar_url" type="hidden">
                             <input id="selected_chat_pole" name="chat" type="hidden">

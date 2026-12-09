@@ -14,6 +14,7 @@ vi.mock('../../../chat-state-client.js', () => ({ getChatIdentity: () => ({state
 vi.mock('../../../multihog/visual-state.js', () => ({ readVisualState: vi.fn() }));
 vi.mock('../../../multihog/scene-state.js', () => ({ readSceneViewState: f.readScene }));
 vi.mock('../../../multihog/campaign-records-view.js', () => ({ readCampaignRecordsView: f.records, readNpcRelationshipView: vi.fn(), readNpcRelationship: vi.fn(), readLocationMappingPreferences: vi.fn() }));
+vi.mock('../../../multihog/campaign-lore-views.js', () => ({ readCampaignMaps: vi.fn(async () => ({ sites: [], currentLocation: '' })) }));
 vi.mock('../../../multihog/location-display-settings.js', () => ({ showLocationDisplaySettings: vi.fn() }));
 vi.mock('../../../multihog/npc-card-settings.js', () => ({ showNpcCardSettings: vi.fn() }));
 vi.mock('../../../multihog/location-detail-dialog.js', () => ({ showLocationDetail: vi.fn() }));

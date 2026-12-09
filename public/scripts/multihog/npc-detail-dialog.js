@@ -33,7 +33,8 @@ export async function showNpcDetail(item, rel = readNpcRelationship(item?.id)) {
         npcEditor.assertCurrent();
     }
     catch (error) { toastr.error(error.message, 'NPC entry unavailable'); return; }
-    item = { ...item, content: npcEditor.entry.content, label: npcEditor.entry.label, keys: npcEditor.entry.keys };
+    item = { ...item, ...npcEditor.entry };
+    const renderEntrySections = () => renderSectionsHtml(item.content, false, { fields: item.fields });
 
     // Friendship/Affection bars for popup (large version, with editable sliders)
     const makeBigBar = (val, label, colorPos, colorNeg, icon, type) => {
@@ -86,7 +87,7 @@ export async function showNpcDetail(item, rel = readNpcRelationship(item?.id)) {
     popupDom.style.cssText = 'width:100%;box-sizing:border-box;padding:24px;text-align:left;font-family:var(--rt-font, system-ui, sans-serif);color:var(--SmartThemeBodyColor, inherit);max-height:85vh;overflow-y:auto;';
 
     // Pre-build section HTML (avoids nested template literals confusing IDE)
-    const sectionsInitialHtml = renderSectionsHtml(item.content)
+    const sectionsInitialHtml = renderEntrySections()
         || '<div style="font-size:14px;color:var(--SmartThemeBodyColor, inherit);opacity:0.5;font-style:italic;padding:16px 0;">No structured sections found. Click Edit Text to add content.</div>';
 
     const barsBlockHtml = s.npcRelationshipBars
@@ -223,7 +224,7 @@ export async function showNpcDetail(item, rel = readNpcRelationship(item?.id)) {
         try {
             const saved = await npcEditor.saveContent(content);
             npcEditor.assertCurrent();
-            item = { ...item, content: saved.content };
+            item = { ...item, ...saved };
             manifestDrafts.discard(chatId, item.id);
             return true;
         } catch (error) {
@@ -309,7 +310,7 @@ export async function showNpcDetail(item, rel = readNpcRelationship(item?.id)) {
         aiApplyBtn.textContent = '…';
         const ok = await saveNpcContent(aiPreviewText.value);
         if (ok && await refreshAcknowledgedViews()) {
-            const newHtml = renderSectionsHtml(item.content);
+            const newHtml = renderEntrySections();
             sectionsDiv.innerHTML = newHtml || `<div style="font-size:14px;color:var(--SmartThemeBodyColor, inherit);opacity:0.5;font-style:italic;padding:16px 0;">No structured sections found.</div>`;
             npcShowPane(viewPane);
             // @ts-ignore
@@ -337,7 +338,7 @@ export async function showNpcDetail(item, rel = readNpcRelationship(item?.id)) {
         if (ok && await refreshAcknowledgedViews()) {
             // @ts-ignore
             toastr.success('Entry saved.', 'Lorebook Agent');
-            const newHtml = renderSectionsHtml(item.content);
+            const newHtml = renderEntrySections();
             sectionsDiv.innerHTML = newHtml || `<div style="font-size:14px;color:var(--SmartThemeBodyColor, inherit);opacity:0.5;font-style:italic;padding:16px 0;">No structured sections found. Click Edit Text to add content.</div>`;
             editPane.style.display = 'none';
             viewPane.style.display = 'block';

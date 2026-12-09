@@ -349,6 +349,9 @@ describe('complete server-owned modeled-agent pipeline', () => {
 
     test('all parallel read calls receive correctly paired observations before the sole commit', async () => {
         const { args, id } = loreExecutorFixture();
+        lore.commitEntries({ scopeId: chat.chatId, mutationId: 'read-identity', operations: [
+            { op: 'setFields', id, fields: { Body: 'Pale eyes.' } },
+        ] });
         let round = 0;
         await executeLorebookAgentJob({ ...args, provider: { async *dispatch(input) {
             if (round++ === 0) {
@@ -358,7 +361,10 @@ describe('complete server-owned modeled-agent pipeline', () => {
             }
             expect(input.messages.at(-3).tool_calls.map(call => call.id)).toEqual(['read-one', 'read-two']);
             expect(input.messages.slice(-2).map(message => message.tool_call_id)).toEqual(['read-one', 'read-two']);
-            expect(input.messages.slice(-2).every(message => message.content.includes('Original lore.'))).toBe(true);
+            expect(input.messages.slice(-2).map(message => message.content)).toEqual([
+                expect.stringContaining('Body: Pale eyes.\n\nOriginal lore.'),
+                expect.stringContaining('Body: Pale eyes.\n\nOriginal lore.'),
+            ]);
             yield { type: 'tool_call', name: 'commit', arguments: '{}' };
         } } });
         expect(round).toBe(2);

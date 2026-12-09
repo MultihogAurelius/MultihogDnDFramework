@@ -67,6 +67,43 @@ it.each(['lore', 'updater', 'evolution'])('includes the %s manual-task owner wit
     fixture[owner] = false; updateAgentStatusIndicator();
     expect(stop.style.display).toBe('none');
 });
+it('highlights the working Terminal/Direct Prompt tab buttons for server and manual agent work', () => {
+    const makeTab = id => {
+        const classes = new Set();
+        return {
+            getAttribute: name => name === 'data-terminal-tab' ? id : null,
+            classList: {
+                toggle: (name, force) => force ? classes.add(name) : classes.delete(name),
+                contains: name => classes.has(name),
+            },
+        };
+    };
+    const buttons = ['state_tracker', 'lorebook_agent', 'map_updater', 'map_evolution', 'map_architect'].map(makeTab);
+    const tabsRoot = { querySelectorAll: () => buttons };
+    vi.stubGlobal('document', {
+        getElementById: id => id === 'rt-agent-stop-btn' ? stop
+            : id === 'rt-agent-router-manual-run' ? play
+                : id === 'rt-agent-terminal-tabs' ? tabsRoot : null,
+    });
+    const working = () => buttons.filter(b => b.classList.contains('rt-agent-terminal-tab-working')).map(b => b.getAttribute('data-terminal-tab'));
+
+    syncServerGenerationProgress(run('streaming', [
+        { id: 't1', kind: 'state-tracker', status: 'queued' },
+        { id: 'u1', kind: 'map-updater', status: 'running' },
+    ], { updatedAt: 1 }));
+    expect(working()).toEqual(['map_updater']);
+
+    fixture.evolution = true;
+    updateAgentStatusIndicator();
+    expect(working()).toEqual(['map_updater', 'map_evolution']);
+
+    fixture.evolution = false;
+    syncServerGenerationProgress(run('finalized', [
+        { id: 't1', kind: 'state-tracker', status: 'succeeded' },
+        { id: 'u1', kind: 'map-updater', status: 'succeeded' },
+    ], { updatedAt: 2 }));
+    expect(working()).toEqual([]);
+});
 it('exposes presentation services through imports, with no shared runtime callback or state writer', () => {
     const source = readFileSync(new URL('../../../multihog/generation-progress-view.js', import.meta.url), 'utf8');
     const runtime = readFileSync(new URL('../../../multihog/runtime.js', import.meta.url), 'utf8');

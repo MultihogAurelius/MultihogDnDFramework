@@ -245,6 +245,7 @@ describe('durable manual Lorebook Agent foundation', () => {
     });
 
     test('cleanup with no entries above the configured threshold succeeds without a provider call or component write', async () => {
+        field('global-config', 'routerCleanupUseThreshold', true);
         const scheduler = state.getComponent('campaign', chat.chatId, 'scheduler');
         const queued = chats.queueLorebookTask(request({ mode: 'cleanup' }));
         expect(state.getGenerationRun(queued.runId).promptSnapshot.manualLorebook.candidates).toEqual([]);
@@ -364,6 +365,27 @@ describe('durable manual Lorebook Agent foundation', () => {
         const result = await executeLorebookAgentJob(args);
         return { queued, result };
     }
+
+    test('commits NPC fields and locations under both existing and newly recorded parent locations', async () => {
+        const alreadySaved = lore.commitEntries({ scopeId: chat.chatId, mutationId: 'village', operations: [
+            { op: 'create', book: 'Locations', category: 'LOC', label: 'Greyhollow', content: 'A village.' },
+        ] });
+        const root = alreadySaved.created[0].id;
+        const { result } = await executeManualAction({ record: [
+            { category: 'NPC', label: 'Elder Cothrun', fields: { Species: 'Human', Body: 'Pale eyes.' } },
+            { category: 'LOC', label: 'Greyhollow :: Fen Gate', parentId: root, fields: { Overview: 'A causeway.' } },
+            { category: 'LOC', label: 'Toll cairn', parentId: '$record:1', fields: { Overview: 'A pile of stones.' } },
+        ] });
+        const [npc, gate, cairn] = result.jobs[0].output.created.map(entry => entry.id);
+        expect(result.jobs[0]).toMatchObject({ status: 'succeeded', attempts: 1 });
+        expect(chats.readNpcEditorEntry({ ...request(), entryId: npc }).entry).toMatchObject({
+            label: 'Elder Cothrun', content: '', fields: [{ key: 'Species', value: 'Human' }, { key: 'Body', value: 'Pale eyes.' }],
+        });
+        expect(lore.readEntries([gate, cairn])).toMatchObject([
+            { parentId: root, path: 'Greyhollow :: Fen Gate' },
+            { parentId: gate, path: 'Greyhollow :: Fen Gate :: Toll cairn' },
+        ]);
+    });
 
     test('a category book name already used by another campaign gets a separate destination', async () => {
         field('campaign-config', 'routerCampaignPrefix', 'Harbor');

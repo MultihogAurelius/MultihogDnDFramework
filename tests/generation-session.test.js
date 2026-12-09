@@ -33,13 +33,28 @@ function fixture(overrides = {}) {
 }
 
 describe('foreground generation session', () => {
-    test('shows the map tool phase in chat while the Narrator waits', () => {
+    test('shows the map tool phase in chat even with the progress banner disabled while gating non-map activities', () => {
         const run = { ...running(), jobs: [{ id: 'narrator', status: 'running', attempts: 2 }],
             activity: [{ jobId: 'narrator', attempt: 2, source: 'map-architect', stage: 'placement' }] };
-        expect(describeGenerationSession({ run })).toMatchObject({ icon: 'fa-screwdriver-wrench',
-            text: 'Map Architect · Populating the map…' });
+        expect(describeGenerationSession({ run })).toMatchObject({ kind: 'working', icon: 'fa-screwdriver-wrench',
+            text: 'Map Architect · Populating the map…', actions: [] });
+        expect(describeGenerationSession({ run, showReplySaved: true })).toMatchObject({ kind: 'working', icon: 'fa-screwdriver-wrench',
+            text: 'Map Architect · Populating the map…', actions: [] });
         run.jobs[0].attempts = 3;
-        expect(describeGenerationSession({ run }).text).toBe('Narrator is generating…');
+        expect(describeGenerationSession({ run })).toEqual({ kind: 'idle', actions: [] });
+        expect(describeGenerationSession({ run, showReplySaved: true }).text).toBe('Narrator is generating…');
+
+        const diceRun = { ...running(), jobs: [{ id: 'narrator', status: 'running', attempts: 1 }],
+            activity: [{ jobId: 'narrator', attempt: 1, source: 'dice', stage: 'tool-start' }] };
+        expect(describeGenerationSession({ run: diceRun })).toEqual({ kind: 'idle', actions: [] });
+        expect(describeGenerationSession({ run: diceRun, showReplySaved: true })).toMatchObject({ kind: 'working',
+            text: 'Dice Roll · Running…' });
+
+        const updaterRun = { ...committed(), jobs: [{ id: 'updater', kind: 'map-updater', required: true, status: 'running', attempts: 1 }],
+            activity: [{ jobId: 'updater', attempt: 1, source: 'map-updater', stage: 'updater-review' }] };
+        expect(describeGenerationSession({ run: updaterRun })).toEqual({ kind: 'idle', actions: [] });
+        expect(describeGenerationSession({ run: updaterRun, showReplySaved: true })).toMatchObject({ kind: 'working',
+            text: 'Map Updater · Reviewing the map against recent events…' });
     });
     test('reload discovers a draft without starting or duplicating a user message', async () => {
         const f = fixture({ discover: jest.fn(async () => running()) });
@@ -93,6 +108,47 @@ describe('foreground generation session', () => {
         expect(f.transport.start).toHaveBeenCalledTimes(1);
         expect(f.streams[0].close).not.toHaveBeenCalled();
         f.session.detach(); await first;
+    });
+
+    test('a submission during active post-turn jobs rejects with TURN_BARRIER_PENDING, keeps following the active run, and allows sending once finalized', async () => {
+        const postTurn = {
+            ...committed(),
+            jobs: [
+                { id: 'tracker-1', kind: 'state-tracker', required: true, status: 'succeeded' },
+                { id: 'updater-1', kind: 'map-updater', required: true, status: 'running' },
+            ],
+        };
+        const f = fixture();
+        const first = f.session.submit({ text: 'First' }); await tick();
+        f.streams[0].push(postTurn);
+        await expect(first).resolves.toMatchObject({ runId: 'run-A' });
+
+        await expect(f.session.submit({ text: 'Spammed' })).rejects.toMatchObject({
+            code: 'TURN_BARRIER_PENDING',
+            message: expect.stringMatching(/Map Updater.*Lorebook Agent/),
+        });
+        expect(f.transport.start).toHaveBeenCalledTimes(1);
+        expect(f.streams[0].close).not.toHaveBeenCalled();
+
+        const finalized = {
+            ...postTurn,
+            status: 'finalized',
+            jobs: postTurn.jobs.map(job => ({ ...job, status: 'succeeded' })),
+        };
+        f.streams[0].push(finalized); await tick();
+
+        const second = f.session.submit({ text: 'After finish' }); await tick();
+        expect(f.transport.start).toHaveBeenCalledTimes(2);
+        f.session.detach(); await second;
+    });
+
+    test('a submission while the active run is barrier_failed rejects with TURN_BARRIER_FAILED without detaching it', async () => {
+        const f = fixture({ discover: jest.fn(async () => blocked()) });
+        await f.session.open();
+        await expect(f.session.submit({ text: 'While failed' })).rejects.toMatchObject({ code: 'TURN_BARRIER_FAILED' });
+        expect(f.transport.start).not.toHaveBeenCalled();
+        expect(f.view.onStatus).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'blocked' }), blocked());
+        f.session.detach();
     });
 
     test('a preceding failed barrier rejects the unsent message and shows that earlier turn', async () => {
@@ -359,7 +415,8 @@ describe('foreground generation session', () => {
         const run = { ...committed(), mode: 'manual', jobs: [
             { id: 'tracker', kind: 'state-tracker', required: true, status: 'running' },
         ] };
-        expect(describeGenerationSession({ run })).toMatchObject({ text: 'State Tracker is working: 1 required jobs remain.', actions: ['stop'] });
+        expect(describeGenerationSession({ run })).toEqual({ kind: 'idle', actions: [] });
+        expect(describeGenerationSession({ run, showReplySaved: true })).toMatchObject({ text: 'State Tracker is working: 1 required jobs remain.', actions: ['stop'] });
         expect(describeGenerationSession({ run: { ...run, status: 'barrier_failed', jobs: [
             { id: 'tracker', kind: 'state-tracker', required: true, status: 'failed' },
         ] } })).toMatchObject({ text: 'Manual State Tracker work failed. Retry it or stop the remaining work.', actions: ['retry', 'stop'] });
@@ -371,9 +428,74 @@ describe('foreground generation session', () => {
             { kind: 'lorebook-agent', required: true, status: 'running' },
             { kind: 'lorebook-agent', required: true, status: 'queued' },
         ] };
-        expect(describeGenerationSession({ run })).toMatchObject({ text: 'Lorebook Agent is working: 2 required jobs remain.', actions: ['stop'] });
+        expect(describeGenerationSession({ run })).toEqual({ kind: 'idle', actions: [] });
+        expect(describeGenerationSession({ run, showReplySaved: true })).toMatchObject({ text: 'Lorebook Agent is working: 2 required jobs remain.', actions: ['stop'] });
         expect(describeGenerationSession({ run: { ...run, status: 'barrier_failed' } })).toMatchObject({
             text: 'Manual Lorebook Agent work failed. Retry it or stop the remaining work.', actions: ['retry', 'stop'] });
+    });
+
+    test('manual map-architect runs stay visible across preparing, queued, active, and retry states with progress banner disabled', async () => {
+        expect(describeGenerationSession({ preparing: true, run: { mode: 'manual', agentKind: 'map-architect' } }))
+            .toMatchObject({ kind: 'working', icon: 'fa-screwdriver-wrench', text: 'Map Architect · Starting map generation…', actions: [] });
+        expect(describeGenerationSession({ preparing: true, run: { mode: 'manual', agentKind: 'state-tracker' } }))
+            .toEqual({ kind: 'idle', actions: [] });
+
+        const queued = { ...committed(), mode: 'manual', agentKind: 'map-architect',
+            jobs: [{ id: 'arch-1', kind: 'map-architect', required: true, status: 'queued' }] };
+        expect(describeGenerationSession({ run: queued })).toMatchObject({
+            kind: 'working', icon: 'fa-screwdriver-wrench', text: 'Map Architect · Generating a map…',
+            actions: ['stop'], stopLabel: 'Stop map generation',
+        });
+
+        const retrying = { ...committed(), mode: 'manual', agentKind: 'map-architect',
+            jobs: [{ id: 'arch-1', kind: 'map-architect', required: true, status: 'waiting_retry',
+                error: { message: 'Gateway timeout' } }] };
+        expect(describeGenerationSession({ run: retrying })).toMatchObject({
+            kind: 'working', icon: 'fa-screwdriver-wrench', text: 'Map Architect · Waiting to retry map generation…',
+            failures: [{ kind: 'Map Architect', message: 'Gateway timeout' }],
+            actions: ['stop'], stopLabel: 'Stop map generation',
+        });
+
+        const updates = stream();
+        const startGate = deferred();
+        const f = fixture({ startArchitect: jest.fn(() => startGate.promise) });
+        const pending = f.session.submitArchitect({ options: {} });
+        expect(f.view.onStatus).toHaveBeenLastCalledWith(expect.objectContaining({
+            kind: 'working', icon: 'fa-screwdriver-wrench', text: 'Map Architect · Starting map generation…', actions: [],
+        }), expect.objectContaining({ mode: 'manual', agentKind: 'map-architect' }));
+
+        // Server queue ack omits agentKind and jobs; the banner must stay visible without flickering to idle.
+        startGate.resolve({ ...updates, runId: 'run-A', chatId: 'A', revision: 4, mode: 'manual', status: 'streaming' });
+        await tick();
+        expect(f.view.onStatus).toHaveBeenLastCalledWith(expect.objectContaining({
+            kind: 'working', icon: 'fa-screwdriver-wrench', text: 'Map Architect · Generating a map…',
+            actions: ['stop'], stopLabel: 'Stop map generation',
+        }), expect.objectContaining({ id: 'run-A', mode: 'manual', agentKind: 'map-architect' }));
+
+        const topologySnapshot = { ...committed(), mode: 'manual', agentKind: 'map-architect',
+            jobs: [{ id: 'arch-1', kind: 'map-architect', required: true, status: 'running', attempts: 1 }],
+            activity: [{ jobId: 'arch-1', attempt: 1, source: 'map-architect', stage: 'topology' }] };
+        updates.push(topologySnapshot);
+        await tick();
+        expect(f.view.onStatus).toHaveBeenLastCalledWith(expect.objectContaining({
+            kind: 'working', icon: 'fa-screwdriver-wrench', text: 'Map Architect · Designing the map layout…',
+            actions: ['stop'], stopLabel: 'Stop map generation',
+        }), topologySnapshot);
+
+        const finalized = { ...topologySnapshot, status: 'finalized',
+            jobs: [{ id: 'arch-1', kind: 'map-architect', required: true, status: 'succeeded', output: { ok: true, changed: true } }] };
+        updates.push(finalized);
+        expect(await pending).toMatchObject({ status: 'finalized', changed: true });
+        expect(f.view.onStatus).toHaveBeenLastCalledWith({ kind: 'idle', actions: [] }, finalized);
+        f.session.detach();
+    });
+
+    test.each([
+        'state-tracker', 'lorebook-agent', 'map-updater', 'map-evolution', 'world-progression',
+    ])('non-map manual task %s stays hidden when progress banner is disabled', kind => {
+        const run = { ...committed(), mode: 'manual', agentKind: kind,
+            jobs: [{ id: 'job-1', kind, required: true, status: 'running' }] };
+        expect(describeGenerationSession({ run })).toEqual({ kind: 'idle', actions: [] });
     });
 
     test.each([

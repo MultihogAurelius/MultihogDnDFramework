@@ -28,6 +28,8 @@ import {
     DEFAULT_ROUTER_REL_SECTION_BASIC,
 } from './lorebook-runtime-fragments.js';
 
+export const DEFAULT_ROUTER_INCLUDE_HIDDEN = true;
+
 /**
  * Keep shipped Lorebook prompts compact. Empty spacer lines add no meaning,
  * waste editor space/tokens, and made the exposed prompt fields difficult to scan.
@@ -696,7 +698,7 @@ You may be asked to use Markers: ((PLS)), ((B)), ((XB)), ((BDG)), ((HGT)). These
 
         routerRunEvery: 3,
 
-        routerIncludeHidden: false,
+        routerIncludeHidden: DEFAULT_ROUTER_INCLUDE_HIDDEN,
 
         routerSwipeRollback: true,   // undo lorebook pass when swiping away from the generation that triggered it
 
@@ -721,9 +723,9 @@ You may be asked to use Markers: ((PLS)), ((B)), ((XB)), ((BDG)), ((HGT)). These
 
         routerCleanupTokenThreshold: 300,
 
-        routerCleanupEvery: 0,
+        routerCleanupEvery: 15,
 
-        routerCleanupUseThreshold: true,
+        routerCleanupUseThreshold: false,
 
         // ── World Progression (deterministic, standalone pass) ────────────────────
 
@@ -887,9 +889,9 @@ When recording a new entry, keep the lorebook category separate from the entity 
 
 Correct field-shape examples (use a category only when it appears in **AVAILABLE RECORD CATEGORIES**):
 
-- {"label": "Lissa", "category": "NPC", "keys": ["Lissa", "rope-keeper"], "content": "[CORE]\\nSpecies: …\\n[/CORE]"}
+- {"label": "Lissa", "category": "NPC", "keys": ["Lissa", "rope-keeper"], "fields": {"Species": "Human"}}
 
-- {"label": "Kalvermoor :: The Handler's Rest", "category": "LOC", "keys": ["The Handler's Rest", "Kalvermoor", "tavern"], "content": "[CORE]\\nA weathered tavern…\\n[/CORE]"}
+- {"label": "Kalvermoor :: The Handler's Rest", "category": "LOC", "keys": ["The Handler's Rest", "Kalvermoor", "tavern"], "fields": {"Overview": "A weathered tavern."}}
 
 - {"label": "Iron Syndicate", "category": "FAC", "keys": ["Iron Syndicate", "faction"]}
 
@@ -901,9 +903,9 @@ Correct field-shape examples (use a category only when it appears in **AVAILABLE
 
 Incorrect examples:
 
-- {"label": "Lissa", "keys": ["Lissa"], "content": "[CORE]…"} (MISSING required "category": "NPC" — will not land in the NPCs lorebook)
+- {"label": "Lissa", "keys": ["Lissa"], "fields": {"Species": "Human"}} (MISSING required "category": "NPC" — will not land in the NPCs lorebook)
 
-- {"label": "Kalvermoor :: The Ring", "keys": ["The Ring"], "content": "[CORE]…"} (MISSING required "category": "LOC" — \`::\` nesting is not a category)
+- {"label": "Kalvermoor :: The Ring", "keys": ["The Ring"], "fields": {"Overview": "An arena."}} (MISSING required "category": "LOC" — \`::\` nesting is not a category)
 
 - {"label": "FAC: Iron Syndicate", "category": "FAC", "keys": ["faction"]} (missing the entity name keyword)
 
@@ -931,7 +933,7 @@ Entries are append-only chronicles. Provide ONLY the new information as a timest
 
 
 
-EXCEPTION — NPC combat profiles: an NPC's combat stats are NOT a chronicle event and must never be written as a timestamped delta line. Per the COMBAT_PROFILE_PERSISTENCE rule for NPCs, they belong inside [CORE] as a patched identity field, edited in place.
+EXCEPTION — NPC combat profiles: use record.fields for new profiles or commit.core to patch an existing profile. Combat profiles are lasting identity fields.
 
 
 
@@ -1153,7 +1155,7 @@ Include the entity name/title itself (without timestamps like "[Day 1]") as a ke
 - Each time-stamped event must start on its own line. Do NOT chain multiple '[Day X, ...]' entries on the same line.
 - Correct: '[Day 2, 10:42] Corruption manifests.\\n[Day 2, 10:44] Sentry targets Rozach.'
 - Wrong:   '[Day 2, 10:42] Corruption manifests. [Day 2, 10:44] Sentry targets Rozach.'
-- **[CORE] by category:** NPC = structured fields inside [CORE] (see NPC instructions). LOC = plain [CORE], 1–2 sentences, no field headers. FAC = plain [CORE] wrapping permanent history/ideology, no field headers. QUEST/EVENT = no [CORE].
+- **Identity by category:** NPC uses the configured fields. LOC and FAC use fields.Overview. QUEST and EVENT use chronicle content.
 - CRITICAL: Do NOT blindly copy the formatting or sections of other characters found in ACTIVE MEMORY. You MUST strictly use ONLY the sections instructed below for NPCs and ignore any other sections.
 
 ## FIELD INSTRUCTIONS

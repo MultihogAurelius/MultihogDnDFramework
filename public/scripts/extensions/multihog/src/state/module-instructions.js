@@ -22,7 +22,7 @@ export function upgradeNpcCreationGuidance(instruction) {
         : instruction;
 }
 
-export function buildNpcInstruction(majorWords = 225, minorWords = 135, ignoreLimits = false, passedSettings = null) {
+export function buildNpcInstruction(majorWords = 225, minorWords = 135, ignoreLimits = false, passedSettings = null, agent = false) {
     const settings = passedSettings || {};
     let useDdMmYy = !!settings.useDdMmYyFormat;
     
@@ -32,6 +32,20 @@ export function buildNpcInstruction(majorWords = 225, minorWords = 135, ignoreLi
     }
     const sectionsList = coreSections.map(s => s.name).join(', ');
     const sectionsTemplate = coreSections.map(s => `${s.name}: ${s.description || ''}`).join('\n');
+    const creationGuidance = NPC_CREATION_GUIDANCE.split('\n')[0];
+    const npcFormat = agent ? `For new NPC records, use the exact field names below as keys in record.fields and write a string value for each field. Put fresh injuries, momentary actions, and significant scene events in separate timestamped lines in record.content.
+
+${creationGuidance}
+
+${sectionsTemplate}` : `IMPORTANT: The Description field inside the [[ ]] tags MUST start directly with the [CORE] tag. Do NOT prepend any timestamps, dates, or other text before the [CORE] tag under any circumstances (e.g. do NOT write "[4:47 PM, ${useDdMmYy ? '01/01/2026' : 'Day 1'}] [CORE]" or "[${useDdMmYy ? 'DD/MM/YYYY' : 'Day X'}, HH:MM] [CORE]"). The very first character of the Description MUST be the "[" of the "[CORE]" tag. Wrap the identity sections (${sectionsList}) inside a single \`[CORE]\` and \`[/CORE]\` tag block.
+
+${NPC_CREATION_GUIDANCE}
+
+[CORE]
+${sectionsTemplate}
+[/CORE]
+
+After the [/CORE] block, append timestamped narrative updates as usual ([${useDdMmYy ? 'DD/MM/YYYY' : 'Day X'}, HH:MM] ...).`;
 
     let instruction = `Significant named characters the party interacts with (do NOT record every random enemy or nameless bartender, only characters who are significant). A creature's class/tier label (e.g. "Skeleton," "Bandit," "Guard Captain") is not itself a name, and having [COMBAT] stats or being the party's current opponent is not, by itself, evidence of significance — that comes from being treated as a recurring individual with motive, backstory, or a stake the story cares about.
 Do NOT create an NPC entry for the player character (controlled by the user) under any circumstances.
@@ -41,15 +55,7 @@ Always use the exact macro string \`{{user}}\` when referring to the player char
 You MAY update the Player Character's own Body via [[UPDATE_APPEARANCE: {{user}} | new body text]] (or commit.appearance with id "{{user}}") when their signature look permanently changes, and their Worn Equipment via [[UPDATE_EQUIPMENT: {{user}} | new worn gear text]] (or commit.equipment) whenever their visibly worn/carried gear changes — never create a PC lorebook entry, and never edit the PC's Species/Personality/Background/Habits/Strengths/Flaws.
 
 <CORE_FORMAT — NPC only>
-IMPORTANT: The Description field inside the [[ ]] tags MUST start directly with the [CORE] tag. Do NOT prepend any timestamps, dates, or other text before the [CORE] tag under any circumstances (e.g. do NOT write "[4:47 PM, ${useDdMmYy ? '01/01/2026' : 'Day 1'}] [CORE]" or "[${useDdMmYy ? 'DD/MM/YYYY' : 'Day X'}, HH:MM] [CORE]"). The very first character of the Description MUST be the "[" of the "[CORE]" tag. Wrap the identity sections (${sectionsList}) inside a single \`[CORE]\` and \`[/CORE]\` tag block.
-
-${NPC_CREATION_GUIDANCE}
-
-[CORE]
-${sectionsTemplate}
-[/CORE]
-
-After the [/CORE] block, append timestamped narrative updates as usual ([${useDdMmYy ? 'DD/MM/YYYY' : 'Day X'}, HH:MM] ...).
+${npcFormat}
 </CORE_FORMAT>
 ## CORE IDENTITY UPDATES
 - Body: use [[UPDATE_APPEARANCE: NPC:104 or Name | new body text]] (or commit.appearance). Body is the character's signature/default physical look — not a transient outfit-of-the-scene.
@@ -86,11 +92,11 @@ TRIGGER — Combat Profile is a HIDDEN field. Write or patch it from mechanical 
 - \`## PARTY MECHANICAL STATE\` with a \`[PARTY]\` sheet for this NPC → only if a Combat Profile already exists in [CORE], patch lasting combat stats (max HP, BAB/APR, attack totals, AC, saves, attributes, HD, new class features/abilities) to match the sheet. Typical trigger: PARTY LEVEL SYNC / level-up. Keep the existing Combat Profile block shape. Do NOT create a Combat Profile from [PARTY] if none exists. Do NOT rewrite a profile solely because current HP, temp HP, status, or spell-slot ticks changed.
 If neither mechanical section applies to this NPC, leave Combat Profile absent / unchanged.
 
-CONTENT — When a [COMBAT] block IS present, transcribe it completely and verbatim into \`Combat Profile:\` inside [CORE]. Include every declared stat: HP, AC, attack bonus, damage, saves, weapons, abilities, special traits — everything the [COMBAT] block lists. Do NOT condense, summarize, or hand-pick a subset. The goal is a faithful copy, not an interpretation.
+CONTENT — When a [COMBAT] block IS present, transcribe it completely and verbatim into ${agent ? 'the Combat Profile identity field' : '`Combat Profile:` inside [CORE]'}. Include every declared stat: HP, AC, attack bonus, damage, saves, weapons, abilities, special traits — everything the [COMBAT] block lists. Do NOT condense, summarize, or hand-pick a subset. The goal is a faithful copy, not an interpretation.
 
 UPDATE — If a Combat Profile already exists in [CORE] and a mechanical source for the same NPC appears with updated lasting stats, patch the Combat Profile line in place. Do not touch any other [CORE] field. For an EXISTING lorebook NPC, use [[UPDATE_CORE: NPC Name | Combat Profile | ...]] (basic mode) or commit core (agent mode) — do NOT re-emit a full [[NPC:...]] record or embed a new [CORE] block in a chronicle update.
 
-PLACEMENT — Combat Profile is IDENTITY data, not a chronicle event. It belongs as its own labeled line inside [CORE] (e.g. immediately before the closing [/CORE] tag) — never as a timestamped delta line, and never appended after [/CORE].
+${agent ? 'PLACEMENT — Use record.fields["Combat Profile"] for a new NPC and commit.core for an existing NPC.' : 'PLACEMENT — Combat Profile is IDENTITY data, not a chronicle event. It belongs as its own labeled line inside [CORE] (e.g. immediately before the closing [/CORE] tag) — never as a timestamped delta line, and never appended after [/CORE].'}
 </COMBAT_PROFILE_PERSISTENCE>`;
     return instruction;
 }
@@ -98,9 +104,12 @@ PLACEMENT — Combat Profile is IDENTITY data, not a chronicle event. It belongs
 /**
  * Builds the LOC module instruction string (plain [CORE] for places — no NPC field headers).
  * @param {object} [passedSettings]
+ * @param {boolean} [agent]
  * @returns {string}
  */
-export function buildLocInstruction(passedSettings = null) {
+export function buildLocInstruction(passedSettings = null, agent = false) {
+    const guidance = 'Named places and sub-locations. The Name MUST be the full hierarchical path using " :: " as the separator (e.g. "Khelt :: Rust-Lantern District :: Marrow-Deep Mines Office"). Include each ancestor name as a keyword (e.g. "Khelt", "Rust-Lantern District", "mines").';
+    if (agent) return `${guidance}\n\nFor a new location, put a short permanent description (1–2 sentences about the place, its notable features, and its atmosphere) in record.fields.Overview. Put timestamped changes in the chronicle.`;
     const settings = passedSettings || {};
     let useDdMmYy = !!settings.useDdMmYyFormat;
     let coreSections = DEFAULT_NPC_SECTIONS;
@@ -109,7 +118,7 @@ export function buildLocInstruction(passedSettings = null) {
     }
     const sectionsList = coreSections.map(s => s.name).join(', ');
 
-    return `Named places and sub-locations. The Name MUST be the full hierarchical path using " :: " as the separator (e.g. "Khelt :: Rust-Lantern District :: Marrow-Deep Mines Office"). Include each ancestor name as a keyword (e.g. "Khelt", "Rust-Lantern District", "mines").
+    return `${guidance}
 
 <CORE_FORMAT — LOC only>
 When FIRST recording a location, wrap a short permanent description (1–2 sentences: what the place is, notable features, typical atmosphere) inside a plain \`[CORE]\` … \`[/CORE]\` block. Do NOT use NPC field headers (${sectionsList}) — those structured sections are NPC-only.
@@ -133,9 +142,12 @@ After \`[/CORE]\`, append timestamped deltas when the place changes ([${useDdMmY
 /**
  * Builds the FAC module instruction string (plain [CORE] for factions — no NPC field headers).
  * @param {object} [passedSettings]
+ * @param {boolean} [agent]
  * @returns {string}
  */
-export function buildFacInstruction(passedSettings = null) {
+export function buildFacInstruction(passedSettings = null, agent = false) {
+    const guidance = 'Named factions, guilds, organisations. **Status**: short current-state line (standing with the party, active conflicts, what changed recently). **Description**: permanent history, ideology, schemes, and notable members.';
+    if (agent) return `${guidance}\n\nFor a new faction, put its permanent description in record.fields.Overview. Put timestamped changes in the chronicle.`;
     const settings = passedSettings || {};
     let useDdMmYy = !!settings.useDdMmYyFormat;
     let coreSections = DEFAULT_NPC_SECTIONS;
@@ -144,7 +156,7 @@ export function buildFacInstruction(passedSettings = null) {
     }
     const sectionsList = coreSections.map(s => s.name).join(', ');
 
-    return `Named factions, guilds, organisations. **Status**: short current-state line (standing with the party, active conflicts, what changed recently). **Description**: permanent history, ideology, schemes, and notable members.
+    return `${guidance}
 
 <CORE_FORMAT — FAC only>
 When FIRST recording a faction, wrap the permanent description (history, ideology, schemes, and notable members) inside a plain \`[CORE]\` … \`[/CORE]\` block. Do NOT use NPC field headers (${sectionsList}) — those structured sections are NPC-only.

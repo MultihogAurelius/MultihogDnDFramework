@@ -11,6 +11,15 @@ export function isTerminalGenerationStatus(status) {
 export function publicGenerationRun(run, chatIdentity = null) {
     const snapshot = run && typeof run === 'object' ? run : {};
     const profile = snapshot.profile && typeof snapshot.profile === 'object' ? snapshot.profile : {};
+    const rawDraft = snapshot.draft || null;
+    const draftPayload = rawDraft?.payload;
+    const cleanDraft = rawDraft && draftPayload && Object.hasOwn(draftPayload, 'interruptMessages')
+        ? { ...rawDraft, payload: Object.fromEntries(Object.entries(draftPayload).filter(([key]) => key !== 'interruptMessages')) }
+        : rawDraft;
+    const interruptMessages = Array.isArray(snapshot.interruptMessages) && snapshot.interruptMessages.length
+        ? snapshot.interruptMessages
+        : Array.isArray(draftPayload?.interruptMessages) && draftPayload.interruptMessages.length
+            ? draftPayload.interruptMessages : null;
     return {
         id: snapshot.id,
         chatId: snapshot.chatId,
@@ -24,7 +33,8 @@ export function publicGenerationRun(run, chatIdentity = null) {
         assistantMessageId: snapshot.assistantMessageId,
         selectedVariantId: snapshot.selectedVariantId,
         draftId: snapshot.draftId,
-        draft: snapshot.draft || null,
+        draft: cleanDraft,
+        ...(interruptMessages ? { interruptMessages } : {}),
         assistantMessage: snapshot.assistantMessage || null,
         error: snapshot.error || null,
         jobs: snapshot.jobs || [],

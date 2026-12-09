@@ -10,7 +10,7 @@ export function selectLorebookCleanupCandidates(rows, settings, entryIds = null)
     }
     const threshold = Math.max(1, Number(settings.routerCleanupTokenThreshold) || 300);
     const selected = rows.filter(row => entryIds ? entryIds.includes(row.id)
-        : settings.routerCleanupUseThreshold === false || Math.ceil(lorebookVisibleContent(row.content, row.fields).length / 4) >= threshold);
+        : settings.routerCleanupUseThreshold !== true || Math.ceil(lorebookVisibleContent(row.content, row.fields).length / 4) >= threshold);
     if (selected.length > 256) {
         throw new MultihogStateError('Select at most 256 entries for cleanup.', 'AGENT_PLAN_TOO_LARGE', 413);
     }

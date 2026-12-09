@@ -1934,14 +1934,15 @@ export class ChatStateRepository {
         return { ...response, ...this.#loadResponseIdentity(id, response.revision), projection: this.#projectionStatus(id) };
     }
 
-    finalizeGeneration({ runId, jobId, leaseToken, mutationId, payload: assistantPayload }) {
+    finalizeGeneration({ runId, jobId, leaseToken, mutationId, payload: assistantPayload, interruptMessages = null }) {
         if (!assistantPayload || typeof assistantPayload !== 'object') {
             throw new ChatStateError('A complete assistant payload is required.', 'INVALID_GENERATION_RESULT', 400);
         }
         const initialRun = this.database.prepare('SELECT chat_id FROM multihog_generation_runs WHERE id = ?').get(String(runId || ''));
         if (!initialRun) throw new ChatStateError('Generation run not found.', 'GENERATION_RUN_NOT_FOUND', 404);
+        const { interruptMessages: payloadInterrupts, ...cleanAssistantPayload } = assistantPayload;
         const response = this.#mutation({ mutationId, chatId: initialRun.chat_id,
-            payload: { action: 'generation.finalize', runId, jobId, assistantPayload }, apply: () => {
+            payload: { action: 'generation.finalize', runId, jobId, assistantPayload: cleanAssistantPayload }, apply: () => {
                 const run = this.database.prepare('SELECT * FROM multihog_generation_runs WHERE id = ?').get(runId);
                 const job = this.database.prepare(`SELECT * FROM multihog_generation_jobs
                     WHERE id = ? AND run_id = ? AND kind = 'narrator'`).get(jobId, runId);
@@ -1956,34 +1957,55 @@ export class ChatStateRepository {
                     throw new ChatRevisionConflictError(Number(draft.base_chat_revision), Number(chat.revision));
                 }
                 const now = Date.now();
-                const existingAssistant = this.database.prepare('SELECT message_id, payload_json FROM chat_messages WHERE message_id = ? AND chat_id = ?')
+                const draftInterrupts = parse(draft.payload_json, {}).interruptMessages;
+                const interrupts = Array.isArray(interruptMessages) && interruptMessages.length
+                    ? interruptMessages
+                    : Array.isArray(payloadInterrupts) && payloadInterrupts.length
+                        ? payloadInterrupts
+                        : Array.isArray(draftInterrupts) ? draftInterrupts : [];
+                const existingAssistant = this.database.prepare('SELECT message_id, ordinal, payload_json FROM chat_messages WHERE message_id = ? AND chat_id = ?')
                     .get(run.assistant_message_id, chat.id);
                 if (['swipe', 'continue'].includes(draft.mode) && !existingAssistant) {
                     throw new ChatStateError('The original assistant message is missing.', 'INVALID_SWIPE_TARGET', 409);
                 }
                 if (existingAssistant) {
-                    let committedPayload = assistantPayload;
+                    if (interrupts.length) {
+                        const existingOrdinal = Number(existingAssistant.ordinal);
+                        const trailing = this.database.prepare('SELECT message_id, ordinal FROM chat_messages WHERE chat_id = ? AND ordinal >= ? ORDER BY ordinal DESC')
+                            .all(chat.id, existingOrdinal);
+                        const bump = this.database.prepare('UPDATE chat_messages SET ordinal = ? WHERE chat_id = ? AND message_id = ?');
+                        for (const row of trailing) bump.run(Number(row.ordinal) + interrupts.length, chat.id, row.message_id);
+                        for (const [offset, msg] of interrupts.entries()) {
+                            const msgId = UUID_PATTERN.test(msg?.message_id) ? msg.message_id : crypto.randomUUID();
+                            this.#insertMessage(chat.id, msgId, existingOrdinal + offset, msg, now);
+                        }
+                    }
+                    let committedPayload = cleanAssistantPayload;
                     if (['swipe', 'continue'].includes(draft.mode)) {
                         const previous = parse(existingAssistant.payload_json, {});
                         const swipes = Array.isArray(previous.swipes) && previous.swipes.length
                             ? previous.swipes.slice() : [String(previous.mes || '')];
                         const swipeInfo = Array.isArray(previous.swipe_info) ? previous.swipe_info.slice() : [];
                         while (swipeInfo.length < swipes.length) swipeInfo.push({ extra: {} });
-                        committedPayload = { ...previous, ...assistantPayload, swipe_id: swipes.length,
-                            swipes: [...swipes, String(assistantPayload.mes || '')],
+                        committedPayload = { ...previous, ...cleanAssistantPayload, swipe_id: swipes.length,
+                            swipes: [...swipes, String(cleanAssistantPayload.mes || '')],
                             swipe_info: [...swipeInfo, {
-                                send_date: assistantPayload.send_date ?? now,
-                                gen_started: assistantPayload.gen_started,
-                                gen_finished: assistantPayload.gen_finished,
-                                extra: assistantPayload.extra || {},
+                                send_date: cleanAssistantPayload.send_date ?? now,
+                                gen_started: cleanAssistantPayload.gen_started,
+                                gen_finished: cleanAssistantPayload.gen_finished,
+                                extra: cleanAssistantPayload.extra || {},
                             }] };
                     }
                     this.#replaceMessage(chat.id, run.assistant_message_id, committedPayload, now);
                 }
                 else {
-                    const ordinal = Number(this.database.prepare(`SELECT coalesce(max(ordinal), -1) + 1 AS ordinal
+                    let ordinal = Number(this.database.prepare(`SELECT coalesce(max(ordinal), -1) + 1 AS ordinal
                         FROM chat_messages WHERE chat_id = ?`).get(chat.id).ordinal);
-                    this.#insertMessage(chat.id, run.assistant_message_id, ordinal, assistantPayload, now);
+                    for (const msg of interrupts) {
+                        const msgId = UUID_PATTERN.test(msg?.message_id) ? msg.message_id : crypto.randomUUID();
+                        this.#insertMessage(chat.id, msgId, ordinal++, msg, now);
+                    }
+                    this.#insertMessage(chat.id, run.assistant_message_id, ordinal, cleanAssistantPayload, now);
                 }
                 const selected = this.database.prepare('SELECT variant_id FROM multihog_variant_selection WHERE message_id = ?')
                     .get(run.assistant_message_id);

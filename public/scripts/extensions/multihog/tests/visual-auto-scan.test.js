@@ -15,7 +15,9 @@ vi.mock('../../../multihog/visual-reference-editor.js', () => ({ createVisualRef
 vi.mock('../../../multihog/visual-preferences.js', () => ({ createVisualPreferencesEditor: () => ({ value: { pollinationsModel: 'flux' }, commit: vi.fn() }) }));
 vi.mock('../../../secrets.js', () => ({ SECRET_KEYS: { POLLINATIONS: 'pollinations' }, secret_state: { pollinations: true }, writeSecret: vi.fn() }));
 import { checkAndTriggerAutoGenerations, forceCheckAutoGenerations, resetAutoGenerationTracking,
+    beginAutoGenerationHold, endAutoGenerationHold, triggerBackgroundPortraitGeneration,
     triggerBackgroundLocationGeneration, isLocationImageGenerating, generatePortraitDirect, generateWithPollinations, showPortraitPromptPopup } from '../portraits.js';
+import { generateVisualPrompt } from '../../../multihog/portrait-generation-client.js';
 
 describe('automatic art scheduling from scoped catalog identities', () => {
     let sequence = 0;
@@ -151,5 +153,39 @@ describe('automatic art scheduling from scoped catalog identities', () => {
         await Promise.resolve();
         await Promise.resolve();
         expect(isLocationImageGenerating(path)).toBe(false);
+    });
+    it('defers automatic portrait scan during an onboarding hold until endAutoGenerationHold releases', async () => {
+        await checkAndTriggerAutoGenerations(vi.fn());
+        services.entries.NPC.push(npc('NPC:5', 'Veyra'));
+        const deferredRefresh = vi.fn();
+        beginAutoGenerationHold();
+        await checkAndTriggerAutoGenerations(deferredRefresh);
+        expect(services.resolve).not.toHaveBeenCalled();
+        endAutoGenerationHold();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(services.resolve).toHaveBeenCalledWith({ kind: 'npc', entryId: 'NPC:5' });
+    });
+    it('retries background portrait generation on REVISION_CONFLICT and succeeds with fresh subject context', async () => {
+        vi.useFakeTimers();
+        try {
+            const refresh = vi.fn();
+            const firstCtx = { chatId: services.chatId, expectedChatRevision: 1, expectedVisualRevision: 0, target: { subjectId: '11111111-1111-4111-8111-111111111111', subjectChecksum: 'a'.repeat(64) }, source: 'native', model: '' };
+            const secondCtx = { ...firstCtx, expectedChatRevision: 3 };
+            services.resolve.mockResolvedValueOnce(firstCtx).mockResolvedValueOnce(secondCtx);
+            generateVisualPrompt
+                .mockRejectedValueOnce(Object.assign(new Error('The portrait editor context changed.'), { code: 'REVISION_CONFLICT' }))
+                .mockResolvedValueOnce('Dwarf warrior portrait');
+            services.image.mockResolvedValue({ output: { reference: 'managed-portrait' } });
+
+            triggerBackgroundPortraitGeneration('Zephyrus', refresh, { kind: 'player' });
+            await vi.advanceTimersByTimeAsync(200);
+            expect(services.resolve).toHaveBeenCalledTimes(2);
+            expect(generateVisualPrompt).toHaveBeenCalledTimes(2);
+            expect(services.image).toHaveBeenCalledWith(expect.objectContaining({ expectedChatRevision: 3, prompt: 'Dwarf warrior portrait' }));
+            expect(globalThis.toastr.error).not.toHaveBeenCalled();
+            expect(refresh).toHaveBeenCalledOnce();
+        } finally {
+            vi.useRealTimers();
+        }
     });
 });

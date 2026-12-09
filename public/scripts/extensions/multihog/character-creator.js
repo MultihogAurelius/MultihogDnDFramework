@@ -742,10 +742,15 @@ async function handleCharRollGenerate(el, panel) {
 
     const onboardingEl = resolveOnboardingEl(el) || el;
     const livePanel = onboardingEl.querySelector('#rt-char-roll-panel') || panel;
-    onboardingEl.querySelectorAll('.rt-random-char-btn').forEach(b => { /** @type {HTMLButtonElement} */ (b).disabled = true; });
+    onboardingEl.querySelectorAll('.rt-random-char-btn').forEach(b => {
+        b.classList.add('is-busy');
+        /** @type {HTMLButtonElement} */ (b).disabled = true;
+    });
     const genBtn = /** @type {HTMLButtonElement|null} */ (livePanel.querySelector('#rt-cr-generate-btn'));
     if (genBtn) { genBtn.disabled = true; genBtn.textContent = '🎲 Generating...'; }
 
+    const portraits = await import('./portraits.js').catch(() => null);
+    portraits?.beginAutoGenerationHold?.();
     try {
         const setup = await runCharacterSetupInstruction(prompt, {
             session: setupSession,
@@ -768,9 +773,15 @@ async function handleCharRollGenerate(el, panel) {
             if (bio) showPersonaConfirmOverlay(bio, charName, wordCount, extraHints);
         }
     } finally {
+        portraits?.endAutoGenerationHold?.(refreshRenderedView);
         const resetEl = el;
         const resetPanel = resetEl.querySelector('#rt-char-roll-panel') || panel;
-        resetEl.querySelectorAll('.rt-random-char-btn').forEach(b => { /** @type {HTMLButtonElement} */ (b).disabled = false; });
+        const hasName = Boolean(/** @type {HTMLInputElement|null} */ (resetEl.querySelector('#rt-onboarding-rolled-name'))?.value?.trim());
+        resetEl.querySelectorAll('.rt-random-char-btn').forEach(b => {
+            const btnEl = /** @type {HTMLButtonElement} */ (b);
+            btnEl.classList.remove('is-busy');
+            btnEl.disabled = btnEl.dataset.nameRequired === 'true' ? !hasName : false;
+        });
         const resetBtn = /** @type {HTMLButtonElement|null} */ (resetPanel?.querySelector('#rt-cr-generate-btn'));
         if (resetBtn) { resetBtn.disabled = false; resetBtn.textContent = '🎲 Generate Character'; }
     }
@@ -862,7 +873,7 @@ async function injectAsSillyTavernPersona(name, options = {}) {
         options.session.assertCurrent();
     }
 
-    await setUserAvatar(avatarId);
+    await setUserAvatar(avatarId, { autoLock: false });
     options.session.assertCurrent();
     setPersonaDescription();
     await saveNativeSettings();
@@ -1254,8 +1265,13 @@ ${worldCtx}`;
     const memoPrompt = mode === 'minimal' ? memoPromptMinimal : memoPromptFull;
 
     toastr['info'](`Importing "${name}" as PC… generating state memo.`, 'PC Import');
-    el.querySelectorAll('.rt-random-char-btn').forEach(b => { /** @type {HTMLButtonElement} */ (b).disabled = true; });
+    el.querySelectorAll('.rt-random-char-btn').forEach(b => {
+        b.classList.add('is-busy');
+        /** @type {HTMLButtonElement} */ (b).disabled = true;
+    });
 
+    const portraits = await import('./portraits.js').catch(() => null);
+    portraits?.beginAutoGenerationHold?.();
     try {
     const setup = await runCharacterSetupInstruction(memoPrompt, {
         session: setupSession,
@@ -1298,7 +1314,13 @@ ${worldCtx}`;
         toastr['warning']('State memo sent, but Player Card generation failed. You can add the Player Card manually.', 'PC Import');
     }
     } finally {
-        el.querySelectorAll('.rt-random-char-btn').forEach(b => { /** @type {HTMLButtonElement} */ (b).disabled = false; });
+        portraits?.endAutoGenerationHold?.(refreshRenderedView);
+        const hasName = Boolean(/** @type {HTMLInputElement|null} */ (el.querySelector('#rt-onboarding-rolled-name'))?.value?.trim());
+        el.querySelectorAll('.rt-random-char-btn').forEach(b => {
+            const btnEl = /** @type {HTMLButtonElement} */ (b);
+            btnEl.classList.remove('is-busy');
+            btnEl.disabled = btnEl.dataset.nameRequired === 'true' ? !hasName : false;
+        });
     }
 }
 

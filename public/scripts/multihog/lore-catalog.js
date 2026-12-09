@@ -118,7 +118,10 @@ async function readScopedLoreEntry(id, category, options, inspectEdit) {
             entryRevision: inspected.revision, bookId: inspected.bookId, bookRevision: inspected.bookRevision });
     }
     return { id, book: row.book, label: row.entry.comment || selected.label || id,
+        path: row.path || row.entry.comment || selected.label || id,
+        fields: row.fields || [], renderedCore: row.renderedCore || '',
         content: row.entry.content || '', keys: row.entry.key || [],
+        has_dungeon_map: Boolean(row.hasMap ?? getDungeonMapAttachment(row.entry)),
         ...(inspectEdit ? { [MANIFEST_TARGET]: target } : {}),
         is_active: [...(state.activeRouterKeys || []), ...(state.activeWorldKeys || []),
             ...(state.pinnedRouterKeys || [])].includes(id) };
@@ -154,6 +157,8 @@ export async function readCampaignLoreManifest(options = {}) {
         return { id, book: row.book, uid: String(row.entry.uid), category: row.category,
             isSkeleton: isSkeletonEntry(row.entry),
             label: row.entry.comment || row.entry.key?.[0] || id,
+            path: row.path || row.entry.comment || row.entry.key?.[0] || id,
+            fields: row.fields || [], renderedCore: row.renderedCore || '',
             keys: row.entry.key || [], content: row.entry.content,
             is_active: active.has(id), is_pinned: pinned.has(id),
             has_dungeon_map: Boolean(row.hasMap ?? getDungeonMapAttachment(row.entry)),

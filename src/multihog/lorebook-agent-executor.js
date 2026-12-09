@@ -19,6 +19,7 @@ import { executeSceneArchive } from './scene-archive.js';
 import { composeLorebookAgentContext, lorebookVisibleContent, scopedActiveLoreIds, searchLorebookVisibleBodies, visibleLorebookCatalog }
     from './lorebook-agent-context.js';
 import { normalizeFieldsInput } from '../lorebooks/entity-fields.js';
+import { leafLocationName } from '../lorebooks/location-tree.js';
 
 export const LOREBOOK_AGENT_JOB_KIND = 'lorebook-agent';
 export const LOREBOOK_AGENT_LEASE_MS = 3 * 60 * 1000;
@@ -99,7 +100,7 @@ function toolDefinitions(categories, settings, manual) {
                             description: 'Structured identity fields keyed by section name (e.g. Species, Body, Worn Equipment, Personality, Combat Profile, Overview).' },
                         content: { type: 'string', description: 'Chronicle narrative lines (optional when fields carries the identity).' },
                         category: { type: 'string', enum: categories },
-                        parentId: { type: 'string', description: 'Optional parent LOC compact ID or $record:N reference for LOC entries.' },
+                        parentId: { type: 'string', description: 'Optional parent LOC compact ID or $record:N reference. With parentId, label is the local name of the child.' },
                     }, required: ['label', 'category'] } },
                     update: { type: 'array', items: { type: 'object', properties: {
                         id: { type: 'string' }, content: { type: 'string' },
@@ -223,6 +224,11 @@ function validateCommit(args) {
 function prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expectedBookRevisions, tracker, manual) {
     validateCommit(args);
     const known = new Set(catalog.map(row => row.id));
+    const assertKnown = id => {
+        const value = String(id || '');
+        if (!known.has(value)) throw new MultihogStateError(`Unknown lore entry ID: ${value}.`, 'LOREBOOK_AGENT_INVALID_ACTION', 502);
+        return value;
+    };
     const operations = [];
     const createdRefs = [];
     for (const record of args.record || []) {
@@ -245,20 +251,17 @@ function prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expecte
         if (!chronicle && (!fields || !fields.length)) {
             throw new MultihogStateError('A recorded lore entry requires identity fields or chronicle content.', 'LOREBOOK_AGENT_INVALID_ACTION', 502);
         }
+        const label = String(record.label || '').trim();
         operations.push({
             op: 'create', book: categoryBook(category, settings, catalog, scopeBooks, lore), category,
-            label: String(record.label || '').trim(), keys: (record.keys || []).map(String).slice(0, 6),
+            label: category === 'LOC' && resolvedParentId ? leafLocationName(label) : label,
+            keys: (record.keys || []).map(String).slice(0, 6),
             ...(resolvedParentId !== undefined ? { parentId: resolvedParentId } : {}),
             ...(fields ? { fields } : {}),
             content: chronicle,
         });
         createdRefs.push(`$created:${operationIndex}`);
     }
-    const assertKnown = id => {
-        const value = String(id || '');
-        if (!known.has(value)) throw new MultihogStateError(`Unknown lore entry ID: ${value}.`, 'LOREBOOK_AGENT_INVALID_ACTION', 502);
-        return value;
-    };
     const protectedRewrite = (id, content) => {
         const original = lore.readEntries([id])[0]?.entry.content || '';
         return prepareLorebookRewrite(original, content);
@@ -433,7 +436,7 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
     if (!cleanup && !manual && (!Number.isSafeInteger(passCount) || passCount < 1)) {
         throw new MultihogStateError('Lorebook automatic-pass count is invalid.', 'INVALID_SCHEDULER_STATE', 409);
     }
-    const cleanupEvery = Math.max(0, Math.min(100, Math.floor(Number(settings.routerCleanupEvery) || 0)));
+    const cleanupEvery = Math.max(0, Math.min(100, Math.floor(Number(settings.routerCleanupEvery ?? 15) || 0)));
     const automatic = !cleanup && !manual ? { passCount, cleanupDue: cleanupEvery > 0 && passCount % cleanupEvery === 0 } : null;
     const tools = toolDefinitions(categories, settings, Boolean(manual));
     if (cleanup) {
@@ -519,7 +522,7 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
                     }
                     const row = lore.readEntries([id])[0];
                     if (row) readIds.add(id);
-                    observation = row ? `[${row.id}] ${row.entry.comment || row.id}\n${lorebookVisibleContent(row.entry.content)}` : 'Entry not found.';
+                    observation = row ? `[${row.id}] ${row.entry.comment || row.id}\n${lorebookVisibleContent(row.entry.content, row.fields)}` : 'Entry not found.';
                 } else if (call.name === 'grep_lore') {
                     if (typeof args.query !== 'string' || !args.query.trim() || args.query.length > 512) {
                         throw new MultihogStateError('grep_lore requires one bounded search phrase.', 'LOREBOOK_AGENT_INVALID_ACTION', 502);

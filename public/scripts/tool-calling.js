@@ -11,6 +11,7 @@ import { enumTypes, SlashCommandEnumValue } from './slash-commands/SlashCommandE
 import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
 import { slashCommandReturnHelper } from './slash-commands/SlashCommandReturnHelper.js';
 import { isTrueBoolean } from './utils.js';
+import { formatToolInvocationMessage } from './multihog/tool-invocation-format.js';
 
 /**
  * @typedef {object} ToolInvocation
@@ -84,19 +85,6 @@ function isJson(str) {
         return true;
     } catch {
         return false;
-    }
-}
-
-/**
- * Tries to parse a string as JSON, returning the original string if parsing fails.
- * @param {string} str The string to try to parse
- * @returns {object|string} Parsed JSON or the original string
- */
-function tryParse(str) {
-    try {
-        return JSON.parse(str);
-    } catch {
-        return str;
     }
 }
 
@@ -850,40 +838,12 @@ export class ToolManager {
     }
 
     /**
-     * Groups tool names by count.
-     * @param {string[]} toolNames Tool names
-     * @returns {string} Grouped tool names
-     */
-    static #groupToolNames(toolNames) {
-        const toolCounts = toolNames.reduce((acc, name) => {
-            acc[name] = (acc[name] || 0) + 1;
-            return acc;
-        }, {});
-        return Object.entries(toolCounts).map(([name, count]) => count > 1 ? `${name} (${count})` : name).join(', ');
-    }
-
-    /**
      * Formats a message with tool invocations.
      * @param {ToolInvocation[]} invocations Tool invocations.
      * @returns {string} Formatted message with tool invocations.
      */
     static #formatToolInvocationMessage(invocations) {
-        const data = structuredClone(invocations);
-        const detailsElement = document.createElement('details');
-        const summaryElement = document.createElement('summary');
-        const preElement = document.createElement('pre');
-        const codeElement = document.createElement('code');
-        codeElement.classList.add('language-json');
-        data.forEach(i => {
-            i.parameters = tryParse(i.parameters);
-            i.result = tryParse(i.result);
-        });
-        codeElement.textContent = JSON.stringify(data, null, 2);
-        const toolNames = data.map(i => i.displayName || i.name);
-        summaryElement.textContent = `Tool calls: ${this.#groupToolNames(toolNames)}`;
-        preElement.append(codeElement);
-        detailsElement.append(summaryElement, preElement);
-        return detailsElement.outerHTML;
+        return formatToolInvocationMessage(invocations);
     }
 
     /**

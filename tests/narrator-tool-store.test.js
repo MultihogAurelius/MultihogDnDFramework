@@ -92,7 +92,11 @@ describe('durable first-party Narrator tools', () => {
         ]));
         const run = repository.getGenerationRun(queued.runId);
         expect(readVariantEffect(repository.database, run.selectedVariantId).lore.entries[result.saved].after.label).toBe('Old Hall');
-        expect(chats.getChat(chat.chatId).messages).toHaveLength(2);
+        expect(chats.getChat(chat.chatId).messages).toMatchObject([
+            { is_user: true },
+            { is_system: true, extra: { source_run_id: queued.runId, tool_invocations: [{ id: call.id, result: JSON.stringify(result) }] } },
+            { message_id: queued.assistantMessageId, mes: 'You enter the hall.' },
+        ]);
     });
 
     test('corrupt-primary recovery restores the tool response and pending map effects together', async () => {

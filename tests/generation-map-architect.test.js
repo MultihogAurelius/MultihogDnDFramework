@@ -79,7 +79,7 @@ function blob(request) {
     return (request.messages || []).map(message => String(message.content || '')).join('\n');
 }
 
-function scriptedArchitectProvider(capture = {}) {
+function scriptedArchitectProvider(capture = {}, mapTopology = TOPOLOGY) {
     return {
         async *dispatch(request) {
             capture.last = request;
@@ -87,7 +87,7 @@ function scriptedArchitectProvider(capture = {}) {
             capture.requests.push(request);
             const text = blob(request);
             if (text.includes('CREATE ONE PRIVATE TOPOLOGY') || text.includes('TOPOLOGY CORRECTION PASS')) {
-                const topology = structuredClone(TOPOLOGY);
+                const topology = structuredClone(mapTopology);
                 if (/[Ee]ntrance knowledge: UNREVEALED/.test(text)) topology.areas[0].knowledge = 'UNREVEALED';
                 yield { type: 'delta', text: JSON.stringify(topology) };
                 yield { type: 'done', finishReason: 'stop' };
@@ -230,8 +230,8 @@ describe('server-owned CreateAreaMap tool', () => {
             profileId: profile.id, expectedProfileRevision: profile.revision, mutationId: 'manual-map', options };
     }
 
-    function briefProvider(capture = {}, brief = null) {
-        const scripted = scriptedArchitectProvider(capture);
+    function briefProvider(capture = {}, brief = null, topology = TOPOLOGY) {
+        const scripted = scriptedArchitectProvider(capture, topology);
         const { site: ignored, ...defaults } = TOOL_ARGS;
         return { async *dispatch(input) {
             if (input.purpose === 'map-architect:brief') {
@@ -356,6 +356,72 @@ describe('server-owned CreateAreaMap tool', () => {
         expect(JSON.stringify(run.jobs[0].output)).not.toContain('A private flooded ruin.');
         expect(lore.listHistory(chat.chatId)).toHaveLength(1);
         expect(chats.getChat(chat.chatId)).toMatchObject({ revision: chat.revision, messages: [] });
+    });
+
+    const officeFooter = 'A quiet reception.\n\n***(Location: Corver City, Lower Fenn, White Investigations Office)***';
+    test.each([
+        ['footer alone', officeFooter, 0, '', false],
+        ['recent scene and brief', 'You step into White Investigations Office and wait by the desk.', 12, 'A records room behind reception.', false],
+        ['footer in a mapped city', officeFooter, 0, '', true],
+    ])('maps the current office from %s without a location name in the request', async (_label, mes, lookback, instruction, hasParentMap) => {
+        const site = 'White Investigations Office';
+        const entrance = 'Reception';
+        const footer = 'Corver City, Lower Fenn, White Investigations Office';
+        const brief = { ...TOOL_ARGS, site, entrance, kind: 'INTERIOR', threat: 'LOW',
+            prompt: 'A quiet investigations office with a reception and a records room.',
+            brief_description: 'A quiet investigations office in Lower Fenn.' };
+        const topology = { ...TOPOLOGY, site, kind: brief.kind, threat: brief.threat,
+            areas: TOPOLOGY.areas.map((area, index) => ({ ...area, name: [entrance, 'Hall', 'Records Room', 'Private Office'][index] })) };
+        chat = chats.createChat({ kind: 'character', ownerKey: 'sera', name: 'Current scene', mutationId: 'current-location-chat',
+            messages: [{ name: 'Narrator', is_user: false, mes }] });
+        const siteRoot = hasParentMap ? `Corver City :: Lower Fenn :: ${site}` : site;
+        if (hasParentMap) {
+            const parent = { ...TOPOLOGY, site: 'Corver City', kind: 'SETTLEMENT', assets: [],
+                areas: TOPOLOGY.areas.map((area, index) => ({ ...area, name: ['Lower Fenn', 'Market', 'Docks', 'Upper Fenn'][index] })) };
+            lore.replaceBook('Locations', { entries: { 0: { uid: 0, comment: parent.site, key: [parent.site],
+                content: `[MAP]\n${JSON.stringify(parent)}\n[/MAP]`, extensions: { rpgCategory: 'LOC' } } } }, { scopeId: chat.chatId });
+        }
+        const request = manualRequest({ mode: 'current', lookback, instruction });
+        const queued = chats.queueArchitectTask(request);
+        const capture = {};
+        await new GenerationCoordinator(multihog, { chats, lore, directories, readSecret,
+            provider: briefProvider(capture, brief, topology) }).waitForIdle();
+        const run = multihog.getGenerationRun(queued.runId);
+        expect(run.status).toBe('finalized');
+        expect(run.jobs[0].output).toMatchObject({ ok: true, siteRoot, createdMap: true });
+        expect(capture.requests.map(request => request.purpose)).toEqual([
+            'map-architect:brief', 'map-architect:topology', 'map-architect:placement']);
+        const briefPrompt = blob(capture.requests[0]);
+        expect(briefPrompt).toContain('MAP THE PARTY\'S CURRENT LOCATION');
+        expect(briefPrompt).toContain(`Latest narrator location footer: ${lookback ? '(none)' : footer}`);
+        expect(briefPrompt).toContain(`USER BRIEF\n${instruction || '(none)'}`);
+        expect(briefPrompt.includes(lookback ? mes : 'A quiet reception.')).toBe(Boolean(lookback));
+        const saved = lore.listMaps({ scopeId: chat.chatId }).find(map => map.siteRoot === siteRoot);
+        expect(saved.document).toMatchObject({ kind: 'INTERIOR' });
+        expect(saved.document.areas[0]).toMatchObject({ name: entrance, knowledge: 'VISITED' });
+        expect(chats.getChat(chat.chatId)).toMatchObject({ revision: chat.revision, messages: [expect.objectContaining({ mes })] });
+
+        const reuse = chats.queueArchitectTask({ ...request, mutationId: 'reuse-current-location' });
+        capture.requests.length = 0;
+        await new GenerationCoordinator(multihog, { chats, lore, directories, readSecret,
+            provider: briefProvider(capture, brief, topology) }).waitForIdle();
+        expect(capture.requests.map(dispatch => dispatch.purpose)).toEqual(['map-architect:brief']);
+        expect(multihog.getGenerationRun(reuse.runId).jobs[0].output).toMatchObject({
+            ok: true, existing: true, changed: false, siteRoot, entryId: saved.entryId,
+        });
+    });
+
+    test('current location inference rejects a site outside the committed footer', async () => {
+        chat = chats.createChat({ kind: 'character', ownerKey: 'sera', name: 'Current scene', mutationId: 'footer-location-chat',
+            messages: [{ name: 'Narrator', is_user: false, mes: 'You arrive. (Location: Ward, White Investigations Office)' }] });
+        chats.queueArchitectTask(manualRequest({ mode: 'current' }));
+        const job = multihog.claimNextJob({ kinds: ['map-architect'] });
+        const { executeManualArchitectJob } = await import('../src/multihog/map-architect-executor.js');
+        const capture = {};
+        await expect(executeManualArchitectJob({ repository: multihog, chats, lore, job, directories, readSecret,
+            provider: briefProvider(capture, TOOL_ARGS) })).rejects.toMatchObject({ code: 'MAP_ARCHITECT_BRIEF_INVALID' });
+        expect(capture.requests.map(request => request.purpose)).toEqual(['map-architect:brief']);
+        expect(lore.catalog({ scopeId: chat.chatId })).toEqual([]);
     });
 
     test('inference reads canonical scoped location and selected book bodies from SQLite at every pass', async () => {

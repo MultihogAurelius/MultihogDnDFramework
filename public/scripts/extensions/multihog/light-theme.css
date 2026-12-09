@@ -150,6 +150,23 @@ body.rt-theme-light-active #rpg_tracker_light_brightness_row {
     box-shadow: 0 0 0 0.5px var(--rt-light-line-strong), 0 1px 2px rgba(15, 17, 21, 0.06);
 }
 
+@keyframes rt-terminal-tab-working-pulse-light {
+    0%, 100% {
+        background: rgba(15, 17, 21, 0.05);
+        box-shadow: inset 0 0 0 1px rgba(15, 17, 21, 0.14);
+        color: rgba(15, 17, 21, 0.72);
+    }
+    50% {
+        background: rgba(15, 17, 21, 0.15);
+        box-shadow: inset 0 0 0 1px rgba(15, 17, 21, 0.28);
+        color: rgba(15, 17, 21, 0.96);
+    }
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-agent-terminal-tabs .rt-agent-terminal-tab-btn.rt-agent-terminal-tab-working {
+    animation: rt-terminal-tab-working-pulse-light 1.6s ease-in-out infinite;
+}
+
 .rpg-tracker-panel.rt-theme-light :is(.rt-loc-maps-guide-btn, .rt-loc-add-mapped-btn) {
     color: #123b55;
 }

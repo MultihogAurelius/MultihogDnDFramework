@@ -48,10 +48,19 @@ export function createOnboardingPersonaActions({ read = readCreatorPreferences, 
 }
 export async function runOnboardingCharacter(root, instruction, hints, options) {
     options.session.assertCurrent();
-    const feature = await import('../extensions/multihog/character-creator.js');
+    const [feature, portraits, view] = await Promise.all([
+        import('../extensions/multihog/character-creator.js'),
+        import('../extensions/multihog/portraits.js').catch(() => null),
+        import('./tracker-view.js').catch(() => null),
+    ]);
     const actions = createOnboardingPersonaActions({ nameFromMemo: feature.extractCharNameFromMemo,
         activate: feature.activateSillyTavernPersona, biography: feature.generatePersonaBio, show: feature.showPersonaConfirmOverlay });
-    return actions.run(root, instruction, hints, options);
+    portraits?.beginAutoGenerationHold?.();
+    try {
+        return await actions.run(root, instruction, hints, options);
+    } finally {
+        portraits?.endAutoGenerationHold?.(view?.refreshAll || null);
+    }
 }
 
 export function createTrackerCardAction({ capture = captureCharacterSetupSession, read = readCreatorPreferences, memo = readCharacterCreationMemo,

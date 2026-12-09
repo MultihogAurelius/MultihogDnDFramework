@@ -56,7 +56,7 @@ export async function showLocationDetail(item, fullPath) {
 
     const breadcrumb = normPath.split(' :: ').map(seg => escapeHtml(seg)).join(' <span style="opacity:0.45;">›</span> ');
     const desc = getLocationDescription ? getLocationDescription(item.content) : '';
-    const sectionsInitialHtml = renderSectionsHtml(item.content)
+    const sectionsInitialHtml = renderSectionsHtml(item.content, false, { fields: item.fields })
         || `<div style="font-size:13px;color:var(--SmartThemeBodyColor, inherit);opacity:0.55;font-style:italic;">${escapeHtml(desc) || 'No structured sections found.'}</div>`;
 
     const activeStyle = item.is_active
@@ -140,7 +140,7 @@ export async function showLocationDetail(item, fullPath) {
                         viewPane.style.display = 'block';
                         const sectionsDiv = popupDom.querySelector('.rt-loc-popup-sections');
                         if (sectionsDiv) {
-                            sectionsDiv.innerHTML = renderSectionsHtml(item.content)
+                            sectionsDiv.innerHTML = renderSectionsHtml(item.content, false, { fields: item.fields })
                                 || `<div style="font-size:13px;opacity:0.55;font-style:italic;">${escapeHtml(getLocationDescription(item.content))}</div>`;
                         }
                     },

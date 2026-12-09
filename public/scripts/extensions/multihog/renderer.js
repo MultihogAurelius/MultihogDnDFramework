@@ -1888,9 +1888,6 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
             const startTimeInputVal = obSettings.initialTime || '08:00 AM';
 
             return `<div class="rt-empty" style="text-align: left; align-items: flex-start; padding: 12px; gap: 10px; overflow-y: auto;">
-                <a class="rt-discord-btn" href="https://discord.gg/bgjAeWEc2p" target="_blank" rel="noopener noreferrer" title="Join Discord">
-                    <img src="https://img.shields.io/badge/Discord-Join%20Server-5865F2?style=flat-square&logo=discord&logoColor=white" alt="Discord — Join Server" height="20">
-                </a>
                 <a class="rt-bmc-btn" href="https://buymeacoffee.com/multihog" target="_blank" rel="noopener noreferrer" title="Buy Me a Coffee">
                     <img src="${escapeHtml(BUY_ME_A_COFFEE_ICON)}" alt="" width="14" height="20">
                     <span>Buy Me a Coffee</span>
@@ -2052,22 +2049,22 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                 <!-- Archetype Buttons -->
                 <div class="rt-onboarding-buttons rt-fantasy-buttons" style="width: 100%; display: ${onboardingGenre === 'fantasy' ? 'flex' : 'none'}; justify-content: center; gap: 4px; margin: 4px 0; flex-shrink: 0; flex-wrap: wrap;">
                     <button class="rt-random-char-btn" data-archetype="persona">🎭 Persona</button>
-                    <button class="rt-random-char-btn" data-archetype="custom" data-name-required="true" disabled>⚙️ Custom</button>
+                    <button class="rt-random-char-btn" data-archetype="custom" data-name-required="true" disabled title="Roll or enter a character name above before using Custom">⚙️ Custom</button>
                     <button class="rt-random-char-btn rt-pc-import-trigger" data-archetype="pc_import">📥 Import Card</button>
                 </div>
                 <div class="rt-onboarding-buttons rt-realistic-buttons" style="width: 100%; display: ${onboardingGenre === 'realistic' ? 'flex' : 'none'}; justify-content: center; gap: 4px; margin: 4px 0; flex-shrink: 0; flex-wrap: wrap;">
                     <button class="rt-random-char-btn" data-archetype="persona">🎭 Persona</button>
-                    <button class="rt-random-char-btn" data-archetype="custom" data-name-required="true" disabled>⚙️ Custom</button>
+                    <button class="rt-random-char-btn" data-archetype="custom" data-name-required="true" disabled title="Roll or enter a character name above before using Custom">⚙️ Custom</button>
                     <button class="rt-random-char-btn rt-pc-import-trigger" data-archetype="pc_import">📥 Import Card</button>
                 </div>
                 <div class="rt-onboarding-buttons rt-scifi-buttons" style="width: 100%; display: ${onboardingGenre === 'scifi' ? 'flex' : 'none'}; justify-content: center; gap: 4px; margin: 4px 0; flex-shrink: 0; flex-wrap: wrap;">
                     <button class="rt-random-char-btn" data-archetype="persona">🎭 Persona</button>
-                    <button class="rt-random-char-btn" data-archetype="custom" data-name-required="true" disabled>⚙️ Custom</button>
+                    <button class="rt-random-char-btn" data-archetype="custom" data-name-required="true" disabled title="Roll or enter a character name above before using Custom">⚙️ Custom</button>
                     <button class="rt-random-char-btn rt-pc-import-trigger" data-archetype="pc_import">📥 Import Card</button>
                 </div>
                 <div class="rt-onboarding-buttons rt-horror-buttons" style="width: 100%; display: ${onboardingGenre === 'horror' ? 'flex' : 'none'}; justify-content: center; gap: 4px; margin: 4px 0; flex-shrink: 0; flex-wrap: wrap;">
                     <button class="rt-random-char-btn" data-archetype="persona">🎭 Persona</button>
-                    <button class="rt-random-char-btn" data-archetype="custom" data-name-required="true" disabled>⚙️ Custom</button>
+                    <button class="rt-random-char-btn" data-archetype="custom" data-name-required="true" disabled title="Roll or enter a character name above before using Custom">⚙️ Custom</button>
                     <button class="rt-random-char-btn rt-pc-import-trigger" data-archetype="pc_import">📥 Import Card</button>
                 </div>
                 </div>
@@ -2355,7 +2352,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                     <div style="display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; padding-left: 5px;">
                         <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
                             <input type="radio" name="rt_onboarding_rng_mode" value="hybrid" id="rt_onboarding_rng_hybrid" />
-                            <span>Pre-Seeded + Tool Calls (Recommended without CYOA Mode)</span>
+                            <span>Pre-Seeded + Tool Calls (Recommended without CYOA Mode or with cheap models)</span>
                         </label>
                         <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
                             <input type="radio" name="rt_onboarding_rng_mode" value="legacy" id="rt_onboarding_rng_legacy" />

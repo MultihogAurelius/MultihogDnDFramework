@@ -1343,7 +1343,7 @@ export function extractFooterLocation(text) {
     return location;
 }
 
-function splitLocationSegments(location) {
+export function splitLocationSegments(location) {
     return String(location || '')
         .split(/\s*(?:::|,|\/|>|›|»|→)\s*/)
         .map(part => part.trim())

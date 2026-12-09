@@ -17,6 +17,7 @@ import {
     composeNarratorMessages,
     createProviderDispatcher,
     extractCompletionText,
+    logNarratorToolResult,
     redactSecrets,
 } from '../src/multihog/provider-dispatch.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
@@ -996,5 +997,27 @@ describe('server-owned Narrator execution', () => {
         await expect(executeNarratorJob({
             repository: multihog, chats, job, provider: scriptedProvider([]), directories, readSecret,
         })).rejects.toMatchObject({ code: 'PROMPT_SNAPSHOT_REQUIRED' });
+    });
+
+    test('logNarratorToolResult logs the explicit tool call and result while redacting secrets', () => {
+        const info = jest.spyOn(console, 'info').mockImplementation(() => {});
+        try {
+            logNarratorToolResult({
+                runId: 'run-1',
+                jobId: 'job-1',
+                call: { id: 'call-1', name: 'RollTheDice', arguments: '{"formula":"1d20+6","dc":13}' },
+                result: `Rolled 7 with ${SECRET}`,
+                secrets: { apiKey: SECRET },
+                logProviderTraffic: true,
+            });
+            expect(info).toHaveBeenCalledTimes(1);
+            const logged = String(info.mock.calls[0][0]);
+            expect(logged).toContain('[Multihog Generation] narrator tool result (run run-1, job job-1, status ok)');
+            expect(logged).toContain('Tool call\nRollTheDice (call-1)\n{"formula":"1d20+6","dc":13}');
+            expect(logged).toContain('Tool result\nRolled 7 with [redacted]');
+            expect(logged).not.toContain(SECRET);
+        } finally {
+            info.mockRestore();
+        }
     });
 });

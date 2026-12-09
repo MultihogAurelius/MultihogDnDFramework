@@ -33,6 +33,9 @@ const PROVIDER_TIMEOUT_MS = 180_000;
 const SSE_DONE = Symbol('provider stream completed');
 const LOG_PROVIDER_REQUESTS = process.env.NODE_ENV !== 'test'
     && getConfigValue('logging.multihogProviderRequests', true, 'boolean') !== false;
+const LOG_PROVIDER_REQUEST_BODIES = LOG_PROVIDER_REQUESTS
+    && getConfigValue('logging.multihogProviderRequestBodies', false, 'boolean');
+const MAX_TRACE_SECTION = 128 * 1024;
 
 function asObject(value) {
     return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
@@ -408,9 +411,57 @@ export function formatProviderRequestTrace(trace) {
     return blocks.join('\n\n');
 }
 
-function logProviderRequest(request, prepared, secrets) {
-    if (!LOG_PROVIDER_REQUESTS) return;
-    console.info(formatProviderRequestTrace(providerRequestTrace(request, prepared, secrets)));
+function logProviderRequest(request, prepared, secrets, requestId) {
+    const metadata = redactSecrets(`${request.purpose || 'generation'} provider request (${prepared.publicRequest.provider}/${prepared.body.model}, request ${requestId}, run ${request.runId || '-'}, job ${request.jobId || '-'})`, secrets);
+    console.info(color.cyan(`[Multihog Generation] ${terminalText(metadata)}`));
+    if (LOG_PROVIDER_REQUEST_BODIES) console.info(formatProviderRequestTrace(providerRequestTrace(request, prepared, secrets)));
+}
+
+function appendTraceText(current, next) {
+    if (current.length > MAX_TRACE_SECTION) return current;
+    return current + next.slice(0, MAX_TRACE_SECTION + 1 - current.length);
+}
+
+function formatTraceSection(label, value) {
+    if (!value) return '';
+    return `${label}\n${value.slice(0, MAX_TRACE_SECTION)}${value.length > MAX_TRACE_SECTION ? '\n[terminal output truncated]' : ''}`;
+}
+
+export function logNarratorToolResult({ runId, jobId, call, result, error, failed = false, secrets = {}, logProviderTraffic = LOG_PROVIDER_REQUESTS }) {
+    if (!logProviderTraffic) return;
+    const callArgs = typeof call?.arguments === 'string' ? call.arguments : JSON.stringify(call?.arguments ?? {});
+    const callText = `${call?.name || 'unknown'} (${call?.id || 'no ID'})\n${callArgs}`;
+    const resultText = error
+        ? String(error?.message || error)
+        : (typeof result === 'string' ? result : JSON.stringify(result ?? null));
+    const status = error || failed ? 'failed' : 'ok';
+    const header = `[Multihog Generation] narrator tool result (run ${runId || '-'}, job ${jobId || '-'}, status ${status})`;
+    const body = [
+        formatTraceSection('Tool call', callText),
+        formatTraceSection(error ? 'Tool error' : 'Tool result', resultText),
+    ].filter(Boolean).join('\n\n');
+    const paint = error || failed ? color.red : color.yellow;
+    console.info(paint(terminalText(redactSecrets(`${header}\n${body}`, secrets))));
+}
+
+async function* traceProviderResponse(events, request, requestId) {
+    let content = '';
+    let toolCalls = '';
+    let finishReason;
+    try {
+        for await (const event of events) {
+            if (event.type === 'delta') content = appendTraceText(content, event.text);
+            if (event.type === 'tool_call') toolCalls = appendTraceText(toolCalls, `${event.name} (${event.id || 'no ID'})\n${event.arguments}\n`);
+            if (event.type === 'done') finishReason = event.finishReason;
+            yield event;
+        }
+    } finally {
+        if (finishReason || content || toolCalls) {
+            const output = [formatTraceSection('Tool calls', toolCalls), formatTraceSection('Assistant text', content)].filter(Boolean).join('\n\n');
+            const result = `[Multihog Generation] ${request.purpose || 'generation'} provider response (request ${requestId}, job ${request.jobId || '-'}, finish ${finishReason || 'incomplete'})`;
+            console.info(color.magenta(terminalText(`${result}\n${output || '(no assistant text or tool calls)'}`)));
+        }
+    }
 }
 
 /**
@@ -421,10 +472,10 @@ export function createProviderDispatcher({
     directories,
     fetchImpl = typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : null,
     readSecret,
+    logProviderTraffic = LOG_PROVIDER_REQUESTS,
 } = {}) {
-    return {
-        directories,
-        async *dispatch(request) {
+    const provider = {
+        async* dispatch(request, requestId) {
             const profile = asObject(request.profile);
             const secrets = request.secrets || resolveGenerationSecrets(directories, profile.secretRefs, { readSecret });
             const prepared = buildProviderRequest({
@@ -437,8 +488,7 @@ export function createProviderDispatcher({
                 purpose: request.purpose,
             });
             request.publicRequest = { ...prepared.publicRequest, headers: publicHeaders(prepared.headers) };
-            logProviderRequest(request, prepared, secrets);
-            const requestId = crypto.randomUUID();
+            if (logProviderTraffic) logProviderRequest(request, prepared, secrets, requestId);
             const sink = typeof request.onAccounting === 'function' ? request.onAccounting : null;
             if (sink) await sink({ phase: 'start', requestId, footprint: measureProviderRequest(prepared.body) });
             const record = result => {
@@ -545,11 +595,25 @@ export function createProviderDispatcher({
                     }
                 }
                 throw new MultihogStateError('Provider disconnected before completing the reply.', 'PROVIDER_STREAM_INCOMPLETE', 502);
+            } catch (error) {
+                if (logProviderTraffic && !request.signal?.aborted) {
+                    const detail = error instanceof MultihogStateError ? `${error.code}: ${error.message}` : 'Unexpected provider error.';
+                    console.warn(color.yellow(terminalText(`[Multihog Generation] Provider failed (request ${requestId})\n${redactSecrets(detail, secrets)}`)));
+                }
+                throw error;
             } finally {
                 const outcome = completed ? 'completed' : request.signal?.aborted ? 'cancelled' : 'failed';
                 if (observation) observation.finish(outcome);
                 else record({ outcome, usage, usageStatus: usage ? 'reported' : invalidUsage ? 'invalid' : 'missing' });
             }
+        },
+    };
+    return {
+        directories,
+        dispatch(request) {
+            const requestId = crypto.randomUUID();
+            const events = provider.dispatch(request, requestId);
+            return logProviderTraffic ? traceProviderResponse(events, request, requestId) : events;
         },
     };
 }

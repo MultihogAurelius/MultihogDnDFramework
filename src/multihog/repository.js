@@ -2215,6 +2215,18 @@ export class MultihogRepository {
             nextAttemptAt: row.next_attempt_at == null ? null : Number(row.next_attempt_at),
             error: parse(row.error_json, null), completedAt: row.completed_at == null ? null : Number(row.completed_at),
         }));
+        const draft = this.#generationDraft(run.draft_id);
+        const draftInterrupts = Array.isArray(draft?.payload?.interruptMessages) ? draft.payload.interruptMessages : null;
+        const committedInterrupts = !draftInterrupts && run.selected_variant_id
+            ? this.database.prepare(`SELECT message_id, payload_json FROM chat_messages
+                WHERE chat_id = ? AND message_id <> ? AND json_extract(payload_json, '$.extra.source_run_id') = ?
+                ORDER BY ordinal`).all(run.chat_id, run.assistant_message_id || '', run.id).map(row => ({
+                message_id: row.message_id,
+                ...parse(row.payload_json, {}),
+            }))
+            : null;
+        const interruptMessages = draftInterrupts?.length ? draftInterrupts
+            : committedInterrupts?.length ? committedInterrupts : undefined;
         return {
             id: run.id, chatId: run.chat_id, userMessageId: run.user_message_id,
             providerAccounting: readProviderAccounting(this.database, 'generation', run.id),
@@ -2234,7 +2246,8 @@ export class MultihogRepository {
                 revision: Number(assistant.revision),
                 payload: parse(assistant.payload_json, {}),
             } : null,
-            draft: this.#generationDraft(run.draft_id),
+            draft,
+            ...(interruptMessages ? { interruptMessages } : {}),
         };
     }
 

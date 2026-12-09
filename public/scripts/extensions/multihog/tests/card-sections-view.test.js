@@ -19,6 +19,20 @@ it('keeps campaign history separate and omits it when exporting library identity
     expect(renderSectionsHtml(content)).toContain('Met Sera');
     expect(renderSectionsHtml(content, false, { omitDynamic: true })).not.toContain('Met Sera');
 });
+it('renders structured fields on their own and keeps labeled lines within their saved field', () => {
+    const fields = [
+        { key: 'Species', value: 'Human' },
+        { key: 'Oath & Duty', value: 'Guard {{user}} <unsafe>\nPersonality: private note' },
+    ];
+    const identity = renderSectionsHtml('', false, { fields });
+    expect(identity).toContain('Species');
+    expect(identity).toContain('Oath & Duty');
+    expect(identity).toContain('Guard Sera &lt;unsafe><br>Personality: private note');
+    expect(identity).not.toContain('Campaign History');
+    const withHistory = renderSectionsHtml('[Day 1] Spoke to {{user}}', false, { fields });
+    expect(withHistory).toContain('Campaign History');
+    expect(withHistory).toContain('Spoke to Sera');
+});
 it('omits embedded map content and relationship scalar rows from readable identity', () => {
     const html = renderSectionsHtml('[CORE]Personality: Quiet\nFriendship/Rapport: 4\nAffection/Interest: 2\n[MAP]private map[/MAP][/CORE]');
     expect(html).toContain('Quiet'); expect(html).not.toContain('private map');

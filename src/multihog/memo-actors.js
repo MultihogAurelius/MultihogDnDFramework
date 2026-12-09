@@ -19,8 +19,13 @@ export function memoActors(tracker) {
         const lines = String(blocks[tag] || '').split('\n');
         const first = lines.findIndex(value => value.trim());
         for (const [index, original] of lines.entries()) {
-            const line = original.trim().replace(/^[-*+•–—](?:\s+|(?=[A-Za-z]))/, '');
-            const hp = line.match(/^(.+?):\s*[\d,]+(?:\/[\d,]+)?\s*HP\b/i);
+            const raw = original.trim().replace(/^[-*+•–—](?:\s+|(?=[A-Za-z]))/, '');
+            const marker = raw.match(/^\(\((HP|HPB|HPBAR|BAR|B)\)\)\s*(.*)$/i);
+            const line = marker ? marker[2].trim() : raw;
+            const inlineBar = !marker ? line.match(/^(.+?)\s*\(\((?:BAR|B|HPBAR|HPB)[^)]*\)\)\s*(?:[+-]?[\d,]+|\?+)(?:\/(?:[\d,]+|\?+))?(?:\s*HP)?(?:\s*[:|,].*)?$/i) : null;
+            const hp = inlineBar || (marker
+                ? line.match(/^(.+?):\s*(?:[+-]?[\d,]+|\?+)(?:\/(?:[\d,]+|\?+))?(?:\s*HP)?(?:\s*[:|,].*)?$/i)
+                : line.match(/^(.+?):\s*(?:[+-]?[\d,]+|\?+)(?:\/(?:[\d,]+|\?+))?\s*HP\b/i));
             const primary = tag === 'CHARACTER' && index === first ? line.match(/^(?:Name:\s*)?([^:\n]+)(?::.*)?$/i)?.[1] : null;
             const name = hp?.[1] || primary;
             if (name?.trim()) actors.push({ label: name.trim(), tag, content: blocks[tag] });

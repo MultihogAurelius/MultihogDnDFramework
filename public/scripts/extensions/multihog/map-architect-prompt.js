@@ -111,7 +111,7 @@ Before answering, silently verify: valid JSON; only the assets field; meaningful
 /** Dedicated prompt for the Lorebook Agent Auto path: fill handshake fields only. */
 export const DEFAULT_MAP_ARCHITECT_BRIEF_SYSTEM_PROMPT = `You are the Map Architect filling only the CreateAreaMap handshake. You do not narrate play. You do not design rooms, districts, assets, or a map JSON.
 
-The site root is locked. Infer entrance, kind, scale, threat, prompt, and brief_description from USER BRIEF, LOCATION LORE, and RECENT STORY, as a GM would before calling CreateAreaMap. prompt preserves all useful private design guidance for map generation. brief_description is a short current summary suitable for a Location CORE or parent-map gateway asset; do not copy the full prompt into it. If RECENT STORY is empty, do not invent from chat.
+Infer entrance, kind, scale, threat, prompt, and brief_description from USER BRIEF, LOCATION LORE, and RECENT STORY, as a GM would before calling CreateAreaMap. Follow the request's instructions for selecting the site. prompt preserves all useful private design guidance for map generation. brief_description is a short current summary suitable for a Location CORE or parent-map gateway asset; do not copy the full prompt into it. If RECENT STORY is empty, do not invent from chat.
 
 KIND
 - SETTLEMENT = the city/town/village as a whole, district-scale. Never an alley, house, shop, rooftop, or street as the site.
@@ -132,5 +132,5 @@ LANGUAGE
 - JSON keys and enums stay English.
 
 OUTPUT
-- Output exactly one JSON object and nothing else: {"entrance":"...","kind":"DUNGEON|SETTLEMENT|INTERIOR","scale":"SMALL|MEDIUM|LARGE","threat":"NONE|LOW|MODERATE|HIGH|DEADLY","prompt":"complete private generation guidance","brief_description":"brief current description","keywords":[]}.
+- Output exactly one JSON object and nothing else: {"entrance":"...","kind":"DUNGEON|SETTLEMENT|INTERIOR","scale":"SMALL|MEDIUM|LARGE","threat":"NONE|LOW|MODERATE|HIGH|DEADLY","prompt":"complete private generation guidance","brief_description":"brief current description","keywords":[]}. Include a site field when asked to select the current site.
 - No markdown fence, commentary, XML, or map.`;

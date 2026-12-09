@@ -187,8 +187,10 @@ logging:
   enableAccessLog: true
   # Minimum log level to display in the terminal (DEBUG = 0, INFO = 1, WARN = 2, ERROR = 3)
   minLogLevel: 0
-  # Print exact redacted Multihog Narrator and agent request bodies in the server console
+  # Print Multihog model request summaries, generated text, tool calls, and provider failures
   multihogProviderRequests: true
+  # Also print full redacted request bodies, including prompts and tool schemas
+  multihogProviderRequestBodies: false
   # Print the OpenRouter model catalog when refreshing the model list
   openRouterModelList: true
 # -- RATE LIMITING CONFIGURATION --

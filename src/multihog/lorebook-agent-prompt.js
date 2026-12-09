@@ -1,4 +1,5 @@
-import { expandLorebookPromptTemplate } from '../../public/scripts/extensions/multihog/src/state/lorebook-prompt-templates.js';
+import { expandLorebookPromptTemplate, upgradeLegacyLorebookAgentPrompt }
+    from '../../public/scripts/extensions/multihog/src/state/lorebook-prompt-templates.js';
 import { adjustPromptTimestamps, extractPartyBlock } from '../../public/scripts/extensions/multihog/src/state/router-utils.js';
 import { resolveAutoPassRestriction, resolveCombatProfileGuidance, resolveExistingNpcNudge, resolveRelSection }
     from '../../public/scripts/extensions/multihog/src/state/lorebook-runtime-fragments.js';
@@ -14,7 +15,7 @@ export function composeLorebookAgentPrompt({ settings, manual, categories, npcBo
     const categoryInstructions = [
         ...Object.values(settings.routerModules || {}), ...(settings.routerCustomTags || []),
     ].filter(module => module?.enabled !== false && categories.includes(String(module?.tag || '').toUpperCase()))
-        .map(module => `- ${String(module.tag).toUpperCase()}: ${resolveLoreCategoryInstruction(module.tag, settings, module.instruction)}`).join('\n');
+        .map(module => `- ${String(module.tag).toUpperCase()}: ${resolveLoreCategoryInstruction(module.tag, settings, module.instruction, true)}`).join('\n');
     const values = {
         campaignRoot: settings.routerCampaignPrefix || 'Campaign',
         campaignNpcBook: npcBook,
@@ -28,17 +29,18 @@ export function composeLorebookAgentPrompt({ settings, manual, categories, npcBo
         relSection: resolveRelSection(settings, 'agent'),
         pcAppearanceGuidance: 'The linked player card uses only id "PC" for appearance/equipment. Never create a PC lore entry.',
     };
-    const expand = template => adjustPromptTimestamps(expandLorebookPromptTemplate(template, values), settings);
+    const expand = template => upgradeLegacyLorebookAgentPrompt(adjustPromptTimestamps(expandLorebookPromptTemplate(template, values), settings));
     const system = [
         expand(settings.routerSystemPromptTemplate || 'You are the Lorebook Agent.'),
         expand(settings.routerAgentSharedContextTemplate || ''),
-        `## FIRST-PARTY TOOL CONTRACT (authoritative if a customized template uses older tool syntax)
+        `## FIRST-PARTY TOOL CONTRACT (takes precedence over template and category instructions)
 ACTIVE MEMORY and ARCHIVE INDEX together are the complete entity catalog. Never search to establish existence.
 Use only immutable compact IDs from that catalog for existing entries; names and aliases are not tool IDs.
 The linked player card accepts exactly "PC" for appearance/equipment, never a name or macro.
 Initial relationship rel items address a record in this same commit: "$record:0", "$record:1", etc. Never use an existing NPC ID here.
 Generic rewrite/consolidation cannot change CORE or MAP; use explicit eligible core-field tools instead.
-New records may contain one complete CORE block, never MAP. Append accepts narrative only. Consolidation requires distinct targets, cannot remove a mapped entry, and cannot discard a different CORE identity.
+When a LOC record sets parentId, use only its local name in label. The parent supplies the rest of the path.
+For new records, put lasting identity in record.fields and chronicle text in record.content. NPCs use their configured field names, and locations and factions use fields.Overview. Never use legacy CORE or MAP block delimiters in tool arguments. Append accepts narrative only. Consolidation requires distinct targets, cannot remove a mapped entry, and cannot discard a different CORE identity.
 Call commit exactly once when finished, as the sole action of its round. Empty commit {} is a valid no-change result.
 Native tools are preferred. Text-only output must use Action: toolname({"arg":"value"}).
 ## AVAILABLE RECORD CATEGORIES

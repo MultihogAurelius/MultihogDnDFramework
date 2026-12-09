@@ -268,12 +268,51 @@ function asChatMessageText(value) {
     return typeof value === 'string' ? value : '';
 }
 
+function runInterruptMessages(run) {
+    if (Array.isArray(run?.interruptMessages) && run.interruptMessages.length) {
+        return run.interruptMessages;
+    }
+    if (Array.isArray(run?.draft?.payload?.interruptMessages) && run.draft.payload.interruptMessages.length) {
+        return run.draft.payload.interruptMessages;
+    }
+    return [];
+}
+
+function syncInterruptMessages(messages, run, assistantId) {
+    const terminalDiscarded = isTerminalGenerationStatus(run.status) && !run.selectedVariantId && !run.assistantMessage;
+    const terminalAbortedVariant = ['swipe', 'continue'].includes(run.mode)
+        && isTerminalGenerationStatus(run.status) && !run.draft && !runInterruptMessages(run).length;
+    if (terminalDiscarded || terminalAbortedVariant) {
+        for (let i = messages.length - 1; i >= 0; i--) {
+            if (messages[i]?.extra?.source_run_id === run.id && messages[i]?.message_id !== assistantId) {
+                messages.splice(i, 1);
+            }
+        }
+        return 0;
+    }
+    const interrupts = runInterruptMessages(run);
+    if (!interrupts.length || !assistantId) return 0;
+    let assistantIndex = messages.findIndex(message => message?.message_id === assistantId);
+    if (assistantIndex < 0) return 0;
+    const existingIds = new Set(messages.map(message => message?.message_id).filter(Boolean));
+    let addedCount = 0;
+    for (const item of interrupts) {
+        if (!item?.message_id || existingIds.has(item.message_id)) continue;
+        messages.splice(assistantIndex, 0, structuredClone(item));
+        existingIds.add(item.message_id);
+        assistantIndex += 1;
+        addedCount += 1;
+    }
+    return addedCount;
+}
+
 function snapshotKey(data) {
     try {
         return JSON.stringify({
             status: data?.status || '',
             revision: data?.draft?.revision || 0,
             mes: asChatMessageText(data?.draft?.payload?.mes),
+            interruptCount: runInterruptMessages(data).length,
             error: data?.error || null,
             selectedVariantId: data?.selectedVariantId || null,
             activitySequence: data?.activity?.at(-1)?.sequence || 0,
@@ -312,6 +351,7 @@ export function applyRunSnapshotToMessages(messages, run) {
     if (['swipe', 'continue'].includes(run.mode) && assistantId) {
         const assistant = messages.find(message => message.message_id === assistantId);
         if (!assistant) return messages;
+        syncInterruptMessages(messages, run, assistantId);
         if (canonicalPayload && (run.selectedVariantId || isTerminalGenerationStatus(run.status))) {
             for (const key of ['swipes', 'swipe_info', 'swipe_id']) {
                 if (!Object.hasOwn(canonicalPayload, key)) delete assistant[key];
@@ -346,14 +386,25 @@ export function applyRunSnapshotToMessages(messages, run) {
             };
             messages.push(assistant);
         }
+        const addedInterruptCount = syncInterruptMessages(messages, run, assistantId);
         if (canonicalPayload) Object.assign(assistant, canonicalPayload, { message_id: assistantId });
         if (visiblePayload.name) assistant.name = visiblePayload.name;
         ensureAssistantMessageShape(assistant, visiblePayload.mes);
+        const baseExtra = canonicalPayload ? { ...canonicalPayload.extra } : { ...assistant.extra };
+        if (!canonicalPayload && addedInterruptCount > 0) {
+            delete baseExtra.reasoning;
+            delete baseExtra.reasoning_type;
+            delete baseExtra.reasoning_duration;
+            delete baseExtra.reasoning_display_text;
+            delete baseExtra.display_text;
+        }
         assistant.extra = {
-            ...assistant.extra,
+            ...baseExtra,
             ...visiblePayload.extra,
             streaming: Boolean(run.draft && !run.selectedVariantId && run.status === 'streaming'),
         };
+    } else if (assistantId) {
+        syncInterruptMessages(messages, run, assistantId);
     }
     if (assistantId && (run.status === 'finalized' || run.selectedVariantId || isTerminalGenerationStatus(run.status))) {
         const assistant = messages.find(message => message.message_id === assistantId);

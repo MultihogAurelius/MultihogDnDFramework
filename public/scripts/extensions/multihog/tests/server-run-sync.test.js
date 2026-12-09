@@ -97,4 +97,127 @@ describe('server-owned run status', () => {
         expect(onTrackerProgress).toHaveBeenCalledTimes(2);
         expect(onTrackerProgress.mock.calls.every(([type]) => type === 'error')).toBe(true);
     });
+
+    it('reports only actively running terminal tabs and clears them on finish or reset', () => {
+        const tabs = [];
+        const apply = createServerRunSync({
+            getActiveChatId: () => 'chat-1',
+            setTrackerBusy: () => {},
+            setAgentBusy: () => {},
+            setWorkingTabs: next => tabs.push(next),
+        });
+        apply(run('streaming', [
+            { id: 'n1', kind: 'narrator', status: 'running', attempts: 1 },
+            { id: 't1', kind: 'state-tracker', status: 'queued' },
+            { id: 'u1', kind: 'map-updater', status: 'running' },
+        ], {
+            updatedAt: 1,
+            activity: [{ sequence: 1, jobId: 'n1', attempt: 1, source: 'map-architect', stage: 'topology' }],
+        }));
+        expect(tabs).toEqual([['map_architect', 'map_updater']]);
+        apply(run('streaming', [
+            { id: 'n1', kind: 'narrator', status: 'running', attempts: 1 },
+            { id: 't1', kind: 'state-tracker', status: 'running' },
+            { id: 'u1', kind: 'map-updater', status: 'succeeded' },
+        ], {
+            updatedAt: 2,
+            activity: [
+                { sequence: 1, jobId: 'n1', attempt: 1, source: 'map-architect', stage: 'topology' },
+                { sequence: 2, jobId: 'n1', attempt: 1, source: 'map-architect', stage: 'tool-finished' },
+            ],
+        }));
+        expect(tabs).toEqual([['map_architect', 'map_updater'], ['state_tracker']]);
+        apply.reset();
+        expect(tabs).toEqual([['map_architect', 'map_updater'], ['state_tracker'], []]);
+    });
+
+    it('suppresses skipped automatic agent jobs without activity stages', () => {
+        const onAgentProgress = vi.fn();
+        const apply = createServerRunSync({
+            getActiveChatId: () => 'chat-1',
+            setTrackerBusy: () => {},
+            setAgentBusy: () => {},
+            onAgentProgress,
+        });
+        apply(run('finalized', [
+            { id: 'evo-1', kind: 'map-evolution', status: 'succeeded', attempts: 1, output: { changed: false, skipped: 'not_due' } },
+            { id: 'evo-2', kind: 'map-evolution', status: 'succeeded', attempts: 1, output: { changed: false, skipped: 'no_maps' } },
+            { id: 'evo-3', kind: 'map-evolution', status: 'succeeded', attempts: 1, output: { changed: false, skipped: 'baseline' } },
+            { id: 'evo-4', kind: 'map-evolution', status: 'succeeded', attempts: 1, output: { changed: false, skipped: 'disabled' } },
+            { id: 'upd-1', kind: 'map-updater', status: 'succeeded', attempts: 1, output: { changed: false, skipped: 'not_due' } },
+            { id: 'upd-2', kind: 'map-updater', status: 'succeeded', attempts: 1, output: { changed: false, skipped: 'no_active_map' } },
+            { id: 'lore-1', kind: 'lorebook-agent', status: 'succeeded', attempts: 1, output: { skipped: 'not_due' } },
+            { id: 'clean-1', kind: 'lorebook-cleanup', status: 'succeeded', attempts: 1, output: { skipped: 'cleanup_not_due' } },
+        ], { updatedAt: 1 }));
+        expect(onAgentProgress).not.toHaveBeenCalled();
+    });
+
+    it('reports real model no-ops, changed runs, staged skips, and manual skipped runs', () => {
+        const onAgentProgress = vi.fn();
+        const apply = createServerRunSync({
+            getActiveChatId: () => 'chat-1',
+            setTrackerBusy: () => {},
+            setAgentBusy: () => {},
+            onAgentProgress,
+        });
+        apply(run('finalized', [
+            { id: 'evo-noop', kind: 'map-evolution', status: 'succeeded', attempts: 1, output: { changed: false, sites: [{ siteRoot: 'Crypt', changed: false }] } },
+            { id: 'upd-noop', kind: 'map-updater', status: 'succeeded', attempts: 1, output: { changed: false, noop: true, skipped: null } },
+            { id: 'evo-chg', kind: 'map-evolution', status: 'succeeded', attempts: 1, output: { changed: true } },
+            { id: 'upd-exit', kind: 'map-updater', status: 'succeeded', attempts: 1, output: { changed: false, skipped: 'no_active_map' } },
+        ], {
+            id: 'run-1',
+            updatedAt: 1,
+            activity: [{ sequence: 1, jobId: 'upd-exit', attempt: 1, source: 'map-updater', stage: 'updater-exit' }],
+        }));
+        apply(run('finalized', [
+            { id: 'clean-man', kind: 'lorebook-cleanup', status: 'succeeded', attempts: 1, output: { skipped: 'no_cleanup_candidates' } },
+        ], { id: 'run-2', mode: 'manual', updatedAt: 2 }));
+
+        expect(onAgentProgress.mock.calls.map(([type, content, meta]) => [type, content, meta.source, meta.jobId])).toEqual([
+            ['progress', 'Checking the site the party just left…', 'map_updater', 'upd-exit'],
+            ['finish', 'Map Evolution finished with no changes.', 'map_evolution', 'evo-noop'],
+            ['finish', 'Map Updater finished with no changes.', 'map_updater', 'upd-noop'],
+            ['finish', 'Map Evolution saved changes.', 'map_evolution', 'evo-chg'],
+            ['finish', 'Map Updater finished with no changes.', 'map_updater', 'upd-exit'],
+            ['finish', 'Lorebook Cleanup finished with no changes.', 'lorebook_agent', 'clean-man'],
+        ]);
+    });
+
+    it('retires an orphaned non-terminal run when a newer run arrives, even if already aborted', () => {
+        const tabs = [];
+        const { apply, calls } = (() => {
+            const c = { tracker: [], agent: [] };
+            return {
+                calls: c,
+                apply: createServerRunSync({
+                    getActiveChatId: () => 'chat-1',
+                    setTrackerBusy: busy => c.tracker.push(busy),
+                    setAgentBusy: busy => c.agent.push(busy),
+                    setWorkingTabs: next => tabs.push(next),
+                }),
+            };
+        })();
+
+        apply(run('streaming', [
+            { id: 'upd-old', kind: 'map-updater', status: 'running', attempts: 1 },
+        ], { id: 'old-run', createdAt: 100, updatedAt: 105 }));
+        expect(calls.agent).toEqual([true]);
+        expect(tabs.at(-1)).toEqual(['map_updater']);
+
+        apply(run('aborted', [
+            { id: 'nar-new', kind: 'narrator', status: 'cancelled', attempts: 1 },
+        ], { id: 'new-run', createdAt: 200, updatedAt: 200 }));
+        expect(calls.agent).toEqual([true, false]);
+        expect(tabs.at(-1)).toEqual([]);
+    });
+
+    it('does not let a late finalized snapshot with an older createdAt clear a newer active run', () => {
+        const { apply, calls } = setup();
+        apply(run('streaming', [job('state-tracker', 'running')], { id: 'new-run', createdAt: 200, updatedAt: 200 }));
+        apply(run('finalized', [], { id: 'old-run', createdAt: 100, updatedAt: 250 }));
+        expect(calls.tracker).toEqual([true]);
+        apply(run('finalized', [], { id: 'new-run', createdAt: 200, updatedAt: 260 }));
+        expect(calls.tracker).toEqual([true, false]);
+    });
 });

@@ -33,6 +33,7 @@ import {
     migrateSystemPrompts,
     migrateUserData,
     requireLoginMiddleware,
+    requireAdminMiddleware,
     setUserDataMiddleware,
     shouldRedirectToLogin,
     cleanUploads,
@@ -74,6 +75,7 @@ import { closeAllAppStateRepositories, initializeAppState } from './app-state/re
 import { closeAllLorebookRepositories, initializeLorebooks } from './lorebooks/registry.js';
 import { closeAllChatStateRepositories, initializeChats, initializeUnifiedUserState } from './chat-state/registry.js';
 import { closeAllMultihogRepositories, initializeMultihog } from './multihog/registry.js';
+import { createInstallUpdater } from './multihog/install-update.js';
 import { redirectDeprecatedEndpoints, ServerStartup, setupPrivateEndpoints } from './server-startup.js';
 import { diskCache } from './endpoints/characters.js';
 import { migrateFlatSecrets } from './endpoints/secrets.js';
@@ -285,6 +287,21 @@ app.get('/version', async function (_, response) {
     response.send(data);
 });
 
+const installUpdater = createInstallUpdater(serverDirectory);
+
+app.get('/version/update', async function (_, response) {
+    response.set('Cache-Control', 'no-store').json({ status: await installUpdater.check(), supportsApply: true });
+});
+
+app.post('/version/update', requireAdminMiddleware, async function (request, response) {
+    if (!request.is('application/json')) return response.sendStatus(415);
+
+    const status = await installUpdater.apply();
+    const success = status === 'updated' || status === 'current';
+    const statusCode = success ? 200 : status === 'unavailable' ? 503 : 409;
+    return response.status(statusCode).json({ status });
+});
+
 redirectDeprecatedEndpoints(app);
 setupPrivateEndpoints(app);
 
@@ -302,10 +319,6 @@ async function preSetupTasks() {
         const date = new Date(version.commitDate);
         const localDate = date.toLocaleString('en-US', { timeZoneName: 'short' });
         console.log(`Running '${version.gitBranch}' (${version.gitRevision}) - ${localDate}`);
-        if (!version.isLatest && ['staging', 'release'].includes(version.gitBranch)) {
-            console.log('INFO: Currently not on the latest commit.');
-            console.log('      Run \'git pull\' to update. If you have any merge conflicts, run \'git reset --hard\' and \'git pull\' to reset your branch.');
-        }
     }
     console.log();
 
@@ -380,6 +393,14 @@ async function preSetupTasks() {
  * @returns {Promise<void>}
  */
 async function postSetupTasks(result) {
+    void installUpdater.check().then(status => {
+        if (status === 'behind') {
+            console.log('Multihog update available. Approve the update in the browser or stop the server and run "git pull --ff-only".');
+        } else if (status === 'diverged') {
+            console.log('The local Multihog branch and its branch on origin have diverged. Review the commits before updating.');
+        }
+    });
+
     const browserLaunchHostname = await cliArgs.getBrowserLaunchHostname(result);
     const browserLaunchUrl = cliArgs.getBrowserLaunchUrl(browserLaunchHostname);
     const browserLaunchApp = String(getConfigValue('browserLaunch.browser', 'default') ?? '');

@@ -10,14 +10,32 @@ const REQUIRED_FAILURES = run => (run?.jobs || []).filter(job => job.required &&
 const UNWAIVABLE_JOBS = new Set(['narrator', 'prompt-snapshot', 'derived-rebuild-context']);
 const MANUAL_LABELS = { 'state-tracker': 'State Tracker', 'map-evolution': 'Map Evolution', 'lorebook-agent': 'Lorebook Agent', 'map-updater': 'Map Updater', 'world-progression': 'World Progression', 'map-architect': 'Map Architect' };
 const manualLabel = run => MANUAL_LABELS[run.agentKind] || MANUAL_LABELS[(run.jobs || []).find(job => MANUAL_LABELS[job.kind])?.kind] || 'Agent';
+const isMapArchitectRun = run => run?.mode === 'manual'
+    && (run.agentKind === 'map-architect' || (run.jobs || []).some(job => job.kind === 'map-architect'));
 const jobLabel = kind => MANUAL_LABELS[kind] || String(kind).replaceAll('-', ' ');
 const isUnresolved = run => !!run?.id && (!isTerminalGenerationStatus(run.status) || run.status === 'barrier_failed');
+
+function activeJobLabel(run) {
+    const jobs = (run?.jobs || []).filter(job => job.required
+        && !['succeeded', 'waived', 'cancelled'].includes(job.status));
+    const running = jobs.find(job => ['running', 'waiting_retry', 'awaiting_client_tool'].includes(job.status)) || jobs[0];
+    if (running?.kind) return jobLabel(running.kind);
+    if (run?.mode === 'manual') return manualLabel(run);
+    return '';
+}
 
 /** A small UI description, not another persistence or recovery authority. */
 export function describeGenerationSession({ run = null, error = null, preparing = false, acting = false, showReplySaved = false, blockedTask = null } = {}) {
     if (error) return { kind: 'connection-error', text: acting ? 'Reconnecting to turn status…' : error.message || 'Turn status could not be read.',
         actions: ['reconnect'], disabled: acting };
-    if (preparing) return { kind: 'working', text: 'Waiting for the preceding turn and queuing generation…', actions: [] };
+    if (preparing) {
+        if (isMapArchitectRun(run)) {
+            return { kind: 'working', icon: 'fa-screwdriver-wrench',
+                text: 'Map Architect · Starting map generation…', actions: [] };
+        }
+        if (!showReplySaved) return { kind: 'idle', actions: [] };
+        return { kind: 'working', text: 'Waiting for the preceding turn and queuing generation…', actions: [] };
+    }
     if (!run || ['finalized', 'aborted', 'failed'].includes(run.status)) return { kind: 'idle', actions: [] };
     const blockedPrefix = blockedTask ? `${blockedTask} couldn’t start. ` : '';
     const failed = REQUIRED_FAILURES(run);
@@ -43,21 +61,37 @@ export function describeGenerationSession({ run = null, error = null, preparing 
         actions: ['stop'], disabled: acting };
     const activity = latestRunningActivity(run);
     if (activity) {
+        const isMapActivity = activity.source === 'map-architect';
+        if (!showReplySaved && !blockedTask && run.mode !== 'rebuild' && !isMapActivity) return { kind: 'idle', actions: [] };
         const icon = activity.type === 'finish' ? 'fa-circle-check'
             : activity.type === 'error' ? 'fa-circle-exclamation' : 'fa-screwdriver-wrench';
         const stoppable = run.mode === 'manual' || run.mode === 'rebuild' || isNarratorCommitted(run);
         return { kind: 'working', icon, text: `${blockedPrefix}${activity.label} · ${activity.content}`,
             actions: stoppable ? ['stop'] : [],
             ...(run.mode === 'rebuild' ? { stopLabel: 'Stop rebuild' }
-                : run.mode !== 'manual' && isNarratorCommitted(run) ? { stopLabel: 'Stop remaining work' } : {}),
+                : run.mode === 'manual' && isMapArchitectRun(run) ? { stopLabel: 'Stop map generation' }
+                    : run.mode !== 'manual' && isNarratorCommitted(run) ? { stopLabel: 'Stop remaining work' } : {}),
             disabled: acting };
     }
     const jobs = (run.jobs || []).filter(job => job.required
         && !['succeeded', 'waived', 'cancelled'].includes(job.status));
     const names = [...new Set(jobs.map(job => job.kind))];
-    if (run.mode === 'manual') return { kind: 'working',
-        text: `${blockedPrefix}${manualLabel(run)} is working: ${jobs.length} required jobs remain.`,
-        actions: ['stop'], disabled: acting };
+    if (run.mode === 'manual') {
+        if (isMapArchitectRun(run)) {
+            const retrying = jobs.find(job => job.status === 'waiting_retry' || (job.status === 'running' && job.error));
+            const failures = retrying?.error?.message ? [{ kind: 'Map Architect', message: retrying.error.message }] : [];
+            const detail = retrying?.status === 'waiting_retry' ? 'Waiting to retry map generation…'
+                : retrying ? 'Retrying map generation…' : 'Generating a map…';
+            return { kind: 'working', icon: 'fa-screwdriver-wrench',
+                text: `${blockedPrefix}Map Architect · ${detail}`,
+                ...(failures.length ? { failures } : {}),
+                actions: ['stop'], stopLabel: 'Stop map generation', disabled: acting };
+        }
+        if (!showReplySaved && !blockedTask) return { kind: 'idle', actions: [] };
+        return { kind: 'working',
+            text: `${blockedPrefix}${manualLabel(run)} is working: ${jobs.length} required jobs remain.`,
+            actions: ['stop'], disabled: acting };
+    }
     if (run.mode === 'rebuild') return { kind: 'working',
         text: `${blockedPrefix}Rebuilding campaign state: ${jobs.length} required jobs remain${names.length ? ' (' + names.join(', ') + ')' : ''}.`,
         actions: ['stop'], stopLabel: 'Stop rebuild', disabled: acting };
@@ -77,6 +111,7 @@ export function describeGenerationSession({ run = null, error = null, preparing 
         return { kind: 'working', text: `Reply saved. Processing turn${names.length ? ': ' + names.join(', ') : '…'}`,
             actions: ['stop'], stopLabel: 'Stop remaining work', disabled: acting };
     }
+    if (!showReplySaved && !blockedTask) return { kind: 'idle', actions: [] };
     return { kind: 'working', text: blockedPrefix + 'Narrator is generating…', actions: [], disabled: acting };
 }
 
@@ -220,6 +255,20 @@ export function createGenerationSession({
             { code: 'GENERATION_IN_PROGRESS' }));
         if (active?.error) return Promise.reject(Object.assign(new Error('Reconnect to turn status before generating.'),
             { code: 'GENERATION_RECONNECT_REQUIRED' }));
+        if (!task && active && owns(active) && isUnresolved(active.run)) {
+            status(active);
+            if (active.run.status === 'barrier_failed') {
+                return Promise.reject(Object.assign(
+                    new Error('Required post-turn work failed. Retry or continue from the turn status banner before sending.'),
+                    { code: 'TURN_BARRIER_FAILED', runId: active.run.id },
+                ));
+            }
+            const label = activeJobLabel(active.run);
+            return Promise.reject(Object.assign(
+                new Error(`${label || 'An agent job'} is still running. Check the terminal in Lorebook Agent and wait for it to finish before sending.`),
+                { code: 'TURN_BARRIER_PENDING', runId: active.run.id },
+            ));
+        }
         const session = capture();
         if (!session) return Promise.reject(new Error('A loaded chat is required.'));
         if (task) session.run = { mode: 'manual', chatId: session.chatId, agentKind: taskKind };
@@ -233,7 +282,8 @@ export function createGenerationSession({
                     const queued = await starter({ ...options, ...requestOptions(), signal: session.signal });
                     if (!owns(session)) { queued.close(); return; }
                     session.preparing = false;
-                    session.run = { ...queued, id: queued.runId, chatRevision: queued.revision ?? queued.chatRevision };
+                    session.run = { ...queued, id: queued.runId, chatRevision: queued.revision ?? queued.chatRevision,
+                        ...(taskKind && !queued.agentKind ? { agentKind: taskKind } : {}) };
                     if (queued.mode !== 'manual') view.onQueued?.(queued, options);
                     status(session);
                     observe(session, queued);

@@ -57,3 +57,15 @@ export function expandLorebookPromptTemplate(template, values = {}) {
     }
     return result;
 }
+
+/** Convert shipped examples from older saved prompts to the structured record fields. */
+export function upgradeLegacyLorebookAgentPrompt(prompt) {
+    return prompt
+        .replace('include `Combat Profile:` inside `[CORE]` in a `record` item', 'set `record.fields["Combat Profile"]`')
+        .replace('"content": "[CORE]\\nSpecies: …\\n[/CORE]"', '"fields": {"Species": "Human"}')
+        .replace('"content": "[CORE]\\nA weathered tavern…\\n[/CORE]"', '"fields": {"Overview": "A weathered tavern."}')
+        .replaceAll('"content": "[CORE]…"', '"fields": {"Overview": "…"}')
+        .replace('they belong inside [CORE] as a patched identity field, edited in place.', 'use record.fields for new profiles or commit.core to patch an existing profile.')
+        .replace('- **[CORE] by category:** NPC = structured fields inside [CORE] (see NPC instructions). LOC = plain [CORE], 1–2 sentences, no field headers. FAC = plain [CORE] wrapping permanent history/ideology, no field headers. QUEST/EVENT = no [CORE].',
+            '- **Identity by category:** NPC uses the configured fields. LOC and FAC use fields.Overview. QUEST and EVENT use chronicle content.');
+}

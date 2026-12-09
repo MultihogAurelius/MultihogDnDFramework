@@ -107,6 +107,21 @@ describe('card event feature owners', () => {
             }, '');
             await events.click({ stopPropagation() {} });
             expect(showPortraitSettingsMenu).toHaveBeenCalledWith('Hero', expect.any(Function), null, { actorId: '', kind: 'player' });
+
+            const enemyEvents = {};
+            const enemyContainer = {
+                closest: () => ({ dataset: { entityName: 'Street Thug', visualKind: 'actor', actorId: '' } }),
+                classList: { add() {}, remove() {} },
+                addEventListener: (name, handler) => { enemyEvents[name] = handler; },
+            };
+            bindRenderedCardEvents({
+                querySelector: () => null,
+                querySelectorAll: selector => selector === '.rt-entity-portrait-container' ? [enemyContainer] : [],
+                addEventListener() {},
+                contains: () => false,
+            }, '');
+            await enemyEvents.click({ stopPropagation() {} });
+            expect(showPortraitSettingsMenu).toHaveBeenCalledWith('Street Thug', expect.any(Function), null, { actorId: '', kind: 'actor' });
         } finally {
             delete globalThis.document;
         }

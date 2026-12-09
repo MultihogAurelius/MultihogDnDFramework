@@ -60,7 +60,8 @@ import { bindTrackerDeltaClear } from '../../../../../multihog/tracker-delta-con
 import { readPanelLayout } from '../../../../../multihog/panel-layout-state.js';
 import { bindMapUpdaterCadence, refreshNativeAgentConfiguration, commitNativeConfigurationValues } from '../../../../../multihog/native-agent-configuration.js';
 import { openSettingsOverlay } from '../settings-overlay.js';
-import { stripDungeonMapSection, defaultMapSiteThreat } from '../../../dungeon-reality.js';
+import { stripDungeonMapSection, defaultMapSiteThreat, findLatestDungeonLocation } from '../../../dungeon-reality.js';
+import { escapeHtml as escapeMapHtml } from '../../../memo-processor.js';
 
 import { clearTrackerDocument, redoTrackerHistory, restoreTrackerHistory, readTrackerHistoryView, readStateComponent } from '../../state/sqlite-state-store.js';
 
@@ -83,7 +84,7 @@ const MAPS_GUIDE_HTML = `
         <p>The GM creates a district-scale SETTLEMENT map for a town or city, a room-scale DUNGEON map for a significant dangerous complex, or a room-scale INTERIOR map for a significant low-risk multi-room site. Ordinary shops, inns, chapels, and homes are BUILDING assets on their settlement district; props and set-dressing are OBJECT assets. Wilderness and insignificant places are not mapped.</p>
         <p>A settlement may absorb existing DUNGEON or INTERIOR maps when it is first created. The GM may also attach a new DUNGEON or INTERIOR from anywhere by naming an exact existing parent map and one of its AREA cells; no BUILDING or player movement is required. SETTLEMENT, DUNGEON, and INTERIOR maps may host child peers up to three mapped levels. CreateAreaMap owns these SUBDUNGEON/SUBINTERIOR gateways; Map Updater and Map Evolution never guess or edit them.</p>
         <p>The deepest complete footer path activates. Similar names remain distinct — “Cellar Crypt” does not match “Cellar Crypt Dungeon” — while leaving a peer reactivates its direct parent map.</p>
-        <p>You can also create maps manually from the “+ Add Mapped Location” button in the Locations header, or you can press the “+ MAP” button on any Location lore entry header.</p>
+        <p>Choose “Add Mapped Location” in the Locations header to map your current location from the story or name a location yourself. You can also press “+ MAP” on a Location lore entry.</p>
         <h3 style="margin:18px 0 6px;color:#bae6fd;">Editing Maps</h3>
         <p>You can edit maps directly by editing the JSON object. Open a map, then click on “&lt;/&gt; Raw JSON”. I will later add a proper graphical map editor. For now this is the only way.</p>
         <h3 style="margin:18px 0 6px;color:#bae6fd;">World Progression and Map Evolution interaction</h3>
@@ -314,37 +315,42 @@ function parseKeywordInput(value) {
     return String(value || '').split(/[,;\n]/).map(part => part.trim()).filter(Boolean);
 }
 
-async function promptAndCreateMappedLocation({ listMappedEvolutionSites, escapeHtml, lookbackDefault } = {}) {
+async function promptAndCreateMappedLocation({ listMappedEvolutionSites, escapeHtml = escapeMapHtml, lookbackDefault } = {}) {
     const task = captureArchitectTask();
-    const lookbackValue = Math.max(0, Math.min(100, Number(lookbackDefault) || 12));
+    const currentLocation = findLatestDungeonLocation(chat);
+    const lookbackValue = parseLookbackValue(lookbackDefault ?? 12, 12);
     const mappedSites = typeof listMappedEvolutionSites === 'function'
         ? await listMappedEvolutionSites().catch(() => [])
         : [];
     if (!task.isCurrent()) return { ok: false, cancelled: true };
     const eligibleIncludes = mappedSites.filter(item => ['DUNGEON', 'INTERIOR'].includes(item.kind) && !item.hostSite);
-    const safe = typeof escapeHtml === 'function' ? escapeHtml : value => String(value || '');
     const includeOptions = eligibleIncludes.length
-        ? eligibleIncludes.map(item => `<label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" data-map-include-site="${safe(item.siteRoot)}"> ${safe(item.siteRoot)} <span style="opacity:.6">(${item.kind})</span></label>`).join('')
+        ? eligibleIncludes.map(item => `<label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" data-map-include-site="${escapeHtml(item.siteRoot)}"> ${escapeHtml(item.siteRoot)} <span style="opacity:.6">(${item.kind})</span></label>`).join('')
         : '<span style="opacity:.6">No eligible DUNGEON/INTERIOR peers.</span>';
 
     const html = `
         <div style="text-align:left;font-size:0.9em;line-height:1.4;">
-            <p>Create a new location root and generate its private map. The narrator is not involved.</p>
-            <label style="display:block;margin-top:8px;">Location name
-                <input id="rt-map-loc-name" type="text" placeholder="Exact site root, no ::" style="width:100%;margin-top:3px;box-sizing:border-box;">
-            </label>
             <div style="margin-top:10px;display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;">
-                <label style="display:flex;gap:6px;align-items:center;"><input type="radio" name="rt-map-loc-mode" value="auto" checked onchange="var a=document.getElementById('rt-map-loc-auto');var m=document.getElementById('rt-map-loc-manual');if(a)a.hidden=false;if(m)m.hidden=true"> Auto</label>
-                <label style="display:flex;gap:6px;align-items:center;"><input type="radio" name="rt-map-loc-mode" value="manual" onchange="var a=document.getElementById('rt-map-loc-auto');var m=document.getElementById('rt-map-loc-manual');if(a)a.hidden=true;if(m)m.hidden=false"> Manual</label>
+                <label style="display:flex;gap:6px;align-items:center;"><input type="radio" name="rt-map-loc-mode" value="current" checked> Map current location</label>
+                <label style="display:flex;gap:6px;align-items:center;"><input type="radio" name="rt-map-loc-mode" value="auto"> Named location (Auto)</label>
+                <label style="display:flex;gap:6px;align-items:center;"><input type="radio" name="rt-map-loc-mode" value="manual"> Named location (Manual)</label>
+            </div>
+            <p id="rt-map-loc-current" style="margin:8px 0;">
+                ${currentLocation ? `Latest location footer <strong>${escapeHtml(currentLocation)}</strong>` : 'Map Architect will look for the current location in recent narration.'}
+            </p>
+            <div id="rt-map-loc-named" hidden>
+                <label style="display:block;margin-top:8px;">Location name
+                    <input id="rt-map-loc-name" type="text" placeholder="Exact site root" style="width:100%;margin-top:3px;box-sizing:border-box;">
+                </label>
             </div>
             <div id="rt-map-loc-auto" style="margin-top:8px;">
-                <label style="display:block;">Brief
-                    <textarea id="rt-map-loc-brief" placeholder="What this place is. Map Architect fills the rest." style="width:100%;height:88px;margin-top:3px;box-sizing:border-box;resize:vertical;"></textarea>
+                <label style="display:block;">Additional brief (optional)
+                    <textarea id="rt-map-loc-brief" placeholder="Any details Map Architect should use." style="width:100%;height:88px;margin-top:3px;box-sizing:border-box;resize:vertical;"></textarea>
                 </label>
                 <label style="display:block;margin-top:8px;">Story lookback
                     <input id="rt-map-loc-lookback" type="number" min="0" max="100" value="${lookbackValue}" style="width:100%;margin-top:3px;box-sizing:border-box;">
                 </label>
-                <p style="margin:4px 0 0;opacity:0.65;font-size:0.85em;">0 uses no recent chat — name and brief only.</p>
+                <p style="margin:4px 0 0;opacity:0.65;font-size:0.85em;">0 uses no recent chat. Current-location mode still uses the latest location footer.</p>
             </div>
             <div id="rt-map-loc-manual" hidden>
                 <label style="display:block;margin-top:8px;">Extra keywords
@@ -401,7 +407,7 @@ async function promptAndCreateMappedLocation({ listMappedEvolutionSites, escapeH
 
     let form = null;
     const choice = await Popup.show.confirm('Add mapped location', html, {
-        okButton: 'Create location and map',
+        okButton: 'Generate map',
         cancelButton: 'Cancel',
         onClosing: (popup) => {
             if (popup.result) {
@@ -409,7 +415,7 @@ async function promptAndCreateMappedLocation({ listMappedEvolutionSites, escapeH
                 const kind = popupChecked(root, 'rt-map-loc-kind', 'SETTLEMENT');
                 form = {
                     site: popupValue(root, '#rt-map-loc-name'),
-                    mode: popupChecked(root, 'rt-map-loc-mode', 'auto'),
+                    mode: popupChecked(root, 'rt-map-loc-mode', 'current'),
                     userBrief: popupValue(root, '#rt-map-loc-brief'),
                     lookback: parseLookbackValue(popupValue(root, '#rt-map-loc-lookback', lookbackValue), lookbackValue),
                     referenceBookIds: [...root.querySelectorAll('input[data-map-context-lorebook]:checked')]
@@ -429,25 +435,48 @@ async function promptAndCreateMappedLocation({ listMappedEvolutionSites, escapeH
             }
             return true;
         },
-        onOpen: (popup) => { void populateMapCreationContextOptions(popup?.dlg, task); },
+        onOpen: (popup) => {
+            const root = popup.dlg;
+            const syncMode = () => {
+                const mode = popupChecked(root, 'rt-map-loc-mode', 'current');
+                popupControl(root, '#rt-map-loc-current').hidden = mode !== 'current';
+                popupControl(root, '#rt-map-loc-named').hidden = mode === 'current';
+                popupControl(root, '#rt-map-loc-auto').hidden = mode === 'manual';
+                popupControl(root, '#rt-map-loc-manual').hidden = mode !== 'manual';
+            };
+            root.querySelectorAll('input[name="rt-map-loc-mode"]').forEach(input => input.addEventListener('change', syncMode));
+            void populateMapCreationContextOptions(root, task);
+        },
     });
     if (!task.isCurrent()) return { ok: false, cancelled: true };
     if (!choice) return { ok: false, cancelled: true };
     if (!form) return { ok: false, error: 'Could not read the mapped location form.' };
 
     const site = form.site;
-    if (!site) return { ok: false, error: 'Location name is required.' };
-    if (site.includes('::')) return { ok: false, error: 'Use a location root name, not a nested :: path.' };
+    if (form.mode !== 'current') {
+        if (!site) return { ok: false, error: 'Enter the name of the location to map.' };
+        if (site.includes('::')) return { ok: false, error: 'Enter the location root name without a nested path.' };
+    }
 
     try {
-        const common = { site, requireNew: true, locationKeys: form.locationKeys, lookback: form.lookback,
+        const common = { lookback: form.lookback,
             referenceBookIds: form.referenceBookIds, referenceCharacterIds: form.referenceCharacterIds };
-        const result = await task.run(form.mode === 'manual'
-            ? { ...common, mode: 'create', entrance: form.entrance, kind: form.kind,
-                scale: form.scale, threat: form.threat, prompt: form.prompt,
-                brief_description: form.briefDescription, include: form.include }
-            : { ...common, mode: 'infer', instruction: form.userBrief });
+        let intent;
+        if (form.mode === 'current') {
+            intent = { ...common, mode: 'current', instruction: form.userBrief };
+        } else {
+            const named = { ...common, site, requireNew: true, locationKeys: form.locationKeys };
+            intent = form.mode === 'manual'
+                ? { ...named, mode: 'create', entrance: form.entrance, kind: form.kind, scale: form.scale,
+                    threat: form.threat, prompt: form.prompt, brief_description: form.briefDescription, include: form.include }
+                : { ...named, mode: 'infer', instruction: form.userBrief };
+        }
+        const result = await task.run(intent);
         if (!task.isCurrent() || result.detached) return { ok: false, cancelled: true };
+        if (form.mode === 'current' && result.success) {
+            const message = result.existing ? `A map already exists for ${result.siteRoot}.` : `Created a map for ${result.siteRoot}.`;
+            toastr.success(message, 'Persistent Maps');
+        }
         return { ok: result.success, siteRoot: result.siteRoot || site, error: result.message };
     } catch (error) {
         if (!task.isCurrent()) return { ok: false, cancelled: true };
@@ -2534,6 +2563,7 @@ export function createPanel(dependencies) {
     };
 
     applyTerminalTab(getActiveTerminalTab(), { persist: false });
+    updateAgentStatusIndicator(isRouterRunning());
 
     const terminalTabs = agentPanel.querySelector('#rt-agent-terminal-tabs');
     if (terminalTabs) {

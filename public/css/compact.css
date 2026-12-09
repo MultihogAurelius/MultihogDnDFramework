@@ -1,0 +1,272 @@
+/*
+ * Compact UI density layer.
+ * Loaded after style.css and the other stylesheets, before user.css.
+ * Chat font size stays controlled by --fontScale (:root --mainFontSize).
+ * UI drawers, popups, and top bar scale independently via --uiFontScale.
+ */
+
+:root {
+    --uiFontScale: 0.9;
+    --uiFontSize: calc(var(--uiFontScale) * 15px);
+
+    --topBarIconSize: clamp(25px, calc(var(--uiFontSize) * 1.95), 32px);
+    --topBarBlockPadding: clamp(6px, calc(var(--uiFontSize) * 0.45), 10px);
+    --topBarBlockSize: calc(var(--topBarIconSize) + var(--topBarBlockPadding));
+
+    --cmp-radius: 4px;
+    --cmp-gap: 4px;
+    --cmp-control-pad: 2px 5px;
+}
+
+/* Keep the top bar background height matched to the top bar icon block, not the bottom chat form */
+#top-bar {
+    height: var(--topBarBlockSize);
+}
+
+#top-settings-holder .drawer-icon {
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+/* Scope UI font scaling to panels and popups so chat text is never shrunk */
+.drawer-content,
+.popup {
+    --mainFontSize: var(--uiFontSize);
+    font-size: var(--mainFontSize);
+}
+
+/* ---------- Controls: buttons, inputs, selects ---------- */
+
+.menu_button {
+    padding: var(--cmp-control-pad);
+    margin: 3px 0;
+    border-radius: var(--cmp-radius);
+}
+
+.menu_button.fa-fw {
+    min-width: calc(1.25em + 10px);
+}
+
+.text_pole,
+select,
+select.text_pole {
+    padding: var(--cmp-control-pad);
+    border-radius: var(--cmp-radius);
+}
+
+.text_pole {
+    margin: 3px 0;
+}
+
+select,
+select.text_pole {
+    margin-bottom: 3px;
+    padding-right: 18px;
+    background-position: right 5px center;
+    background-size: 9px;
+}
+
+textarea.text_pole {
+    padding: 3px 5px;
+}
+
+/* ---------- Sliders: label, track and number box on balanced rows ---------- */
+
+.range-block {
+    margin-bottom: 4px;
+    row-gap: 1px;
+}
+
+.range-block-title {
+    text-align: left;
+    line-height: 1.3;
+}
+
+.range-block-counter {
+    margin-left: 5px;
+    gap: 4px;
+}
+
+.range-block-counter input,
+.neo-range-input {
+    padding: 1px 3px;
+    width: 64px;
+    border-radius: var(--cmp-radius);
+}
+
+.range-block-counter input {
+    flex: 0 0 auto;
+}
+
+input[type="range"],
+.neo-range-slider {
+    height: 4px;
+}
+
+input[type="range"]::-webkit-slider-thumb {
+    height: 13px;
+    width: 13px;
+    border-width: 1px;
+}
+
+/* ---------- Checkboxes and radios ---------- */
+
+.checkbox_label {
+    column-gap: 5px;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+    margin: 2px 0;
+}
+
+.toggle-description {
+    margin-left: 3px;
+    margin-right: 10px;
+    line-height: 1.3;
+}
+
+.range-block-counter,
+.checkbox_label,
+.range-block {
+    line-height: 1.35;
+}
+
+/* ---------- Drawers, headers, panels ---------- */
+
+.drawer-content {
+    border-radius: 6px;
+    padding: 4px;
+    min-width: 410px;
+}
+
+.inline-drawer-header {
+    padding: 3px 0;
+}
+
+#extensions_settings .inline-drawer-toggle.inline-drawer-header,
+#extensions_settings2 .inline-drawer-toggle.inline-drawer-header,
+#user-settings-block h4,
+.standoutHeader,
+.standoutHeader.inline-drawer-header {
+    border-radius: 5px;
+    padding: 2px 5px;
+    margin-bottom: 3px;
+}
+
+.standoutHeader~.inline-drawer-content {
+    border-radius: 5px;
+    padding: 4px;
+}
+
+.inline-drawer-content {
+    margin-bottom: 3px;
+}
+
+h3, h4, h5 {
+    margin-top: 6px;
+    margin-bottom: 3px;
+}
+
+hr {
+    margin: 6px 0;
+}
+
+/* ---------- Popups ---------- */
+
+.popup .popper-modal,
+.popup {
+    border-radius: 6px;
+}
+
+/* ---------- Utility spacing helpers ---------- */
+
+.marginTop5 { margin-top: 4px; }
+.marginBot5 { margin-bottom: 4px; }
+.marginTopBot5 { margin-top: 4px; margin-bottom: 4px; }
+.marginBot10 { margin-bottom: 7px; }
+.marginTop10 { margin-top: 7px; }
+
+/* ---------- Grouped Chat Completion options (#openai_settings) ---------- */
+
+#openai_settings {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 4px;
+}
+
+.openai-settings-group {
+    border: 1px solid var(--SmartThemeBorderColor);
+    border-radius: var(--cmp-radius);
+    padding: 4px 6px;
+    background-color: rgba(0, 0, 0, 0.08);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+/* Hide optional groups when all conditional items inside are hidden for the current API source */
+.openai-settings-group:not(:has(> .openai-setting-item:not([style*="display: none"]))) {
+    display: none;
+}
+
+.openai-settings-group-header {
+    font-size: calc(var(--mainFontSize) * 0.82);
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    opacity: 0.75;
+    padding-bottom: 2px;
+    border-bottom: 1px solid var(--SmartThemeBorderColor);
+    margin-bottom: 2px;
+}
+
+.openai-setting-item {
+    margin: 0;
+    padding: 2px 0;
+}
+
+.openai-setting-item + .openai-setting-item:not([style*="display: none"]) {
+    border-top: 1px solid color-mix(in srgb, var(--SmartThemeBorderColor) 45%, transparent);
+    padding-top: 5px;
+}
+
+.openai-setting-item .toggle-description {
+    font-size: calc(var(--mainFontSize) * 0.8);
+    margin: 1px 0 0 0;
+    width: 100%;
+    opacity: 0.88;
+}
+
+.openai-setting-item .oneline-dropdown {
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+}
+
+.openai-setting-item .oneline-dropdown label {
+    margin: 0;
+    flex: 1 1 auto;
+}
+
+.openai-setting-item .oneline-dropdown select {
+    margin: 0;
+    width: 46%;
+    min-width: 140px;
+    flex: 0 0 auto;
+}
+
+.openai-inline-summary {
+    opacity: 0.75;
+    font-weight: normal;
+}
+
+.openai-subcontrol {
+    margin-top: 4px;
+    margin-left: 6px;
+    padding-left: 8px;
+    border-left: 2px solid var(--SmartThemeBorderColor);
+}

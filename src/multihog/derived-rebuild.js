@@ -25,7 +25,8 @@ export function rewindDerivedTimeline(database, { chatId, ordinal, now }) {
     const selected = database.prepare(`SELECT s.variant_id, m.message_id FROM chat_messages m
         JOIN multihog_variant_selection s ON s.message_id = m.message_id
         WHERE m.chat_id = ? AND m.ordinal >= ? AND coalesce(json_extract(m.payload_json, '$.is_user'), 0) = 0
-        AND coalesce(json_extract(m.payload_json, '$.is_system'), 0) = 0 ORDER BY m.ordinal DESC`).all(chatId, ordinal);
+        AND coalesce(json_extract(m.payload_json, '$.is_system'), 0) = 0
+        AND coalesce(json_extract(m.payload_json, '$.extra.is_tool_intermediary'), 0) = 0 ORDER BY m.ordinal DESC`).all(chatId, ordinal);
     const result = { componentRevisions: {}, loreChanged: false };
     for (const row of selected) {
         const reverted = applyVariantDerivedState(database, { chatId, outgoingVariantId: row.variant_id, incomingVariantId: null, now });
@@ -46,6 +47,7 @@ export function queueDerivedRebuild(database, { chatId, ordinal, revision, profi
     const messages = database.prepare(`SELECT m.message_id, m.ordinal, s.variant_id FROM chat_messages m
         JOIN multihog_variant_selection s ON s.message_id = m.message_id WHERE m.chat_id = ? AND m.ordinal >= ?
         AND coalesce(json_extract(m.payload_json, '$.is_user'), 0) = 0 AND coalesce(json_extract(m.payload_json, '$.is_system'), 0) = 0
+        AND coalesce(json_extract(m.payload_json, '$.extra.is_tool_intermediary'), 0) = 0
         ORDER BY m.ordinal`).all(chatId, ordinal);
     if (!messages.length) return { required: false, turns: [] };
     const runId = crypto.randomUUID();

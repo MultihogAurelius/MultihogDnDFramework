@@ -515,8 +515,9 @@ export async function autoGeneratePartyPortraits(refresh) {
         const hpMatch = cleanLine.match(/^(.+?):\s*([\d,]+)(?:\/([\d,]+))?\s*HP/i);
         if (hpMatch) {
             const name = hpMatch[1].trim();
-            const selector = memoActorSelector(s.memoActorBindings, name);
-            targets.set(selector.actorId, { name, selector });
+            const actorId = findMemoActorId(s.memoActorBindings, name);
+            const selector = actorId ? { kind: 'actor', actorId } : { kind: 'character', label: name };
+            targets.set(actorId || `character:${name.toLowerCase()}`, { name, selector });
         }
     }
 
@@ -572,8 +573,10 @@ export async function autoGenerateEnemyPortraits(refresh) {
     }
 
     // Filter out those who already have a portrait
-    const toGenerate = enemies.map(name => ({ name, selector: memoActorSelector(s.memoActorBindings, name) }))
-        .filter(({ name, selector }) => !hasPortrait(name, selector, s));
+    const toGenerate = enemies.map(name => {
+        const actorId = findMemoActorId(s.memoActorBindings, name);
+        return { name, selector: actorId ? { kind: 'actor', actorId } : { kind: 'character', label: name } };
+    }).filter(({ name, selector }) => !hasPortrait(name, selector, s));
     if (toGenerate.length === 0) {
         imageGenToast('info', 'All enemies already have portraits.', 'RPG Tracker');
         return;
@@ -676,32 +679,55 @@ export function getEnemyEntities() {
  * @param {string} name
  * @param {function} refresh - callback to refresh the UI on success
  */
+const REVISION_CONFLICT_RETRIES = 2;
+
+async function waitForRevisionConflictRetry(err, attempt, sourceChatId, assertScanCurrent) {
+    assertScanCurrent?.();
+    if (getChatIdentity().chatId !== sourceChatId) throw err;
+    await new Promise(resolve => setTimeout(resolve, 150));
+    assertScanCurrent?.();
+    if (getChatIdentity().chatId !== sourceChatId) throw err;
+}
+
 export function triggerBackgroundPortraitGeneration(name, refresh, selector = null) {
     const s = readVisualState();
     try { selector ||= memoActorSelector(s.memoActorBindings, name); }
     catch (error) { console.warn('[Multihog] Portrait target unavailable:', error.message); return; }
     const alreadyHas = hasPortrait(name, selector, s);
-    const generationKey = `${getChatIdentity().chatId}:${selector.kind}:${selector.entryId || selector.actorId || 'player'}`;
+    const sourceChatId = getChatIdentity().chatId;
+    const generationKey = `${sourceChatId}:${selector.kind}:${selector.entryId || selector.actorId || 'player'}`;
     const alreadyGenerating = activeGenerations.has(generationKey);
     console.log(`[RPG Tracker] triggerBackgroundPortraitGeneration for "${name}". alreadyHasPortrait:`, alreadyHas, `alreadyGenerating:`, alreadyGenerating);
     if (alreadyHas) return;
     if (alreadyGenerating) return;
 
+    const assertScanCurrent = captureVisualScan();
     activeGenerations.add(generationKey);
     imageGenToast('info', `Auto-generating portrait for ${name}...`, 'RPG Tracker');
     void (async () => {
         try {
-            const context = await resolveImageSubjectContext(selector);
-            const prompt = selector?.kind === 'npc'
-                ? await generateNpcPortraitPrompt(name, context)
-                : await generatePortraitPrompt(name, context);
-            console.log(`[RPG Tracker] Generated prompt for "${name}":`, prompt);
-            if (!prompt) {
-                console.warn(`[RPG Tracker] Could not generate prompt for ${name} - no context found.`);
-                return;
+            let applied = false;
+            for (let attempt = 0; ; attempt++) {
+                try {
+                    const context = await resolveImageSubjectContext(selector);
+                    const prompt = selector?.kind === 'npc'
+                        ? await generateNpcPortraitPrompt(name, context)
+                        : await generatePortraitPrompt(name, context);
+                    console.log(`[RPG Tracker] Generated prompt for "${name}":`, prompt);
+                    if (!prompt) {
+                        console.warn(`[RPG Tracker] Could not generate prompt for ${name} - no context found.`);
+                        break;
+                    }
+                    console.log(`[RPG Tracker] Calling generatePortraitDirect for "${name}"...`);
+                    await generatePortraitDirect(prompt, name, { context });
+                    applied = true;
+                    break;
+                } catch (err) {
+                    if (err?.code !== 'REVISION_CONFLICT' || attempt >= REVISION_CONFLICT_RETRIES) throw err;
+                    await waitForRevisionConflictRetry(err, attempt, sourceChatId, assertScanCurrent);
+                }
             }
-            console.log(`[RPG Tracker] Calling generatePortraitDirect for "${name}"...`);
-            await generatePortraitDirect(prompt, name, { context });
+            if (!applied) return;
             imageGenToast('success', `Portrait auto-generated and applied for ${name}!`, 'RPG Tracker');
             if (typeof refresh === 'function') {
                 console.log(`[RPG Tracker] Triggering UI refresh callback...`);
@@ -730,6 +756,8 @@ export function triggerBackgroundPortraitGeneration(name, refresh, selector = nu
 // Track entities already in the party/combat to avoid auto-generating on page refresh (F5)
 const knownEntities = new Set();
 let isFirstCheck = true;
+let autoGenHoldDepth = 0;
+let deferredAutoGenRefresh = null;
 
 /**
  * Resets the session-known tracking state.
@@ -739,6 +767,28 @@ export function resetAutoGenerationTracking() {
     console.log('[RPG Tracker] resetAutoGenerationTracking called. Clearing knownEntities and resetting isFirstCheck to true.');
     knownEntities.clear();
     isFirstCheck = true;
+    deferredAutoGenRefresh = null;
+}
+
+/**
+ * Defer background portrait/location auto-generation while multi-step character
+ * creation commits tracker, ST persona, and Player Card revisions.
+ */
+export function beginAutoGenerationHold() {
+    autoGenHoldDepth++;
+}
+
+export function endAutoGenerationHold(refresh = null) {
+    if (autoGenHoldDepth > 0) autoGenHoldDepth--;
+    if (autoGenHoldDepth === 0) {
+        const pendingRefresh = deferredAutoGenRefresh || refresh;
+        deferredAutoGenRefresh = null;
+        if (typeof pendingRefresh === 'function') {
+            void checkAndTriggerAutoGenerations(pendingRefresh).catch(err => {
+                console.warn('[RPG Tracker] Deferred auto-generation check failed:', err);
+            });
+        }
+    }
 }
 
 /**
@@ -800,6 +850,10 @@ export async function forceCheckAutoGenerations(refresh) {
  * @param {function} refresh - callback to refresh the UI when done
  */
 export async function checkAndTriggerAutoGenerations(refresh) {
+    if (autoGenHoldDepth > 0) {
+        deferredAutoGenRefresh = refresh || deferredAutoGenRefresh;
+        return;
+    }
     const s = readVisualState();
     console.log('[RPG Tracker] checkAndTriggerAutoGenerations invoked. enablePortraits:', s.enablePortraits, 'isFirstCheck:', isFirstCheck);
     if (s.enablePortraits === false) {
@@ -1048,15 +1102,27 @@ export function triggerBackgroundLocationGeneration(locationPath, refresh, opts 
     const generationKey = chatId + ':' + (opts.selector?.entryId || normPath);
     const forceReplace = !!opts.forceReplace;
     if ((hasLocationImage(normPath) && !forceReplace) || activeLocationGenerations.has(generationKey)) return;
+    const assertScanCurrent = captureVisualScan();
     activeLocationGenerations.set(generationKey, { chatId, path: normPath });
     const leaf = normPath.split(' :: ').pop() || normPath;
     imageGenToast('info', (forceReplace ? 'Regenerating' : 'Auto-generating') + ' location image for ' + leaf + '...', 'RPG Tracker');
     void (async () => {
         try {
-            const context = await resolveImageSubjectContext(opts.selector || { kind: 'location', label: normPath });
-            const prompt = await generateLocationImagePrompt(normPath, context);
-            if (!prompt) return;
-            await generatePortraitDirect(prompt, normPath, { context, allowFallback: true });
+            let applied = false;
+            for (let attempt = 0; ; attempt++) {
+                try {
+                    const context = await resolveImageSubjectContext(opts.selector || { kind: 'location', label: normPath });
+                    const prompt = await generateLocationImagePrompt(normPath, context);
+                    if (!prompt) break;
+                    await generatePortraitDirect(prompt, normPath, { context, allowFallback: true });
+                    applied = true;
+                    break;
+                } catch (err) {
+                    if (err?.code !== 'REVISION_CONFLICT' || attempt >= REVISION_CONFLICT_RETRIES) throw err;
+                    await waitForRevisionConflictRetry(err, attempt, chatId, assertScanCurrent);
+                }
+            }
+            if (!applied) return;
             imageGenToast('success', (forceReplace ? 'Location image regenerated' : 'Location image auto-generated') + ' for ' + leaf + '!', 'RPG Tracker');
             if (typeof refresh === 'function') refresh();
         } catch (err) {

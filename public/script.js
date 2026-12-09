@@ -277,7 +277,7 @@ import { initTextGenModels } from './scripts/textgen-models.js';
 import { appendFileContent, hasPendingFileAttachment, populateFileAttachment, decodeStyleTags, encodeStyleTags, isExternalMediaAllowed, preserveNeutralChat, restoreNeutralChat, formatCreatorNotes, initChatUtilities, addDOMPurifyHooks } from './scripts/chats.js';
 import { initPresetManager } from './scripts/preset-manager.js';
 import { evaluateMacros, getLastMessageId, initMacros } from './scripts/macros.js';
-import { currentUser, setUserControls } from './scripts/user.js';
+import { currentUser, isAdmin, setUserControls } from './scripts/user.js';
 import { POPUP_RESULT, POPUP_TYPE, Popup, callGenericPopup, fixToastrForDialogs } from './scripts/popup.js';
 import { renderTemplate, renderTemplateAsync } from './scripts/templates.js';
 import { initScrapers } from './scripts/scrapers.js';
@@ -561,6 +561,90 @@ async function getClientVersion() {
         $('#version_display_welcome').text(displayVersion);
     } catch (err) {
         console.error('Couldn\'t get client version', err);
+    }
+}
+
+async function notifyMultihogUpdate() {
+    try {
+        const response = await fetch('/version/update');
+        if (!response.ok) return;
+
+        const { status, supportsApply } = await response.json();
+        if (status === 'updated') {
+            showMultihogRestartNotice();
+        } else if (status === 'diverged') {
+            toastr.warning(t`Review the local and remote commits before updating.`, t`Multihog branch has diverged`);
+        } else if (status === 'behind') {
+            if (!isAdmin()) {
+                toastr.info(t`A server administrator can install the update.`, t`Multihog update available`);
+                return;
+            }
+            if (!supportsApply) {
+                showMultihogUpdaterRestartNotice();
+                return;
+            }
+            const heading = document.createElement('h3');
+            heading.textContent = t`Multihog update available`;
+            const message = document.createElement('p');
+            message.textContent = t`Pull the latest Multihog changes from GitHub? Restart the server after the update finishes.`;
+            const content = document.createElement('div');
+            content.append(heading, message);
+            const result = await callGenericPopup(content, POPUP_TYPE.CONFIRM, '', {
+                okButton: 'Pull update',
+                cancelButton: 'Later',
+                defaultResult: POPUP_RESULT.NEGATIVE,
+            });
+            if (result === POPUP_RESULT.AFFIRMATIVE) await applyMultihogUpdate();
+        }
+    } catch (error) {
+        console.debug('Could not check for a Multihog update', error);
+    }
+}
+
+function showMultihogUpdaterRestartNotice() {
+    toastr.info(t`Restart the Multihog server to enable browser updates, then reopen the page.`, t`Multihog update available`, {
+        timeOut: 0, extendedTimeOut: 0, closeButton: true, preventDuplicates: true,
+    });
+}
+
+function showMultihogRestartNotice() {
+    toastr.success(t`Restart Multihog with your usual start script to finish the update.`, t`Multihog update downloaded`, {
+        timeOut: 0, extendedTimeOut: 0, closeButton: true, preventDuplicates: true,
+    });
+}
+
+async function applyMultihogUpdate() {
+    const progress = toastr.info(t`Pulling the latest Multihog changes…`, undefined, { timeOut: 0, extendedTimeOut: 0 });
+    try {
+        const response = await fetch('/version/update', { method: 'POST', headers: getRequestHeaders(), body: '{}' });
+        if (response.status === 404 || response.status === 405) {
+            showMultihogUpdaterRestartNotice();
+            return;
+        }
+        if (response.status === 401 || response.status === 403) {
+            toastr.error(t`Reload the page and make sure you are signed in as a server administrator.`, t`Multihog update was not authorized`);
+            return;
+        }
+        if (!response.headers.get('Content-Type')?.includes('application/json')) {
+            throw new Error(`Unexpected response from the Multihog updater (HTTP ${response.status}).`);
+        }
+        const { status } = await response.json();
+        if (status === 'updated') {
+            showMultihogRestartNotice();
+        } else if (status === 'current' || status === 'ahead') {
+            toastr.info(t`There are no new commits to pull.`);
+        } else if (status === 'diverged') {
+            toastr.warning(t`Review the local and remote commits before updating.`, t`Multihog branch has diverged`);
+        } else if (status === 'blocked') {
+            toastr.error(t`Git could not fast-forward the installation. Check the server log for details.`, t`Multihog update failed`);
+        } else {
+            toastr.error(t`Check that the installation tracks a reachable Multihog origin and try again.`, t`Multihog update failed`);
+        }
+    } catch (error) {
+        console.error('Multihog update request failed', error);
+        toastr.error(t`Could not confirm the update result. Reload the page to check again.`, t`Multihog update failed`);
+    } finally {
+        toastr.clear(progress, { force: true });
     }
 }
 
@@ -856,6 +940,7 @@ async function firstLoadInit() {
     await initLoaderHandle.hide();
     await fixViewport();
     await eventSource.emit(event_types.APP_READY);
+    void notifyMultihogUpdate();
 }
 
 async function fixViewport() {
@@ -1685,7 +1770,10 @@ function getMessageDeletionStartId(id, deleteToolCalls = true) {
     let startId = id;
     while (startId > 0) {
         const previousMessage = chat[startId - 1];
-        if (!previousMessage?.is_system || !Array.isArray(previousMessage.extra?.tool_invocations)) {
+        const isToolCall = previousMessage?.is_system && Array.isArray(previousMessage.extra?.tool_invocations);
+        const isIntermediary = Boolean(previousMessage?.extra?.is_tool_intermediary)
+            && (!previousMessage.extra?.tool_intermediary_for || !message?.message_id || previousMessage.extra.tool_intermediary_for === message.message_id);
+        if (!isToolCall && !isIntermediary) {
             break;
         }
         startId--;
@@ -1855,6 +1943,11 @@ function clearSendTextarea() {
 }
 
 function reportServerGenerationFailure(error) {
+    if (error?.code === 'TURN_BARRIER_PENDING') {
+        const message = error?.message || 'An agent job is still running. Check the terminal in Lorebook Agent and wait for it to finish before sending.';
+        toastr.warning(message, t`Agent still running`);
+        return;
+    }
     const message = error?.message || error?.error || 'Generation failed.';
     toastr.error(error?.code ? `${message} (${error.code})` : message, t`Generation failed`);
 }
@@ -1908,8 +2001,26 @@ const generationSession = createGenerationSession({
             syncFirstPartyServerRun(run);
             if (!renderMessage) return;
             const previous = chat.find(message => message.message_id === run.assistantMessageId);
+            const previousIndex = chat.findIndex(message => message.message_id === run.assistantMessageId);
+            const assistantDom = previousIndex >= 0 ? chatElement.find(`.mes[mesid="${previousIndex}"]`).first() : $();
+            const beforeIds = new Set(chat.map(message => message?.message_id).filter(Boolean));
+            const priorInterruptIndices = chat.reduce((acc, msg, idx) => (
+                msg?.extra?.source_run_id === run.id && msg?.message_id !== run.assistantMessageId
+                    ? [...acc, { idx, id: msg.message_id }]
+                    : acc
+            ), []);
             const initialText = run.mode === 'continue' && !previous?.extra?.streaming ? String(previous?.mes ?? '') : '';
             applyRunSnapshotToMessages(chat, run);
+            const afterIds = new Set(chat.map(message => message?.message_id).filter(Boolean));
+            const removedInterruptIndices = priorInterruptIndices
+                .filter(entry => !afterIds.has(entry.id))
+                .map(entry => entry.idx);
+            if (removedInterruptIndices.length) {
+                for (const idx of removedInterruptIndices) {
+                    chatElement.find(`.mes[mesid="${idx}"]`).remove();
+                }
+                updateViewMessageIds();
+            }
             const index = chat.findIndex(message => message.message_id === run.assistantMessageId);
             if (index < 0) return;
             if (isTerminalGenerationStatus(run.status) && !run.selectedVariantId && !run.assistantMessage) {
@@ -1917,13 +2028,42 @@ const generationSession = createGenerationSession({
                 // Discard the display draft locally. SQLite already owns the outcome.
                 chat.splice(index, 1);
                 chatElement.find(`.mes[mesid="${index}"]`).remove();
-                chatElement.find('.mes').each(function () {
-                    const oldIndex = Number($(this).attr('mesid'));
-                    if (oldIndex > index) $(this).attr('mesid', oldIndex - 1);
-                });
+                updateViewMessageIds();
                 return;
             }
             const render = { generationUpdate: true, streaming: !run.selectedVariantId && !isTerminalGenerationStatus(run.status) };
+            const incomingInterrupts = Array.isArray(run.interruptMessages) && run.interruptMessages.length
+                ? run.interruptMessages
+                : Array.isArray(run.draft?.payload?.interruptMessages) ? run.draft.payload.interruptMessages : [];
+            const addedInterrupts = incomingInterrupts.filter(msg => msg?.message_id && !beforeIds.has(msg.message_id));
+            if (addedInterrupts.length) {
+                generationDraftDisplay.reset();
+                if (assistantDom.length) {
+                    assistantDom.attr('mesid', index);
+                }
+                const { scrollHeight, clientHeight, scrollTop } = chatElement[0];
+                const nearBottom = scrollHeight - clientHeight - scrollTop < 10;
+                for (const added of addedInterrupts) {
+                    const addedIndex = chat.findIndex(message => message?.message_id === added.message_id);
+                    if (addedIndex < 0) continue;
+                    const chatEntry = chat[addedIndex];
+                    if (assistantDom.length) {
+                        addOneMessage(chatEntry, { insertBefore: index, forceId: addedIndex, scroll: false, showSwipes: false });
+                    } else {
+                        addOneMessage(chatEntry, { forceId: addedIndex, scroll: nearBottom, showSwipes: false });
+                    }
+                    if (Array.isArray(chatEntry?.extra?.tool_invocations)) {
+                        void eventSource.emit(event_types.TOOL_CALLS_PERFORMED, chatEntry.extra.tool_invocations);
+                        void eventSource.emit(event_types.TOOL_CALLS_RENDERED, chatEntry.extra.tool_invocations);
+                    }
+                }
+                updateViewMessageIds();
+                if (assistantDom.length) {
+                    assistantDom.find('.mes_text').empty();
+                    updateReasoningUI(assistantDom, { reset: true });
+                }
+                if (nearBottom) scrollChatToBottom();
+            }
             if (render.streaming && run.draft?.payload) {
                 const view = getChatViewSignal();
                 const message = chat[index];
@@ -2039,6 +2179,7 @@ async function submitThroughServerGeneration({ text, source, mode = 'append', ta
         });
     } catch (error) {
         if (signal.aborted) return { detached: true };
+        if (!is_send_press) showSwipeButtons();
         // Required failures have persistent, actionable controls; no recurring recovery popups.
         if (error.code !== 'TURN_BARRIER_FAILED') reportServerGenerationFailure(error);
         throw error;
@@ -2419,6 +2560,10 @@ function insertSVGIcon(mes, extra) {
  */
 export function updateMessageBlock(messageId, message, { rerenderMessage = true, generationUpdate = false, streaming = false } = {}) {
     const messageElement = chatElement.find(`[mesid="${messageId}"]`);
+    if (message?.name && messageElement.attr('ch_name') !== message.name) {
+        messageElement.attr('ch_name', message.name);
+        messageElement.find('.ch_name .name_text').text(message.name);
+    }
     if (rerenderMessage) {
         const text = message?.extra?.display_text ?? message.mes;
         messageElement.find('.mes_text').html(messageFormatting(text, message.name, message.is_system, message.is_user, messageId, {}, false));
@@ -2971,10 +3116,10 @@ export function addOneMessage(mes, { type = undefined, insertAfter = null, scrol
     } else {
         messageElement = updateMessageElement(mes, { messageId, generationUpdate, streaming, adjustMediaScroll: scroll ? SCROLL_BEHAVIOR.ADJUST : SCROLL_BEHAVIOR.NONE });
         if (typeof insertAfter === 'number' && insertAfter >= 0) {
-            const target = chatElement.find(`.mes[mesid="${insertAfter}"]`);
+            const target = chatElement.find(`.mes[mesid="${insertAfter}"]`).first();
             $(messageElement).insertAfter(target);
         } else if (typeof insertBefore === 'number' && insertBefore >= 0) {
-            const target = chatElement.find(`.mes[mesid="${insertBefore}"]`);
+            const target = chatElement.find(`.mes[mesid="${insertBefore}"]`).first();
             $(messageElement).insertBefore(target);
         } else {
             chatElement.append(messageElement);
@@ -10756,6 +10901,14 @@ function initCharacterSearch() {
 
 // MARK: DOM Handlers Start
 jQuery(async function () {
+    $('#multihog-lore-editor-button').on('click', async () => {
+        try {
+            const { openMultihogLoreEditor } = await import('./scripts/multihog/lore-editor.js');
+            await openMultihogLoreEditor();
+        } catch (error) {
+            toastr.error(error.message || 'The Lore Editor could not open.', 'Multihog Lore Editor');
+        }
+    });
     setTimeout(function () {
         $('#groupControlsToggle').trigger('click');
         $('#groupCurrentMemberListToggle .inline-drawer-icon').trigger('click');

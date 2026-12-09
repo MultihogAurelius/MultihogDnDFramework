@@ -5,6 +5,7 @@ import { findLatestDungeonLocation, normalizeDungeonLabel, normalizeMapSiteKind 
 import { findMostRecentNarratorMessage, narrativeMentionsNpcName, stripCyoaChoiceBlocks }
     from '../../public/scripts/extensions/multihog/src/state/present-now.js';
 import { cleanMessageContent } from '../../public/scripts/extensions/multihog/memo-processor.js';
+import { DEFAULT_ROUTER_INCLUDE_HIDDEN } from '../../public/scripts/extensions/multihog/src/state/defaults.js';
 
 function campaignRead(repository, chatId, read) {
     const database = repository.database, ownTransaction = !database.isTransaction;
@@ -58,9 +59,10 @@ export function readCampaignMaps(repository, { chatId } = {}) {
 export function readPresentSceneNpcs(repository, { chatId } = {}) {
     return campaignRead(repository, chatId, (database, scopeId) => {
         const config = repository.getStoredComponent('global', 'current', 'global-config').value;
+        const includeHidden = (config.routerIncludeHidden ?? DEFAULT_ROUTER_INCLUDE_HIDDEN) === true;
         let narrator = null;
         for (const row of database.prepare('SELECT payload_json FROM chat_messages WHERE chat_id = ? ORDER BY ordinal DESC').iterate(chatId)) {
-            narrator = findMostRecentNarratorMessage([JSON.parse(row.payload_json)], { includeHidden: config.routerIncludeHidden === true });
+            narrator = findMostRecentNarratorMessage([JSON.parse(row.payload_json)], { includeHidden });
             if (narrator) break;
         }
         if (!narrator) return { entries: [] };

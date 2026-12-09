@@ -67,8 +67,20 @@ function setQuickStartStatus(rootEl, text) {
  */
 function setQuickStartBusy(rootEl, disabled) {
     if (!rootEl) return;
+    const hasSelectedGenre = Boolean(rootEl.querySelector('.rt-quickstart-genre-btn.is-selected'));
+    const hasOnboardingName = Boolean(/** @type {HTMLInputElement|null} */ (rootEl.querySelector('#rt-onboarding-rolled-name'))?.value?.trim());
     rootEl.querySelectorAll('.rt-quickstart button, .rt-random-char-btn').forEach((btn) => {
-        /** @type {HTMLButtonElement} */ (btn).disabled = disabled;
+        const btnEl = /** @type {HTMLButtonElement} */ (btn);
+        btnEl.classList.toggle('is-busy', disabled);
+        if (disabled) {
+            btnEl.disabled = true;
+        } else if (btnEl.id === 'rt-quickstart-roll-name' || btnEl.id === 'rt-quickstart-begin') {
+            btnEl.disabled = !hasSelectedGenre;
+        } else if (btnEl.dataset.nameRequired === 'true') {
+            btnEl.disabled = !hasOnboardingName;
+        } else {
+            btnEl.disabled = false;
+        }
     });
     rootEl.querySelectorAll('.rt-quickstart input, .rt-quickstart textarea').forEach((field) => {
         /** @type {HTMLInputElement|HTMLTextAreaElement} */ (field).disabled = disabled;
@@ -115,6 +127,11 @@ export async function runQuickStart(genre, rootEl = null, selectedName = '', ins
     _quickStartRunning = true;
     setQuickStartBusy(root, true);
 
+    const [portraits, view] = await Promise.all([
+        import('./portraits.js').catch(() => null),
+        import('../../multihog/tracker-view.js').catch(() => null),
+    ]);
+    portraits?.beginAutoGenerationHold?.();
     try {
         const session = captureCharacterSetupSession();
         await flushStateSaves(); session.assertCurrent();
@@ -200,6 +217,7 @@ export async function runQuickStart(genre, rootEl = null, selectedName = '', ins
         setQuickStartStatus(root, 'Ready');
         toastr['error'](`Quick Start failed: ${msg}`, 'Quick Start', { timeOut: 8000 });
     } finally {
+        portraits?.endAutoGenerationHold?.(view?.refreshAll || null);
         _quickStartRunning = false;
         setQuickStartBusy(root, false);
     }

@@ -151,8 +151,9 @@ export function initUserAvatar(avatar) {
  * @param {object} [options] Optional settings
  * @param {boolean} [options.toastPersonaNameChange=true] Whether to show a toast when the persona name is changed
  * @param {boolean} [options.navigateToCurrent=false] Whether to navigate to the current persona after setting the avatar
+ * @param {boolean} [options.autoLock=true] Whether to auto-lock the persona to the chat when enabled in settings
  */
-export async function setUserAvatar(imgfile, { toastPersonaNameChange = true, navigateToCurrent = false } = {}) {
+export async function setUserAvatar(imgfile, { toastPersonaNameChange = true, navigateToCurrent = false, autoLock = true } = {}) {
     const currentUserAvatar = user_avatar;
     user_avatar = imgfile && typeof imgfile === 'string' ? imgfile : $(this).attr('data-avatar-id');
     if (currentUserAvatar === user_avatar) {
@@ -160,7 +161,7 @@ export async function setUserAvatar(imgfile, { toastPersonaNameChange = true, na
     }
     reloadUserAvatar();
     updatePersonaUIStates({ navigateToCurrent: navigateToCurrent });
-    selectCurrentPersona({ toastPersonaNameChange: toastPersonaNameChange });
+    selectCurrentPersona({ toastPersonaNameChange: toastPersonaNameChange, autoLock });
     await retriggerFirstMessageOnEmptyChat();
     saveSettingsDebounced();
     $('.zoomed_avatar[forchar]').remove();
@@ -893,12 +894,13 @@ async function renamePersona(avatarId) {
  * Selects the persona with the currently set avatar ID by updating the user name and persona description, and updating the locked persona if the setting is enabled.
  * @param {object} [options={}] - Optional settings
  * @param {boolean} [options.toastPersonaNameChange=true] - Whether to show a toast when the persona name is changed
+ * @param {boolean} [options.autoLock=true] - Whether to auto-lock the persona to the chat when enabled in settings
  * @returns {Promise<void>}
  */
-async function selectCurrentPersona({ toastPersonaNameChange = true } = {}) {
+async function selectCurrentPersona({ toastPersonaNameChange = true, autoLock = true } = {}) {
     const personaName = power_user.personas[user_avatar];
     if (personaName) {
-        const shouldAutoLock = power_user.persona_auto_lock && user_avatar !== chat_metadata.persona;
+        const shouldAutoLock = autoLock && power_user.persona_auto_lock && user_avatar !== chat_metadata.persona;
 
         if (personaName !== name1) {
             console.log(`Auto-updating user name to ${personaName}`);
@@ -944,7 +946,7 @@ async function selectCurrentPersona({ toastPersonaNameChange = true } = {}) {
         }
 
         // As the last step, inform user if the persona is only temporarily chosen
-        if (power_user.persona_show_notifications && !isPersonaPanelOpen()) {
+        if (autoLock && power_user.persona_show_notifications && !isPersonaPanelOpen()) {
             const temporary = getPersonaTemporaryLockInfo();
             if (temporary.isTemporary) {
                 toastr.info(t`This persona is only temporarily chosen. Click for more info.`, t`Temporary Persona`, {

@@ -40,8 +40,10 @@ function turnLines(chats, run) {
     const chat = chats?.getChat?.(run.chatId);
     const messages = chat?.messages || [];
     const user = messages.find(message => message.message_id === run.userMessageId);
+    const intermediaries = messages.filter(message =>
+        !message.is_user && !message.is_system && message.extra?.tool_intermediary_for === run.assistantMessageId && text(message.mes));
     const assistant = messages.find(message => message.message_id === run.assistantMessageId);
-    return [user, assistant].filter(Boolean).map(message => {
+    return [user, ...intermediaries, assistant].filter(Boolean).map(message => {
         const name = message.is_user ? 'Player' : (message.name || 'Narrator');
         return `${name}: ${text(message.mes)}`;
     }).filter(line => line.length > 8);

@@ -33,8 +33,13 @@ describe('onboarding Player Card and ST persona options', () => {
         expect(html).toContain('id="rt-onboarding-rolled-name" placeholder="Roll or enter a name"');
         expect(html).toContain('id="rt-onboarding-roll-name"');
         expect(html).toMatch(/data-archetype="custom" data-name-required="true" disabled/);
+        expect(html).toContain('title="Roll or enter a character name above before using Custom"');
         expect(html).toMatch(/data-archetype="persona">/);
         expect(html).toMatch(/data-archetype="pc_import">/);
+
+        const css = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+        expect(css).toMatch(/\.rt-random-char-btn:disabled\s*\{[^}]*cursor:\s*not-allowed/);
+        expect(css).toMatch(/\.rt-random-char-btn\.is-busy:disabled\s*\{[^}]*cursor:\s*wait/);
     });
 
     it('preserves the active Persona when deriving a character from it', () => {
@@ -127,14 +132,11 @@ describe('onboarding Player Card and ST persona options', () => {
         expect(html).toContain('Releases section of the GitHub page');
     });
 
-    it('puts a Discord join badge at the top left of the startup menu', () => {
+    it('omits the Discord invite from the startup menu', () => {
         const html = renderMemoAsCards('', null, {});
-        const discordAt = html.indexOf('class="rt-discord-btn"');
-        const bmcAt = html.indexOf('class="rt-bmc-btn"');
 
-        expect(discordAt).toBeGreaterThan(-1);
-        expect(bmcAt).toBeGreaterThan(discordAt);
-        expect(html).toContain('href="https://discord.gg/bgjAeWEc2p"');
-        expect(html).toContain('img.shields.io/badge/Discord-Join%20Server-5865F2');
+        expect(html).not.toContain('discord.gg');
+        expect(html).not.toContain('rt-discord-btn');
+        expect(html).toContain('class="rt-bmc-btn"');
     });
 });

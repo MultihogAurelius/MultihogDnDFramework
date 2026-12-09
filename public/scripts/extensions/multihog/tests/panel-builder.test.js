@@ -200,7 +200,8 @@ describe('panel builder', () => {
         expect(source).not.toContain('renderDungeonMapReadableHtml');
         expect(source).not.toContain('revealAll: true');
         expect(source).toContain('stripDungeonMapSection(item.content');
-        expect(source).toContain("Math.round(stripDungeonMapSection(node.item.content || '').length / 4)");
+        expect(source).toContain('Math.round(visibleText.length / 4)');
+        expect(source).toContain('readCampaignMaps');
         expect(source).toContain('rt-map-create-mode');
         expect(source).toContain("mode: 'infer'");
         expect(source).not.toContain('inferMapArchitectArgs');

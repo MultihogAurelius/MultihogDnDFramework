@@ -43,6 +43,8 @@
     <link rel="stylesheet" type="text/css" href="css/select2-overrides.css">
     <link rel="stylesheet" type="text/css" href="css/mobile-styles.css">
     <link rel="stylesheet" type="text/css" href="css/macros.css">
+    <link rel="stylesheet" type="text/css" href="css/compact.css">
+    <link rel="stylesheet" type="text/css" href="css/multihog-lore-editor.css">
     <link rel="stylesheet" type="text/css" href="css/user.css">
     <link rel="icon" type="image/x-icon" href="favicon.ico">
     <!-- Scripts are loaded at the end of the body to improve page load speed -->
@@ -1876,13 +1878,14 @@
                                 </div>
                             </div><!-- end of textgen settings-->
                             <div id="openai_settings">
-                                <div class="">
-                                    <div class="inline-drawer wide100p flexFlowColumn">
+                                <div class="openai-settings-group">
+                                    <div class="openai-settings-group-header" data-i18n="Prompt Formatting">Prompt Formatting</div>
+                                    <div class="openai-setting-item inline-drawer wide100p flexFlowColumn">
                                         <div class="inline-drawer-toggle inline-drawer-header">
-                                            <div class="flex-container alignItemsCenter">
+                                            <div class="flex-container alignItemsCenter gap5">
                                                 <b data-i18n="Character Names Behavior">Character Names Behavior</b>
                                                 <span title="Helps the model to associate messages with characters." data-i18n="[title]Helps the model to associate messages with characters." class="opacity50p fa-solid fa-circle-info"></span>
-                                                <small class="flexBasis100p">(<span id="character_names_display"></span>)</small>
+                                                <small class="openai-inline-summary">(<span id="character_names_display"></span>)</small>
                                             </div>
                                             <div class="fa-solid fa-circle-chevron-down inline-drawer-icon down"></div>
                                         </div>
@@ -1919,12 +1922,12 @@
                                             <input type="hidden" id="names_behavior" class="displayNone" />
                                         </div>
                                     </div>
-                                    <div class="inline-drawer wide100p flexFlowColumn marginBot10">
+                                    <div class="openai-setting-item inline-drawer wide100p flexFlowColumn">
                                         <div class="inline-drawer-toggle inline-drawer-header">
-                                            <div class="flex-container alignItemsCenter">
+                                            <div class="flex-container alignItemsCenter gap5">
                                                 <b data-i18n="Continue Postfix">Continue Postfix</b>
                                                 <span data-i18n="[title]The next chunk of the continued message will be appended using this as a separator." title="The next chunk of the continued message will be appended using this as a separator." class="opacity50p fa-solid fa-circle-info"></span>
-                                                <small class="flexBasis100p">(<span id="continue_postfix_display"></span>)</small>
+                                                <small class="openai-inline-summary">(<span id="continue_postfix_display"></span>)</small>
                                             </div>
                                             <div class="fa-solid fa-circle-chevron-down inline-drawer-icon down"></div>
                                         </div>
@@ -1949,7 +1952,7 @@
                                             <input type="hidden" id="continue_postfix" class="displayNone" />
                                         </div>
                                     </div>
-                                    <div class="range-block">
+                                    <div class="openai-setting-item range-block">
                                         <label for="continue_prefill" class="checkbox_label widthFreeExpand">
                                             <input id="continue_prefill" type="checkbox" />
                                             <span data-i18n="Continue prefill">Continue prefill</span>
@@ -1960,7 +1963,7 @@
                                             </span>
                                         </div>
                                     </div>
-                                    <div class="range-block">
+                                    <div class="openai-setting-item range-block">
                                         <label for="squash_system_messages" title="Squash system messages" data-i18n="[title]Squash system messages" class="checkbox_label widthFreeExpand">
                                             <input id="squash_system_messages" type="checkbox" />
                                             <span data-i18n="Squash system messages">
@@ -1973,34 +1976,141 @@
                                             </span>
                                         </div>
                                     </div>
-                                    <div class="range-block" data-source="claude,makersuite,vertexai">
+                                    <div class="openai-setting-item range-block" data-source="claude,makersuite,vertexai">
                                         <label for="use_sysprompt" class="checkbox_label widthFreeExpand">
                                             <input id="use_sysprompt" type="checkbox" />
                                             <span>
                                                 <span data-i18n="Use system prompt">Use system prompt</span>
                                             </span>
                                         </label>
-                                        <div class="toggle-description justifyLeft marginBot5">
+                                        <div class="toggle-description justifyLeft">
                                             <span data-i18n="Send the system prompt for supported models. If disabled, the user message is added to the beginning of the prompt.">
                                                 Send the system prompt for supported models. If disabled, the user message is added to the beginning of the prompt.
                                             </span>
                                         </div>
                                     </div>
-                                    <div class="range-block" data-source="makersuite,vertexai,aimlapi,openrouter,claude,electronhub,chutes,nanogpt">
-                                        <label for="openai_enable_web_search" class="checkbox_label flexWrap widthFreeExpand">
-                                            <input id="openai_enable_web_search" type="checkbox" />
-                                            <span data-i18n="Enable web search">Enable web search</span>
-                                        </label>
-                                        <div class="flexBasis100p toggle-description justifyLeft">
-                                            <span data-i18n="Use search capabilities provided by the backend.">
-                                                Use search capabilities provided by the backend.
-                                            </span>
-                                            <b data-source="openrouter" data-i18n="openrouter_web_search_fee">
-                                                Not free, adds a $0.02 fee to each prompt.
-                                            </b>
+                                    <div class="openai-setting-item range-block" data-source="claude">
+                                        <div class="wide100p">
+                                            <div class="flex-container alignItemsCenter">
+                                                <span id="claude_assistant_prefill_text" data-i18n="Assistant Prefill">Assistant Prefill</span>
+                                                <i class="editor_maximize fa-solid fa-maximize right_menu_button" data-for="claude_assistant_prefill" title="Expand the editor" data-i18n="[title]Expand the editor"></i>
+                                            </div>
+                                            <textarea id="claude_assistant_prefill" class="text_pole textarea_compact autoSetHeight" name="assistant_prefill" rows="2" data-i18n="[placeholder]Start Claude's answer with..." placeholder="Start Claude's answer with..."></textarea>
+                                            <div class="flex-container alignItemsCenter">
+                                                <span id="claude_assistant_impersonation_text" data-i18n="Assistant Impersonation Prefill">Assistant Impersonation Prefill</span>
+                                                <i class="editor_maximize fa-solid fa-maximize right_menu_button" data-for="claude_assistant_impersonation" title="Expand the editor" data-i18n="[title]Expand the editor"></i>
+                                            </div>
+                                            <textarea id="claude_assistant_impersonation" class="text_pole textarea_compact autoSetHeight" name="assistant_impersonation" rows="2" data-i18n="[placeholder]Start Claude's answer with..." placeholder="Start Claude's answer with..."></textarea>
+                                        </div>
+                                        <div id="claude_function_prefill_warning">
+                                            <i class="fa-solid fa-circle-info"></i>
+                                            <span>Prefills won't work when function calling is enabled and any tools are registered.</span>
                                         </div>
                                     </div>
-                                    <div class="range-block" data-source="openai,cohere,mistralai,custom,claude,aimlapi,openrouter,groq,siliconflow,minimax,deepseek,makersuite,vertexai,ai21,xai,pollinations,moonshot,fireworks,cometapi,electronhub,chutes,azure_openai,zai,nanogpt,workers_ai">
+                                </div>
+
+                                <div class="openai-settings-group">
+                                    <div class="openai-settings-group-header" data-i18n="Reasoning & Output">Reasoning &amp; Output</div>
+                                    <div class="openai-setting-item range-block" data-source="deepseek,aimlapi,openrouter,custom,claude,xai,makersuite,vertexai,pollinations,moonshot,mistralai,fireworks,cometapi,electronhub,chutes,azure_openai,nanogpt,zai,workers_ai">
+                                        <label for="openai_show_thoughts" class="checkbox_label widthFreeExpand">
+                                            <input id="openai_show_thoughts" type="checkbox" />
+                                            <span data-i18n="Request model reasoning">Request model reasoning</span>
+                                        </label>
+                                        <div class="toggle-description justifyLeft">
+                                            <span data-i18n="Allows the model to return its thinking process.">
+                                                Allows the model to return its thinking process.
+                                            </span>
+                                            <strong data-i18n="This setting enables or disables reasoning generation by the model." data-source="deepseek,zai,moonshot">
+                                                This setting enables or disables reasoning generation by the model.
+                                            </strong>
+                                            <strong data-i18n="This setting affects visibility only." data-source-mode="except" data-source="zai,moonshot,openrouter,deepseek">
+                                                This setting affects visibility only.
+                                            </strong>
+                                        </div>
+                                    </div>
+                                    <div class="openai-setting-item flex-container flexFlowColumn wide100p" data-source="openai,custom,claude,xai,makersuite,vertexai,aimlapi,openrouter,pollinations,perplexity,cometapi,electronhub,azure_openai,chutes,nanogpt,deepseek,fireworks">
+                                        <div class="flex-container oneline-dropdown" title="Constrains effort on reasoning for reasoning models.&#10;Reducing reasoning effort can result in faster responses and fewer tokens used on reasoning in a response." data-i18n="[title]Constrains effort on reasoning for reasoning models.">
+                                            <label for="openai_reasoning_effort">
+                                                <span data-i18n="Reasoning Effort">Reasoning Effort</span>
+                                                <a href="https://docs.sillytavern.app/usage/prompts/reasoning/#reasoning-effort" target="_blank" class="opacity50p fa-solid fa-circle-question"></a>
+                                            </label>
+                                            <select id="openai_reasoning_effort">
+                                                <option data-i18n="openai_reasoning_effort_auto" value="auto">Auto</option>
+                                                <option data-i18n="openai_reasoning_effort_minimum" value="min">Minimum</option>
+                                                <option data-i18n="openai_reasoning_effort_low" value="low">Low</option>
+                                                <option data-i18n="openai_reasoning_effort_medium" value="medium">Medium</option>
+                                                <option data-i18n="openai_reasoning_effort_high" value="high">High</option>
+                                                <option data-i18n="openai_reasoning_effort_maximum" value="max">Maximum</option>
+                                            </select>
+                                        </div>
+                                        <div class="toggle-description justifyLeft" data-source="openai,custom,xai,aimlapi,openrouter,pollinations,perplexity,cometapi,electronhub,azure_openai,chutes" data-i18n="OpenAI-compatible effort levels vary by model. Minimum and maximum may use model-specific aliases. Auto does not send an effort level.">
+                                            OpenAI-compatible effort levels vary by model. Minimum and maximum may use model-specific aliases. Auto does not send an effort level.
+                                        </div>
+                                        <div class="toggle-description justifyLeft" data-source="fireworks" data-i18n="Fireworks supports low, medium, high, and max as distinct effort levels. Minimum is aliased to low. Auto does not send an effort level.">
+                                            Fireworks supports low, medium, high, and max as distinct effort levels. Minimum is aliased to low. Auto does not send an effort level.
+                                        </div>
+                                        <strong class="toggle-description justifyLeft" data-source="openrouter">
+                                            Request model reasoning = Off with Reasoning Effort = Minimum disables reasoning entirely on models that support that, but can cause errors with some models.
+                                        </strong>
+                                        <div class="toggle-description justifyLeft" data-source="claude" data-i18n="Selects an effort level on adaptive-thinking models. On older Claude models, it allocates a portion of the response length to thinking. Auto does not request thinking.">
+                                            Selects an effort level on adaptive-thinking models. On older Claude models, it allocates a portion of the response length to thinking. Auto does not request thinking.
+                                        </div>
+                                        <div class="toggle-description justifyLeft" data-source="makersuite,vertexai">
+                                            <span data-i18n="Sets a dynamic reasoning depth level for thinking (Flash 3/Pro 3). High and low are supported by both, minimal and medium are Flash 3 only. Auto lets the model decide.">
+                                                Sets a dynamic reasoning depth level for thinking (Flash 3/Pro 3). High and low are supported by both, minimal and medium are Flash 3 only. Auto lets the model decide.
+                                            </span>
+                                            <br>
+                                            <span data-i18n="Allocates a portion of the response length for thinking (Flash 2.5/Pro 2.5) (min: 0/128 tokens, low: 10%, medium: 25%, high: 50%, max: 24576/32768 tokens). Auto lets the model decide.">
+                                                Allocates a portion of the response length for thinking (Flash 2.5/Pro 2.5) (min: 0/128 tokens, low: 10%, medium: 25%, high: 50%, max: 24576/32768 tokens). Auto lets the model decide.
+                                            </span>
+                                        </div>
+                                    </div>
+                                    <div class="openai-setting-item flex-container flexFlowColumn wide100p" data-source="openrouter,custom">
+                                        <div class="flex-container oneline-dropdown">
+                                            <label for="tool_reasoning_mode" data-i18n="Interleaved Thinking">
+                                                Interleaved Thinking
+                                            </label>
+                                            <select id="tool_reasoning_mode">
+                                                <option data-i18n="Disabled" value="disabled">Disabled</option>
+                                                <option data-i18n="Since Last User Message" value="since_last_user">Since Last User Message</option>
+                                                <option data-i18n="Active Tool Chain" value="active_chain">Active Tool Chain</option>
+                                            </select>
+                                        </div>
+                                        <div class="toggle-description justifyLeft">
+                                            <span data-i18n="openrouter_interleaved_thinking_hint">
+                                                Sends reasoning from preceding assistant turns with tool-call requests to maintain interleaved thinking context.
+                                            </span>
+                                        </div>
+                                        <div id="openrouter_interleaved_thinking_disabled_hint" class="toggle-description justifyLeft" style="display:none;">
+                                            <em data-i18n="Enable &quot;Request model reasoning&quot; to use Interleaved Thinking.">
+                                                Enable "Request model reasoning" to use Interleaved Thinking.
+                                            </em>
+                                        </div>
+                                    </div>
+                                    <div class="openai-setting-item flex-container flexFlowColumn wide100p" data-source="openai,custom,openrouter,claude">
+                                        <div class="flex-container oneline-dropdown">
+                                            <label for="openai_verbosity">
+                                                <span data-i18n="Verbosity">Verbosity</span>
+                                            </label>
+                                            <select id="openai_verbosity">
+                                                <option data-i18n="openai_verbosity_auto" value="auto">Auto</option>
+                                                <option data-i18n="openai_verbosity_low" value="low">Low</option>
+                                                <option data-i18n="openai_verbosity_medium" value="medium">Medium</option>
+                                                <option data-i18n="openai_verbosity_high" value="high">High</option>
+                                            </select>
+                                        </div>
+                                        <div class="toggle-description justifyLeft" data-i18n="Constrains the verbosity of the model's response.">
+                                            Constrains the verbosity of the model's response.
+                                        </div>
+                                        <strong class="toggle-description justifyLeft" data-source="claude">
+                                            On adaptive-thinking Claude models, a non-automatic Reasoning Effort takes precedence over Verbosity.
+                                        </strong>
+                                    </div>
+                                </div>
+
+                                <div class="openai-settings-group">
+                                    <div class="openai-settings-group-header" data-i18n="Tools & Search">Tools &amp; Search</div>
+                                    <div class="openai-setting-item range-block" data-source="openai,cohere,mistralai,custom,claude,aimlapi,openrouter,groq,siliconflow,minimax,deepseek,makersuite,vertexai,ai21,xai,pollinations,moonshot,fireworks,cometapi,electronhub,chutes,azure_openai,zai,nanogpt,workers_ai">
                                         <label for="openai_function_calling" class="checkbox_label flexWrap widthFreeExpand">
                                             <input id="openai_function_calling" type="checkbox" />
                                             <span data-i18n="Enable function calling">Enable function calling</span>
@@ -2014,7 +2124,7 @@
                                             <span data-i18n="enable_functions_desc_3">Can be utilized by various extensions to provide additional functionality.</span>
                                             <strong data-i18n="enable_functions_desc_4">Not supported when Prompt Post-Processing with "no tools" is used!</strong>
                                         </div>
-                                        <div id="tool_call_recurse_limit_block" class="range-block wide100p">
+                                        <div id="tool_call_recurse_limit_block" class="openai-subcontrol range-block wide100p">
                                             <div class="range-block-title">
                                                 <small data-i18n="Tool Call Recurse Limit">Tool Call Recurse Limit</small>
                                                 <div class="fa-solid fa-circle-info opacity50p margin5" data-i18n="[title]Maximum number of tool call recursion steps per generation." title="Maximum number of tool call recursion steps per generation."></div>
@@ -2029,31 +2139,25 @@
                                             </div>
                                         </div>
                                     </div>
-                                    <div class="range-block" data-source="openrouter,custom">
-                                        <div class="flex-container flexFlowColumn wide100p textAlignCenter marginTop10">
-                                            <div class="flex-container oneline-dropdown">
-                                                <label for="tool_reasoning_mode" data-i18n="Interleaved Thinking">
-                                                    Interleaved Thinking
-                                                </label>
-                                                <select id="tool_reasoning_mode">
-                                                    <option data-i18n="Disabled" value="disabled">Disabled</option>
-                                                    <option data-i18n="Since Last User Message" value="since_last_user">Since Last User Message</option>
-                                                    <option data-i18n="Active Tool Chain" value="active_chain">Active Tool Chain</option>
-                                                </select>
-                                            </div>
-                                        </div>
-                                        <div class="toggle-description justifyLeft">
-                                            <span data-i18n="openrouter_interleaved_thinking_hint">
-                                                Sends reasoning from preceding assistant turns with tool-call requests to maintain interleaved thinking context.
+                                    <div class="openai-setting-item range-block" data-source="makersuite,vertexai,aimlapi,openrouter,claude,electronhub,chutes,nanogpt">
+                                        <label for="openai_enable_web_search" class="checkbox_label flexWrap widthFreeExpand">
+                                            <input id="openai_enable_web_search" type="checkbox" />
+                                            <span data-i18n="Enable web search">Enable web search</span>
+                                        </label>
+                                        <div class="flexBasis100p toggle-description justifyLeft">
+                                            <span data-i18n="Use search capabilities provided by the backend.">
+                                                Use search capabilities provided by the backend.
                                             </span>
-                                        </div>
-                                        <div id="openrouter_interleaved_thinking_disabled_hint" class="toggle-description justifyLeft" style="display:none;">
-                                            <em data-i18n="Enable &quot;Request model reasoning&quot; to use Interleaved Thinking.">
-                                                Enable "Request model reasoning" to use Interleaved Thinking.
-                                            </em>
+                                            <b data-source="openrouter" data-i18n="openrouter_web_search_fee">
+                                                Not free, adds a $0.02 fee to each prompt.
+                                            </b>
                                         </div>
                                     </div>
-                                    <div class="range-block" data-source="openai,aimlapi,openrouter,mistralai,makersuite,vertexai,claude,custom,xai,pollinations,moonshot,cohere,cometapi,nanogpt,electronhub,azure_openai,zai,siliconflow,chutes,workers_ai">
+                                </div>
+
+                                <div class="openai-settings-group">
+                                    <div class="openai-settings-group-header" data-i18n="Media">Media</div>
+                                    <div class="openai-setting-item range-block" data-source="openai,aimlapi,openrouter,mistralai,makersuite,vertexai,claude,custom,xai,pollinations,moonshot,cohere,cometapi,nanogpt,electronhub,azure_openai,zai,siliconflow,chutes,workers_ai">
                                         <label for="openai_media_inlining" class="checkbox_label flexWrap widthFreeExpand">
                                             <input id="openai_media_inlining" type="checkbox" />
                                             <span data-i18n="Send inline media">Send inline media</span>
@@ -2077,7 +2181,7 @@
                                             <strong data-source="makersuite,vertexai" data-i18n="video_inlining_hint_4">Videos must be less than 20 MB and under 1 minute long.</strong>
                                             <strong data-source="makersuite,vertexai" data-i18n="audio_inlining_hint_2">Audio must be less than 20 MB.</strong>
                                         </div>
-                                        <div class="flex-container flexFlowColumn wide100p textAlignCenter marginTop10" data-source="openai,custom,xai,pollinations,cohere,cometapi,nanogpt,moonshot,aimlapi,openrouter,mistralai,electronhub,azure_openai,zai,siliconflow,chutes,makersuite,vertexai,workers_ai">
+                                        <div class="openai-subcontrol flex-container flexFlowColumn wide100p" data-source="openai,custom,xai,pollinations,cohere,cometapi,nanogpt,moonshot,aimlapi,openrouter,mistralai,electronhub,azure_openai,zai,siliconflow,chutes,makersuite,vertexai,workers_ai">
                                             <div class="flex-container oneline-dropdown">
                                                 <label for="openai_inline_image_quality" data-i18n="Inline Image Quality">
                                                     Inline Image Quality
@@ -2090,7 +2194,7 @@
                                             </div>
                                         </div>
                                     </div>
-                                    <div id="request_images_block" class="range-block" data-source="makersuite,vertexai">
+                                    <div id="request_images_block" class="openai-setting-item range-block" data-source="makersuite,vertexai">
                                         <label for="openai_request_images" class="checkbox_label widthFreeExpand">
                                             <input id="openai_request_images" type="checkbox" />
                                             <span>
@@ -2098,7 +2202,7 @@
                                                 <i class="opacity50p fa-solid fa-circle-info" title="Gemini 2.5 Flash Image / Gemini 3 Pro Image"></i>
                                             </span>
                                         </label>
-                                        <div class="toggle-description justifyLeft marginBot5">
+                                        <div class="toggle-description justifyLeft">
                                             <span data-i18n="Allows the model to return image attachments.">
                                                 Allows the model to return image attachments.
                                             </span>
@@ -2106,7 +2210,7 @@
                                                 Incompatible with the following features: function calling, web search, system prompt.
                                             </em>
                                         </div>
-                                        <div id="request_images_settings" class="flex-container wide100p textAlignCenter">
+                                        <div id="request_images_settings" class="openai-subcontrol flex-container wide100p textAlignCenter">
                                             <div class="flex1">
                                                 <label for="request_image_resolution">
                                                     <small data-i18n="Resolution">Resolution</small>
@@ -2136,97 +2240,6 @@
                                                     <option value="21:9">21:9</option>
                                                 </select>
                                             </div>
-                                        </div>
-                                    </div>
-                                    <div class="range-block" data-source="deepseek,aimlapi,openrouter,custom,claude,xai,makersuite,vertexai,pollinations,moonshot,mistralai,fireworks,cometapi,electronhub,chutes,azure_openai,nanogpt,zai,workers_ai">
-                                        <label for="openai_show_thoughts" class="checkbox_label widthFreeExpand">
-                                            <input id="openai_show_thoughts" type="checkbox" />
-                                            <span data-i18n="Request model reasoning">Request model reasoning</span>
-                                        </label>
-                                        <div class="toggle-description justifyLeft marginBot5">
-                                            <span data-i18n="Allows the model to return its thinking process.">
-                                                Allows the model to return its thinking process.
-                                            </span>
-                                            <strong data-i18n="This setting enables or disables reasoning generation by the model." data-source="deepseek,zai,moonshot">
-                                                This setting enables or disables reasoning generation by the model.
-                                            </strong>
-                                            <strong data-i18n="This setting affects visibility only." data-source-mode="except" data-source="zai,moonshot,openrouter,deepseek">
-                                                This setting affects visibility only.
-                                            </strong>
-                                        </div>
-                                    </div>
-                                    <div class="flex-container flexFlowColumn wide100p textAlignCenter marginTop10" data-source="openai,custom,claude,xai,makersuite,vertexai,aimlapi,openrouter,pollinations,perplexity,cometapi,electronhub,azure_openai,chutes,nanogpt,deepseek,fireworks">
-                                        <div class="flex-container oneline-dropdown" title="Constrains effort on reasoning for reasoning models.&#10;Reducing reasoning effort can result in faster responses and fewer tokens used on reasoning in a response." data-i18n="[title]Constrains effort on reasoning for reasoning models.">
-                                            <label for="openai_reasoning_effort">
-                                                <span data-i18n="Reasoning Effort">Reasoning Effort</span>
-                                                <a href="https://docs.sillytavern.app/usage/prompts/reasoning/#reasoning-effort" target="_blank" class="opacity50p fa-solid fa-circle-question"></a>
-                                            </label>
-                                            <select id="openai_reasoning_effort">
-                                                <option data-i18n="openai_reasoning_effort_auto" value="auto">Auto</option>
-                                                <option data-i18n="openai_reasoning_effort_minimum" value="min">Minimum</option>
-                                                <option data-i18n="openai_reasoning_effort_low" value="low">Low</option>
-                                                <option data-i18n="openai_reasoning_effort_medium" value="medium">Medium</option>
-                                                <option data-i18n="openai_reasoning_effort_high" value="high">High</option>
-                                                <option data-i18n="openai_reasoning_effort_maximum" value="max">Maximum</option>
-                                            </select>
-                                            <div class="toggle-description justifyLeft marginBot5" data-source="openai,custom,xai,aimlapi,openrouter,pollinations,perplexity,cometapi,electronhub,azure_openai,chutes" data-i18n="OpenAI-compatible effort levels vary by model. Minimum and maximum may use model-specific aliases. Auto does not send an effort level.">
-                                                OpenAI-compatible effort levels vary by model. Minimum and maximum may use model-specific aliases. Auto does not send an effort level.
-                                            </div>
-                                            <div class="toggle-description justifyLeft marginBot5" data-source="fireworks" data-i18n="Fireworks supports low, medium, high, and max as distinct effort levels. Minimum is aliased to low. Auto does not send an effort level.">
-                                                Fireworks supports low, medium, high, and max as distinct effort levels. Minimum is aliased to low. Auto does not send an effort level.
-                                            </div>
-                                            <strong class="toggle-description justifyLeft marginBot5" data-source="openrouter">
-                                                Request model reasoning = Off with Reasoning Effort = Minimum disables reasoning entirely on models that support that, but can cause errors with some models.
-                                            </strong>
-                                            <div class="toggle-description justifyLeft marginBot5" data-source="claude" data-i18n="Selects an effort level on adaptive-thinking models. On older Claude models, it allocates a portion of the response length to thinking. Auto does not request thinking.">
-                                                Selects an effort level on adaptive-thinking models. On older Claude models, it allocates a portion of the response length to thinking. Auto does not request thinking.
-                                            </div>
-                                            <div class="toggle-description justifyLeft marginBot5" data-source="makersuite,vertexai">
-                                                <span data-i18n="Sets a dynamic reasoning depth level for thinking (Flash 3/Pro 3). High and low are supported by both, minimal and medium are Flash 3 only. Auto lets the model decide.">
-                                                    Sets a dynamic reasoning depth level for thinking (Flash 3/Pro 3). High and low are supported by both, minimal and medium are Flash 3 only. Auto lets the model decide.
-                                                </span>
-                                                <br>
-                                                <span data-i18n="Allocates a portion of the response length for thinking (Flash 2.5/Pro 2.5) (min: 0/128 tokens, low: 10%, medium: 25%, high: 50%, max: 24576/32768 tokens). Auto lets the model decide.">
-                                                    Allocates a portion of the response length for thinking (Flash 2.5/Pro 2.5) (min: 0/128 tokens, low: 10%, medium: 25%, high: 50%, max: 24576/32768 tokens). Auto lets the model decide.
-                                                </span>
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <div class="flex-container flexFlowColumn wide100p textAlignCenter marginTop10" data-source="openai,custom,openrouter,claude">
-                                        <div class="flex-container oneline-dropdown">
-                                            <label for="openai_verbosity">
-                                                <span data-i18n="Verbosity">Verbosity</span>
-                                            </label>
-                                            <select id="openai_verbosity">
-                                                <option data-i18n="openai_verbosity_auto" value="auto">Auto</option>
-                                                <option data-i18n="openai_verbosity_low" value="low">Low</option>
-                                                <option data-i18n="openai_verbosity_medium" value="medium">Medium</option>
-                                                <option data-i18n="openai_verbosity_high" value="high">High</option>
-                                            </select>
-                                            <div class="toggle-description justifyLeft marginBot5" data-i18n="Constrains the verbosity of the model's response.">
-                                                Constrains the verbosity of the model's response.
-                                            </div>
-                                            <strong class="toggle-description justifyLeft marginBot5" data-source="claude">
-                                                On adaptive-thinking Claude models, a non-automatic Reasoning Effort takes precedence over Verbosity.
-                                            </strong>
-                                        </div>
-                                    </div>
-                                    <div class="range-block" data-source="claude">
-                                        <div class="wide100p">
-                                            <div class="flex-container alignItemsCenter">
-                                                <span id="claude_assistant_prefill_text" data-i18n="Assistant Prefill">Assistant Prefill</span>
-                                                <i class="editor_maximize fa-solid fa-maximize right_menu_button" data-for="claude_assistant_prefill" title="Expand the editor" data-i18n="[title]Expand the editor"></i>
-                                            </div>
-                                            <textarea id="claude_assistant_prefill" class="text_pole textarea_compact autoSetHeight" name="assistant_prefill" rows="2" data-i18n="[placeholder]Start Claude's answer with..." placeholder="Start Claude's answer with..."></textarea>
-                                            <div class="flex-container alignItemsCenter">
-                                                <span id="claude_assistant_impersonation_text" data-i18n="Assistant Impersonation Prefill">Assistant Impersonation Prefill</span>
-                                                <i class="editor_maximize fa-solid fa-maximize right_menu_button" data-for="claude_assistant_impersonation" title="Expand the editor" data-i18n="[title]Expand the editor"></i>
-                                            </div>
-                                            <textarea id="claude_assistant_impersonation" class="text_pole textarea_compact autoSetHeight" name="assistant_impersonation" rows="2" data-i18n="[placeholder]Start Claude's answer with..." placeholder="Start Claude's answer with..."></textarea>
-                                        </div>
-                                        <div id="claude_function_prefill_warning">
-                                            <i class="fa-solid fa-circle-info"></i>
-                                            <span>Prefills won't work when function calling is enabled and any tools are registered.</span>
                                         </div>
                                     </div>
                                 </div>
@@ -4871,6 +4884,9 @@
                 </div>
             </div>
         </div>
+        <div class="drawer">
+            <button type="button" id="multihog-lore-editor-button" class="drawer-icon fa-solid fa-book-open fa-fw closedIcon" title="Multihog Lore Editor" aria-label="Multihog Lore Editor" aria-haspopup="dialog"></button>
+        </div>
         <div id="user-settings-button" class="drawer">
             <div class="drawer-toggle">
                 <div class="drawer-icon fa-solid fa-user-cog fa-fw closedIcon" title="User Settings" data-i18n="[title]User Settings"></div>
@@ -5055,10 +5071,19 @@
                                 <div class="alignitemscenter flex-container flexFlowColumn flexBasis48p flexGrow flexShrink gap0">
                                     <small>
                                         <span data-i18n="Font Scale">Font Scale</span>
-                                        <div class="fa-solid fa-circle-info opacity50p" data-i18n="[title]Font size" title="Font size"></div>
+                                        <div class="fa-solid fa-circle-info opacity50p" data-i18n="[title]Chat font size" title="Chat font size"></div>
                                     </small>
                                     <input class="neo-range-slider" type="range" id="font_scale" name="font_scale" min="0.5" max="1.5" step="0.01">
                                     <input class="neo-range-input" type="number" min="0.5" max="1.5" step="0.01" data-for="font_scale" id="font_scale_counter">
+                                </div>
+
+                                <div class="alignitemscenter flex-container flexFlowColumn flexBasis48p flexGrow flexShrink gap0">
+                                    <small>
+                                        <span data-i18n="UI Font Scale">UI Font Scale</span>
+                                        <div class="fa-solid fa-circle-info opacity50p" data-i18n="[title]Font size for menus, drawers, and popups (does not affect chat)" title="Font size for menus, drawers, and popups (does not affect chat)"></div>
+                                    </small>
+                                    <input class="neo-range-slider" type="range" id="ui_font_scale" name="ui_font_scale" min="0.5" max="1.5" step="0.01">
+                                    <input class="neo-range-input" type="number" min="0.5" max="1.5" step="0.01" data-for="ui_font_scale" id="ui_font_scale_counter">
                                 </div>
 
                                 <div class="alignitemscenter flex-container flexFlowColumn flexBasis48p flexGrow flexShrink gap0">

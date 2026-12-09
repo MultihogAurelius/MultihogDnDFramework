@@ -102,7 +102,7 @@ function inspectSource(database, chatId, sourceKind, sourceKey) {
 }
 
 /** Read-only preflight. A later writer must resolve again inside its owning transaction. */
-export function inspectVisualSelector(database, chatId, selector) {
+export function inspectVisualSelector(database, chatId, selector, { allocateMissingActor = false } = {}) {
     if (!selector || typeof selector !== 'object' || Array.isArray(selector)
         || !['character', 'npc', 'location', 'player', 'actor'].includes(selector.kind)
         || Object.keys(selector).some(key => !['kind', 'entryId', 'label', 'actorId'].includes(key))
@@ -151,10 +151,26 @@ export function inspectVisualSelector(database, chatId, selector) {
     } else if (selector.kind === 'character' && actors.some(actor => actorLabel(actor.label) === actorLabel(selector.label))) {
         const matches = actors.filter(actor => actorLabel(actor.label) === actorLabel(selector.label));
         if (new Set(matches.map(actor => normalized(actor.label))).size > 1) invalid('Several roster actors share this display label. Select an explicit identity.', 'VISUAL_SUBJECT_AMBIGUOUS', 409);
-        const bindings = Object.entries(validateMemoActorBindings(campaign.tracker.value.memoActorBindings || {}))
+        const bindingsMap = validateMemoActorBindings(campaign.tracker.value.memoActorBindings || {});
+        const bindings = Object.entries(bindingsMap)
             .filter(([, binding]) => actorName(binding.label) === actorName(matches[0].label));
-        if (bindings.length !== 1) invalid('Save this roster before assigning its actor identity.', 'MEMO_ACTOR_IDENTITY_REQUIRED', 409);
-        sourceKind = 'memo'; sourceKey = bindings[0][0];
+        if (bindings.length === 1) {
+            sourceKind = 'memo';
+            sourceKey = bindings[0][0];
+        } else if (bindings.length === 0 && allocateMissingActor) {
+            const allocatedId = crypto.randomUUID();
+            const nextBindings = validateMemoActorBindings({ ...bindingsMap, [allocatedId]: { label: matches[0].label } });
+            const nextTracker = { ...campaign.tracker.value, memoActorBindings: nextBindings };
+            const payload = JSON.stringify(nextTracker);
+            const digest = crypto.createHash('sha256').update(payload).digest('hex');
+            database.prepare(`UPDATE multihog_components SET payload = ?, checksum = ?, revision = revision + 1, updated_at = ?
+                WHERE scope_type = 'campaign' AND scope_id = ? AND component_name = 'tracker'`)
+                .run(payload, digest, Date.now(), chatId);
+            sourceKind = 'memo';
+            sourceKey = allocatedId;
+        } else {
+            invalid('Save this roster before assigning its actor identity.', 'MEMO_ACTOR_IDENTITY_REQUIRED', 409);
+        }
     } else invalid('No committed visual subject matches this selector.', 'VISUAL_SUBJECT_UNAVAILABLE', 404);
     const source = inspectSource(database, chatId, sourceKind, sourceKey);
     return { sourceKind, sourceKey, source };
@@ -162,7 +178,7 @@ export function inspectVisualSelector(database, chatId, selector) {
 
 /** Names/aliases are lookup inputs only. Every subsequent request targets the persisted UUID. */
 export function registerVisualSubject(database, chatId, selector) {
-    const { sourceKind, sourceKey, source } = inspectVisualSelector(database, chatId, selector);
+    const { sourceKind, sourceKey, source } = inspectVisualSelector(database, chatId, selector, { allocateMissingActor: true });
     let row = database.prepare('SELECT id FROM multihog_visual_subjects WHERE chat_id = ? AND source_kind = ? AND source_key = ?').get(chatId, sourceKind, sourceKey);
     if (!row) {
         row = { id: crypto.randomUUID() };

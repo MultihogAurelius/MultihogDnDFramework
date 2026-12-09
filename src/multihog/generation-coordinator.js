@@ -8,6 +8,7 @@ import { executeMapEvolutionJob, MAP_EVOLUTION_LEASE_MS } from './map-evolution-
 import { executeLorebookAgentJob, LOREBOOK_AGENT_LEASE_MS } from './lorebook-agent-executor.js';
 import { redactSecrets, resolveGenerationSecrets } from './provider-dispatch.js';
 import { generationProfileFor } from './generation-profile-selection.js';
+import { color } from '../util.js';
 import { executeStateTrackerJob, STATE_TRACKER_LEASE_MS } from './state-tracker-executor.js';
 import { executeUtilityGeneration, UTILITY_GENERATION_LEASE_MS } from './utility-generation-executor.js';
 import { executeImageJob } from './image-job-executor.js';
@@ -276,11 +277,15 @@ export class GenerationCoordinator {
             // failed attempt against a database that may have been closed.
             if (signal.aborted) return;
             try {
+                const jobError = this.#safeJobError(error, job, fallbackCode);
                 this.repository.completeJob({
                     jobId: job.id,
                     leaseToken: job.leaseToken,
-                    error: this.#safeJobError(error, job, fallbackCode),
+                    error: jobError,
                 });
+                if (process.env.NODE_ENV !== 'test') {
+                    console.warn(color.yellow(`[Multihog Generation] ${job.kind} failed (job ${job.id}, attempt ${job.attempts}) ${jobError.code}: ${JSON.stringify(jobError.message.slice(0, 2048))}`));
+                }
             } catch (completeError) {
                 if (completeError.code !== 'GENERATION_JOB_LEASE_CONFLICT') {
                     console.error(`[Multihog] Failed to record ${label} job error.`, completeError);

@@ -52,10 +52,20 @@ describe('committed Lorebook Agent prompt composer', () => {
     test('supplies canonical combat and party blocks only when committed mechanical state exists', () => {
         const result = compose({ currentMemo: '[COMBAT]\nSera: 12/12 HP\n[/COMBAT]\n[PARTY]\nSera: level 2\n[/PARTY]' });
         expect(result.system).toContain('## COMBAT PROFILE (mechanical stats provided this turn)');
+        expect(result.system).toContain('`record.fields["Combat Profile"]`');
         expect(result.mechanicalContext).toContain('## ACTIVE COMBAT STATE\n[COMBAT]');
         expect(result.mechanicalContext).toContain('Sera: 12/12 HP');
         expect(result.mechanicalContext).toContain('## PARTY MECHANICAL STATE');
         expect(compose().system).not.toContain('## COMBAT PROFILE (mechanical stats provided this turn)');
+    });
+
+    test('directs new records to structured fields, including older saved prompt examples', () => {
+        const result = compose({ routerSystemPromptTemplate: 'Example {"content": "[CORE]\\nSpecies: …\\n[/CORE]"}' });
+        expect(result.system).toContain('Example {"fields": {"Species": "Human"}}');
+        expect(result.system).toContain('For new NPC records, use the exact field names below as keys in record.fields');
+        expect(result.system).toContain('For a new location, put a short permanent description');
+        expect(result.system).not.toContain('The Description field inside the [[ ]] tags MUST start directly');
+        expect(result.system).not.toContain('New records may contain one complete CORE block');
     });
 
     test('manual policy and relationship fragments remain editable, disabled bars add no relationship guidance', () => {

@@ -14,7 +14,8 @@ describe('bounded cleanup mutation policy', () => {
     test('candidate thresholds ignore unmapped metadata and bound batch size', () => {
         const rows = [{ id: 'LOC:1', revision: 2, content: 'Small.' },
             { id: 'NPC:2', revision: 3, content: 'Visible'.repeat(1000) }];
-        expect(selectLorebookCleanupCandidates(rows, {})).toEqual([{ id: 'NPC:2', revision: 3 }]);
+        expect(selectLorebookCleanupCandidates(rows, {})).toEqual([{ id: 'LOC:1', revision: 2 }, { id: 'NPC:2', revision: 3 }]);
+        expect(selectLorebookCleanupCandidates(rows, { routerCleanupUseThreshold: true })).toEqual([{ id: 'NPC:2', revision: 3 }]);
         expect(selectLorebookCleanupCandidates(rows, {}, ['LOC:1'])).toEqual([{ id: 'LOC:1', revision: 2 }]);
         expect(() => selectLorebookCleanupCandidates(rows, {}, ['NPC:999'])).toThrow(expect.objectContaining({ code: 'LORE_SCOPE_CONFLICT' }));
         expect(() => selectLorebookCleanupCandidates(Array.from({ length: 257 }, (_, index) => ({ id: `NPC:${index}`, content: 'x' })),

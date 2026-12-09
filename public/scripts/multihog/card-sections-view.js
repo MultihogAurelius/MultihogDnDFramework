@@ -6,6 +6,13 @@ import { readCardSections } from './campaign-records-view.js';
 
 const substituteDisplayMacros = text => text ? substituteParams(text) : text;
 
+function chronicleLines(content) {
+    return content.split('\n').map(line => line.trim()).filter(line => line
+        && !/^\[ID:/i.test(line)
+        && !/^\[[^\]]+\]$/.test(line)
+        && !/^(?:Friendship\/Rapport|Affection\/Interest):/i.test(line));
+}
+
 const parseNpcSections = (content, isPC = false) => {
     const sections = { core: {}, dynamic: [] };
     if (!content) return sections;
@@ -74,14 +81,7 @@ const parseNpcSections = (content, isPC = false) => {
         }
     }
 
-    const dynamicLines = dynamicContent.split('\n');
-    for (const line of dynamicLines) {
-        const trimmed = line.trim();
-        if (!trimmed || /^\[ID:/i.test(trimmed) || /^Friendship\/Rapport:/i.test(trimmed) || /^Affection\/Interest:/i.test(trimmed)) continue;
-        const timestampOnlyRegex = /^\[[^\]]+\]\s*$/;
-        if (timestampOnlyRegex.test(trimmed)) continue;
-        sections.dynamic.push(trimmed);
-    }
+    sections.dynamic = chronicleLines(dynamicContent);
     return sections;
 };
 
@@ -94,10 +94,15 @@ const sectionIcons = {
 };
 
 export const renderSectionsHtml = (rawContent, isPC = false, options = {}) => {
-    const parsed = parseNpcSections(stripDungeonMapSection(rawContent), isPC);
+    const content = stripDungeonMapSection(rawContent);
+    const storedFields = options.fields || [];
+    const parsed = storedFields.length ? null : parseNpcSections(content, isPC);
+    const coreEntries = parsed ? Object.entries(parsed.core) : storedFields
+        .filter(({ key }) => !/^(?:Friendship\/Rapport|Affection\/Interest)$/i.test(key))
+        .map(({ key, value }) => [key, value.split('\n')]);
+    const dynamic = parsed ? parsed.dynamic : chronicleLines(content);
     const customSecs = readCardSections(isPC);
     let html = '';
-    const coreEntries = Object.entries(parsed.core);
     if (coreEntries.length > 0) {
         html += `<div style="font-size:11px;font-weight:bold;color:rgba(255,255,255,0.4);text-transform:uppercase;letter-spacing:1.5px;margin-bottom:14px;border-bottom:1px solid rgba(255,255,255,0.1);padding-bottom:4px;">🛡️ Core Identity</div>`;
         for (const [name, lines] of coreEntries) {
@@ -124,10 +129,10 @@ export const renderSectionsHtml = (rawContent, isPC = false, options = {}) => {
                 </div>`;
         }
     }
-    if (!options.omitDynamic && parsed.dynamic.length > 0) {
+    if (!options.omitDynamic && dynamic.length > 0) {
         html += `<div style="font-size:11px;font-weight:bold;color:rgba(255,255,255,0.4);text-transform:uppercase;letter-spacing:1.5px;margin-top:24px;margin-bottom:14px;border-bottom:1px solid rgba(255,255,255,0.1);padding-bottom:4px;">📖 Campaign History &amp; Dynamic Lore</div>`;
         html += `<div style="font-size:14px;line-height:1.6;color:var(--SmartThemeBodyColor, inherit);padding:4px 0 4px 10px;">`;
-        html += parsed.dynamic.map(line => {
+        html += dynamic.map(line => {
             const match = line.match(/^(\[.+?\])\s*(.*)/);
             if (match) {
                 return `<div style="margin-bottom:8px;"><span style="color:#d4a940;font-weight:bold;font-family:monospace;font-size:12px;background:rgba(212,169,64,0.1);padding:2px 6px;border-radius:4px;margin-right:6px;">${escapeHtml(match[1])}</span><span>${escapeHtmlWithColor(substituteDisplayMacros(match[2]))}</span></div>`;

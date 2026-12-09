@@ -9,7 +9,7 @@ export function validateManualArchitectOptions(value = {}) {
     if (!value || typeof value !== 'object' || Array.isArray(value)
         || Object.keys(value).some(key => ![...fields, ...referenceFields, 'mode', 'siteId', 'instruction'].includes(key))) invalid();
     const mode = value.mode === undefined ? 'create' : value.mode;
-    if (!['create', 'infer'].includes(mode)
+    if (!['create', 'infer', 'current'].includes(mode)
         || (value.requireNew !== undefined && typeof value.requireNew !== 'boolean')
         || (value.locationKeys !== undefined && (!Array.isArray(value.locationKeys) || value.locationKeys.length > 6
             || value.locationKeys.some(key => typeof key !== 'string' || !key.trim())))
@@ -20,11 +20,13 @@ export function validateManualArchitectOptions(value = {}) {
         || (value.referenceCharacterIds !== undefined && (!Array.isArray(value.referenceCharacterIds) || value.referenceCharacterIds.length > 32
             || value.referenceCharacterIds.some(id => typeof id !== 'string'
                 || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id))))) invalid();
-    if (mode === 'infer') {
-        if (Object.keys(value).some(key => !['mode', 'site', 'siteId', 'instruction', 'kind', ...referenceFields].includes(key))
-            || (value.siteId !== undefined && (typeof value.siteId !== 'string' || !/^LOC:[1-9]\d*$/.test(value.siteId)))
-            || (!value.siteId && (typeof value.site !== 'string' || !value.site.trim()))
-            || (value.site !== undefined && (typeof value.site !== 'string' || !value.site.trim()))
+    if (mode === 'infer' || mode === 'current') {
+        const allowed = mode === 'current'
+            ? ['mode', 'instruction', 'lookback', 'referenceBookIds', 'referenceCharacterIds']
+            : ['mode', 'site', 'siteId', 'instruction', 'kind', ...referenceFields];
+        if (Object.keys(value).some(key => !allowed.includes(key))
+            || (mode === 'infer' && (!value.siteId || value.site !== undefined)
+                && (typeof value.site !== 'string' || !value.site.trim()))
             || (value.instruction !== undefined && typeof value.instruction !== 'string')
             || (value.kind !== undefined && !['DUNGEON', 'SETTLEMENT', 'INTERIOR'].includes(value.kind))
             || Buffer.byteLength(JSON.stringify(value)) > 64 * 1024) invalid();

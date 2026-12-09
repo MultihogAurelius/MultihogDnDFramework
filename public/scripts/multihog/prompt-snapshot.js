@@ -360,20 +360,57 @@ function lastUserIndex(messages) {
 }
 
 function chatMessages(snapshot, resolveMedia) {
-    return (snapshot.chat?.messages || []).map(message => {
+    const out = [];
+    for (const message of snapshot.chat?.messages || []) {
         const payload = asObject(message.payload || message);
-        if (snapshot.mode === 'continue' && message.id === snapshot.targetMessageId && typeof snapshot.continuationPrefix === 'string') {
-            return { ...payload, mes: snapshot.continuationPrefix };
+        if (payload.is_system && Array.isArray(payload.extra?.tool_invocations)) {
+            const invocations = payload.extra.tool_invocations.filter(item => item && item.name);
+            if (!invocations.length) continue;
+            let content = '';
+            if (out.length && out.at(-1)._isToolIntermediary) {
+                content = out.pop().content;
+            }
+            out.push({
+                role: 'assistant',
+                content,
+                tool_calls: invocations.map(inv => ({
+                    id: String(inv.id || inv.name || ''),
+                    type: 'function',
+                    function: {
+                        name: String(inv.name || ''),
+                        arguments: typeof inv.parameters === 'string'
+                            ? inv.parameters
+                            : JSON.stringify(inv.parameters ?? {}),
+                    },
+                })),
+            });
+            for (const inv of invocations) {
+                out.push({
+                    role: 'tool',
+                    tool_call_id: String(inv.id || inv.name || ''),
+                    content: typeof inv.result === 'string'
+                        ? (inv.result || '[No content]')
+                        : JSON.stringify(inv.result ?? '[No content]'),
+                });
+            }
+            continue;
         }
-        const media = resolveMedia?.(message.promptMedia || message.promptImages) || [];
-        return { ...payload, media, mes: [payload.mes, message.attachmentText].filter(Boolean).join('\n\n') };
-    })
-        .filter(payload => text(payload.mes) || payload.is_user)
-        .map(payload => ({
-            role: payload.is_user ? 'user' : (payload.is_system ? 'system' : 'assistant'),
-            content: String(payload.mes || ''),
-            ...(payload.media?.length ? { media: payload.media } : {}),
-        }));
+        const adjusted = (snapshot.mode === 'continue' && message.id === snapshot.targetMessageId && typeof snapshot.continuationPrefix === 'string')
+            ? { ...payload, mes: snapshot.continuationPrefix }
+            : {
+                ...payload,
+                media: resolveMedia?.(message.promptMedia || message.promptImages) || [],
+                mes: [payload.mes, message.attachmentText].filter(Boolean).join('\n\n'),
+            };
+        if (!text(adjusted.mes) && !adjusted.is_user) continue;
+        out.push({
+            role: adjusted.is_user ? 'user' : (adjusted.is_system ? 'system' : 'assistant'),
+            content: String(adjusted.mes || ''),
+            ...(adjusted.media?.length ? { media: adjusted.media } : {}),
+            ...(payload.extra?.is_tool_intermediary ? { _isToolIntermediary: true } : {}),
+        });
+    }
+    return out.map(({ _isToolIntermediary, ...entry }) => entry);
 }
 
 function joinContents(items) {
@@ -411,7 +448,7 @@ export function composeNarratorMessages(promptSnapshot, options = {}) {
             content: `${joinContents(userCore)}\n\n### CURRENT USER INPUT\n[Continue the narrative]`,
         });
     }
-    messages.push(...history.filter(message => text(message.content) || message.media?.length).map(({ media, ...message }) =>
+    messages.push(...history.filter(message => text(message.content) || message.media?.length || message.tool_calls?.length).map(({ media, ...message }) =>
         media?.length ? { ...message, content: [...(message.content ? [{ type: 'text', text: message.content }] : []), ...media] } : message));
     if (postHistory.length) messages.push({ role: 'system', content: joinContents(postHistory) });
     if (snapshot.mode === 'continue') messages.push({ role: 'user',

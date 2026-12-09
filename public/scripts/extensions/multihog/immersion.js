@@ -3,8 +3,8 @@ import { chat } from '../../../script.js';
 import { normalizeLocationPath, resolveLocationImageWithMeta, getLinkedPlayerCharacter, isLocationImageGenerating, resolvePortraitSrcForPlayerCharacter } from './portraits.js';
 import { resolvePortraitDisplaySrc, lookupCustomPortraitSrc } from './portrait-storage.js';
 import { formatLocationBreadcrumb } from './location-resolver.js';
-import { readPresentSceneNpcs } from '../../multihog/campaign-lore-views.js';
-import { resolveDungeonMapForLocation, resolveDungeonMapFromHistorySnapshot, stripDungeonMapSection } from './dungeon-reality.js';
+import { readCampaignMaps, readPresentSceneNpcs } from '../../multihog/campaign-lore-views.js';
+import { pickActiveSiteForLocation, resolveDungeonMapForLocation, resolveDungeonMapFromHistorySnapshot, stripDungeonMapSection } from './dungeon-reality.js';
 import { buildDungeonMapGraph, renderDungeonMapEmbedHtml } from './dungeon-map-graph.js';
 import { isDungeonMapDetached, isDungeonMapRevealAll } from './src/ui/panel/dungeon-map-panel.js';
 import { isLocationMappingEnabled } from './src/state/section-enabled.js';
@@ -121,7 +121,17 @@ export async function buildImmersionSceneState() {
             if (overlay) {
                 dungeonMap = resolveDungeonMapFromHistorySnapshot(overlay, rawLocationText || resolvedPath);
             } else {
-                dungeonMap = resolveDungeonMapForLocation(entries, resolvedPath || rawLocationText);
+                const { sites } = await readCampaignMaps();
+                assertCurrent();
+                const active = pickActiveSiteForLocation(sites || [], resolvedPath || rawLocationText);
+                dungeonMap = active?.document
+                    ? {
+                        siteRoot: active.siteRoot || active.document.site,
+                        document: active.document,
+                        entryId: active.entryId || '',
+                        bookName: active.book || '',
+                    }
+                    : resolveDungeonMapForLocation(entries, resolvedPath || rawLocationText);
             }
         } catch (err) {
             console.error('[RPG Tracker] dungeon map scene resolve failed:', err);

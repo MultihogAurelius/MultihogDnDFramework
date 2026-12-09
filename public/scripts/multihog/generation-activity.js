@@ -33,7 +33,7 @@ export function describeGenerationActivity(activity) {
     }[activity.source] || [];
     if (!stages || !Object.hasOwn(stages, activity.stage)) return null;
     const [type, content] = stages[activity.stage];
-    return { label, terminalSource, type, content };
+    return { source: activity.source, label, terminalSource, type, content };
 }
 
 export function latestRunningActivity(run) {

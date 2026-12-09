@@ -121,11 +121,20 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
     const onboardingRollNameBtn = /** @type {HTMLButtonElement|null} */ (el.querySelector('#rt-onboarding-roll-name'));
     const onboardingRolledName = /** @type {HTMLInputElement|null} */ (el.querySelector('#rt-onboarding-rolled-name'));
     const onboardingNameHint = /** @type {HTMLElement|null} */ (el.querySelector('#rt-onboarding-name-hint'));
-    let selectedOnboardingName = '';
+    let selectedOnboardingName = onboardingRolledName?.value?.trim() || '';
 
     const setNameRequiredButtonsEnabled = (enabled) => {
         el.querySelectorAll('.rt-random-char-btn[data-name-required="true"]').forEach(button => {
-            /** @type {HTMLButtonElement} */ (button).disabled = !enabled;
+            const btnEl = /** @type {HTMLButtonElement} */ (button);
+            btnEl.disabled = !enabled;
+            btnEl.title = enabled ? '' : 'Roll or enter a character name above before using Custom';
+        });
+    };
+    const setOnboardingButtonsBusy = (busy) => {
+        el.querySelectorAll('.rt-random-char-btn').forEach(button => {
+            const btnEl = /** @type {HTMLButtonElement} */ (button);
+            btnEl.classList.toggle('is-busy', busy);
+            btnEl.disabled = busy ? true : (btnEl.dataset.nameRequired === 'true' ? !selectedOnboardingName : false);
         });
     };
     const clearOnboardingName = () => {
@@ -134,6 +143,12 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
         if (onboardingNameHint) onboardingNameHint.textContent = 'Roll a genre-matched name before using Custom.';
         setNameRequiredButtonsEnabled(false);
     };
+    if (selectedOnboardingName) {
+        if (onboardingNameHint) onboardingNameHint.textContent = 'Name ready — edit, reroll, or choose Custom.';
+        setNameRequiredButtonsEnabled(true);
+    } else {
+        setNameRequiredButtonsEnabled(false);
+    }
 
     bindOnboardingPreferences(el, { onGenreChanged: clearOnboardingName });
     onboardingRollNameBtn?.addEventListener('click', (event) => {
@@ -344,7 +359,7 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
                     toastr['warning']('Please enter custom setting/character instructions first.', 'RPG Tracker');
                     return;
                 }
-                el.querySelectorAll('.rt-random-char-btn').forEach(b => b.disabled = true);
+                setOnboardingButtonsBusy(true);
                 btn.textContent = labels.custom;
                 let customPrompt = noLevel
                     ? `${levelPrefix} Generate a character based entirely on these custom instructions: "${customInstructions}".${selectedNameInstruction} Output ${_blockListStr} blocks${_hasSpells ? " (and [SPELLS] if appropriate for the class, using 'Cantrips:' for level 0 spells)" : ''}. Adapt all attributes, skills, saves, descriptions, and gear to match the setting and instructions perfectly — do not invent a numeric level.${CHARACTER_FORMAT_HINT}${xpHint}${TIME_FORMAT_HINT}${magicGearHint}`
@@ -358,7 +373,7 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
                         session: setupSession, connectionSettings: getCharacterCreationConnectionSettings(),
                     });
                 } finally {
-                    el.querySelectorAll('.rt-random-char-btn').forEach(b => b.disabled = false);
+                    setOnboardingButtonsBusy(false);
                     btn.textContent = '⚙️ Custom';
                 }
                 return;
@@ -376,7 +391,7 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
                     return;
                 }
                 const { name: personaName, description: resolvedPersona } = persona;
-                el.querySelectorAll('.rt-random-char-btn').forEach(b => b.disabled = true);
+                setOnboardingButtonsBusy(true);
                 btn.textContent = labels.persona;
                 const nameClause = personaName
                     ? ` The character's name MUST be "${personaName}" (the active persona name).`
@@ -388,16 +403,21 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
                     personaPrompt += `\n\nAdditional setting/instruction constraints: ${customInstructions}. Adapt the name, attributes, description, gear, and spells (if any) to match this setting/instruction perfectly.`;
                 }
                 const personaHints = `\n\n--- PLAYER PREFERENCES & HINTS ---\nSource: the previously active SillyTavern persona.${customInstructions ? `\nAdditional: ${customInstructions}` : ''}\n`;
-                await runOnboardingCharacter(el, personaPrompt + combatSkillHint, personaHints, {
-                    session: setupSession,
-                    connectionSettings: getCharacterCreationConnectionSettings(),
-                    preserveActivePersona: true,
-                    preferredName: personaName,
-                });
+                try {
+                    await runOnboardingCharacter(el, personaPrompt + combatSkillHint, personaHints, {
+                        session: setupSession,
+                        connectionSettings: getCharacterCreationConnectionSettings(),
+                        preserveActivePersona: true,
+                        preferredName: personaName,
+                    });
+                } finally {
+                    setOnboardingButtonsBusy(false);
+                    btn.textContent = '🎭 Persona';
+                }
                 return;
             }
 
-            el.querySelectorAll('.rt-random-char-btn').forEach(b => b.disabled = true);
+            setOnboardingButtonsBusy(true);
             btn.textContent = labels[archetype] || '🎲 Rolling...';
             let promptText = prompts[archetype] + selectedNameInstruction;
             if (customInstructions) {
@@ -411,13 +431,13 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
                     session: setupSession, connectionSettings: getCharacterCreationConnectionSettings(),
                 });
             } finally {
-                el.querySelectorAll('.rt-random-char-btn').forEach(b => b.disabled = false);
+                setOnboardingButtonsBusy(false);
             }
             } catch (error) {
                 console.error('[Multihog] Onboarding failed:', error);
                 if (el.isConnected) toastr.error(error.message, 'Character setup failed');
             } finally {
-                el.querySelectorAll('.rt-random-char-btn').forEach(button => { button.disabled = false; });
+                setOnboardingButtonsBusy(false);
             }
         });
     });
@@ -710,9 +730,10 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
         const actorId = owner?.dataset.actorId;
         const kind = owner?.dataset.visualKind;
         const capture = () => {
-            if (kind === 'actor' && !actorId) throw new Error('Save this roster before editing its portrait.');
-            return capturePortraitReferenceEditor(entityName, actorId ? { kind: 'actor', actorId }
-                : kind === 'player' ? { kind: 'player' } : null);
+            const selector = actorId ? { kind: 'actor', actorId }
+                : kind === 'player' ? { kind: 'player' }
+                    : { kind: 'character', label: entityName };
+            return capturePortraitReferenceEditor(entityName, selector);
         };
 
         const localApply = async (editor, src) => {
@@ -768,7 +789,6 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
         container.addEventListener('click', async (e) => {
             e.stopPropagation();
             try {
-                if (kind === 'actor' && !actorId) throw new Error('Save this roster before editing its portrait.');
                 await showPortraitSettingsMenu(entityName, refresh, null, { actorId, kind });
             } catch (error) { toastr['error'](error.message, 'Multihog'); }
         });

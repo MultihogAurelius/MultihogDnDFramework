@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const fixture = vi.hoisted(() => ({ popup: null, editor: null, view: {}, relationship: null,
-    refresh: vi.fn(async () => {}), tracker: vi.fn(), discard: vi.fn(), bindRelationship: vi.fn(), current: vi.fn() }));
+    refresh: vi.fn(async () => {}), tracker: vi.fn(), discard: vi.fn(), bindRelationship: vi.fn(), current: vi.fn(),
+    renderSections: vi.fn(text => text) }));
 vi.mock('../../../popup.js', () => ({ POPUP_TYPE: { TEXT: 1 }, Popup: class {
     constructor() { fixture.popup = this; } async show() {}
 } }));
@@ -20,7 +21,7 @@ vi.mock('../portrait-storage.js', () => ({ lookupCustomPortraitSrc: () => '' }))
 vi.mock('../../../multihog/visual-settings-dialogs.js', () => ({ showPortraitSettingsMenu: vi.fn() }));
 vi.mock('../../../multihog/tracker-view.js', () => ({ refreshRenderedView: fixture.tracker }));
 vi.mock('../../../multihog/agent-view-refresh.js', () => ({ refreshAgentManifestNow: fixture.refresh }));
-vi.mock('../../../multihog/card-sections-view.js', () => ({ renderSectionsHtml: text => text }));
+vi.mock('../../../multihog/card-sections-view.js', () => ({ renderSectionsHtml: fixture.renderSections }));
 vi.mock('../../../multihog/campaign-card-library.js', () => ({ saveCampaignNpcToLibrary: vi.fn() }));
 import { showNpcDetail } from '../../../multihog/npc-detail-dialog.js';
 
@@ -46,6 +47,12 @@ describe('direct NPC dialog owner', () => {
     it('rejects stale scoped cards before opening', async () => {
         fixture.current.mockReturnValue(false); await showNpcDetail(entry);
         expect(fixture.popup).toBeNull(); expect(fixture.editor.assertCurrent).not.toHaveBeenCalled();
+    });
+    it('passes the inspected structured fields to the card for a field-only NPC', async () => {
+        entry.content = '';
+        entry.fields = [{ key: 'Body', value: 'Pale eyes.' }];
+        await showNpcDetail({ id: entry.id, fields: [{ key: 'Body', value: 'Stale content.' }] });
+        expect(fixture.renderSections).toHaveBeenCalledWith('', false, { fields: entry.fields });
     });
     it('awaits Close and clears only the acknowledged chat/entry draft', async () => {
         let resolve; fixture.editor.saveContent.mockImplementation(() => new Promise(done => { resolve = done; }));

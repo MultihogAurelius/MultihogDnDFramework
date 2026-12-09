@@ -34,7 +34,8 @@ export async function readSceneLocation(rawText, { readSelection = readCampaignL
         return selected.map(row => row.id);
     });
     const row = result.rows.find(item => item.id === locationId);
-    return { resolvedPath, locationId, locationContent: stripDungeonMapSection(row?.entry.content || ''),
+    const visibleContent = [row?.renderedCore || '', stripDungeonMapSection(row?.entry.content || '')].filter(Boolean).join('\n\n');
+    return { resolvedPath, locationId, locationContent: visibleContent,
         entries: Object.fromEntries(result.rows.map(item => [item.id, item.entry])) };
 }
 
@@ -52,6 +53,7 @@ export async function readSceneLocationByPath(path, { readSelection = readCampai
     if (!row) return null;
     const state = result.state;
     return { id: row.id, book: row.book, label: row.entry.comment, keys: row.entry.key || [],
-        content: stripDungeonMapSection(row.entry.content || ''),
+        fields: row.fields || [], renderedCore: row.renderedCore || '',
+        content: [row.renderedCore || '', stripDungeonMapSection(row.entry.content || '')].filter(Boolean).join('\n\n'),
         is_active: [...(state.activeRouterKeys || []), ...(state.activeWorldKeys || []), ...(state.pinnedRouterKeys || [])].includes(row.id) };
 }

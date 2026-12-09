@@ -12,6 +12,7 @@ import { getChatIdentity, getChatViewSignal } from '../../../../../chat-state-cl
 import { readVisualState } from '../../../../../multihog/visual-state.js';
 import { readSceneViewState } from '../../../../../multihog/scene-state.js';
 import { readCampaignRecordsView, readNpcRelationshipView, readNpcRelationship, readLocationMappingPreferences } from '../../../../../multihog/campaign-records-view.js';
+import { readCampaignMaps } from '../../../../../multihog/campaign-lore-views.js';
 import { showLocationDisplaySettings } from '../../../../../multihog/location-display-settings.js';
 import { showNpcCardSettings } from '../../../../../multihog/npc-card-settings.js';
 import { showLocationDetail } from '../../../../../multihog/location-detail-dialog.js';
@@ -59,12 +60,28 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
 
         const openDungeonMapPopup = async (item) => {
             if (!isLocationMappingEnabled(readLocationMappingPreferences())) return;
-            const map = extractDungeonMapSection(item?.content);
-            if (!map) return;
-            const mapDocument = parseDungeonMapDocument(map, item.label || '').document;
+            let mapDocument = null;
+            let siteLabel = item?.path || item?.label || 'Dungeon Map';
+            const embedded = extractDungeonMapSection(item?.content);
+            if (embedded) {
+                mapDocument = parseDungeonMapDocument(embedded, siteLabel).document;
+            } else if (item?.id) {
+                try {
+                    const { sites } = await readCampaignMaps();
+                    const match = (sites || []).find(site => site.entryId === item.id);
+                    if (match?.document) {
+                        mapDocument = match.document;
+                        siteLabel = match.siteRoot || mapDocument.site || siteLabel;
+                    }
+                } catch (error) {
+                    toastr.error(error?.message || 'Could not load that map.', 'Lorebook Agent');
+                    return;
+                }
+            }
+            if (!mapDocument) return;
             await openDungeonMapReadablePopup(mapDocument, {
                 siteId: item.id,
-                siteLabel: mapDocument.site || item.label || 'Dungeon Map',
+                siteLabel: mapDocument.site || siteLabel,
             });
         };
 
@@ -105,13 +122,14 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
                 keysRead.textContent = '[' + item.keys.join(', ') + ']';
                 const raw = stripDungeonMapSection(item.content || '');
                 const coreMatch = raw.match(/\[CORE\]([\s\S]*?)\[\/CORE\]/i);
+                const coreText = (item.renderedCore || coreMatch?.[1] || '').trim();
                 const dynamic = sanitizeLorebookRecordContent(
                     raw.replace(/\[CORE\][\s\S]*?\[\/CORE\]/gi, '').trim()
                 );
 
-                if (!isNpcEntry && coreMatch) {
+                if (!isNpcEntry && coreText) {
                     coreRead.style.display = 'block';
-                    coreRead.innerHTML = `<div class="rt-agent-core-label">Permanent</div><div class="rt-agent-core-text">${escapeHtmlWithColor(substituteDisplayMacros(coreMatch[1].trim()))}</div>`;
+                    coreRead.innerHTML = `<div class="rt-agent-core-label">Permanent</div><div class="rt-agent-core-text">${escapeHtmlWithColor(substituteDisplayMacros(coreText))}</div>`;
                 } else {
                     coreRead.style.display = 'none';
                     coreRead.innerHTML = '';
@@ -123,7 +141,7 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
                 } else if (dynamic) {
                     contentRead.textContent = substituteDisplayMacros(dynamic);
                     contentRead.style.display = 'block';
-                } else if (coreMatch) {
+                } else if (coreText) {
                     contentRead.style.display = 'none';
                 } else {
                     contentRead.textContent = substituteDisplayMacros(raw) || '(Empty)';
@@ -555,7 +573,7 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
                             ${isNpcBook ? '<button type="button" class="rt-npc-manager-btn" title="NPC/PC Manager — library, add to story, import/export"><i class="fa-solid fa-users-gear"></i> NPC/PC Manager</button>' : ''}
                             ${isNpcBook ? '<button class="rt-npc-settings-btn" title="NPC and PC Card Settings" style="background:none;border:none;cursor:pointer;font-size:11px;opacity:0.5;padding:0;margin:0;width:14px;height:14px;display:inline-flex;align-items:center;justify-content:center;color:var(--rt-text-muted);flex-shrink:0;line-height:1;" onclick="event.stopPropagation()">⚙️</button>' : ''}
                             ${isLocBook ? '<button type="button" class="rt-loc-maps-guide-btn" title="Learn how Persistent Maps work"><i class="fa-solid fa-circle-info"></i> Maps Guide</button>' : ''}
-                            ${isLocBook && dungeonRealityEnabled ? '<button type="button" class="rt-loc-add-mapped-btn" title="Create a new location root and generate its private map"><i class="fa-solid fa-plus"></i> Add Mapped Location</button>' : ''}
+                            ${isLocBook && dungeonRealityEnabled ? '<button type="button" class="rt-loc-add-mapped-btn" title="Map the current location or a location you name"><i class="fa-solid fa-plus"></i> Add Mapped Location</button>' : ''}
                             ${isLocBook ? '<button class="rt-loc-settings-btn" title="Location Settings" style="background:none;border:none;cursor:pointer;font-size:11px;opacity:0.5;padding:0;margin:0;width:14px;height:14px;display:inline-flex;align-items:center;justify-content:center;color:var(--rt-text-muted);flex-shrink:0;line-height:1;" onclick="event.stopPropagation()">⚙️</button>' : ''}
                         `;
 
@@ -729,7 +747,7 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
 
                                 for (const item of items) {
                                     const rel = parseRelationship ? parseRelationship(item.id) : { friendship: 0, affection: 0 };
-                                    const desc = getNpcDescription ? getNpcDescription(item.content) : '';
+                                    const desc = getNpcDescription ? getNpcDescription(item.renderedCore || item.content) : '';
                                     const portraitSrc = lookupCustomPortraitSrc(readVisualState(), item.label, undefined, item.id);
                                     const isDirty = manifestDrafts.has(item);
 
@@ -1139,7 +1157,8 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
                                     const isWorldBook = bookNameLower.endsWith('_world') || bookNameLower === 'world';
 
                                     if (node.item) {
-                                        const entryTokens = Math.round(stripDungeonMapSection(node.item.content || '').length / 4);
+                                        const visibleText = [node.item.renderedCore || '', stripDungeonMapSection(node.item.content || '')].filter(Boolean).join('\n\n');
+                                        const entryTokens = Math.round(visibleText.length / 4);
                                         tokensHtml = `<span style="font-size:8px; opacity:0.5; color:var(--rt-text-muted); margin-right:5px; flex-shrink:0; background:rgba(255,255,255,0.06); padding:1px 4px; border-radius:4px;" title="Estimated tokens">${entryTokens}t</span>`;
                                         if (isNpcBook) {
                                             viewNpcHtml = `<button class="rt-agent-entry-view-npc" data-id="${node.item.id}" style="background:rgba(212,169,64,0.12); border:1px solid rgba(212,169,64,0.35); border-radius:3px; color:#d4a940; cursor:pointer; font-size:10px; padding:1px 5px; flex-shrink:0; line-height:1.2;" title="View NPC CORE card"><i class="fa-solid fa-address-card"></i></button>`;

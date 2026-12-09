@@ -153,6 +153,7 @@ export const power_user = {
     sort_order: 'asc',
     sort_rule: null,
     font_scale: 1,
+    ui_font_scale: 0.9,
     blur_strength: 10,
     shadow_width: 2,
 
@@ -1184,6 +1185,21 @@ function applyFontScale(type) {
     $('#font_scale').val(power_user.font_scale);
 }
 
+function applyUiFontScale(type) {
+    const scale = Number.isFinite(Number(power_user.ui_font_scale)) ? Number(power_user.ui_font_scale) : 0.9;
+    power_user.ui_font_scale = scale;
+    if (type === 'forced') {
+        document.documentElement.style.setProperty('--uiFontScale', String(scale));
+    } else {
+        $('#ui_font_scale').off('mouseup touchend').on('mouseup touchend', () => {
+            document.documentElement.style.setProperty('--uiFontScale', String(power_user.ui_font_scale));
+        });
+    }
+
+    $('#ui_font_scale_counter').val(scale);
+    $('#ui_font_scale').val(scale);
+}
+
 /**
  * Checks if the chat needs to be reloaded to apply media display settings.
  * @returns {boolean} True if the chat needs reload to apply media display settings
@@ -1264,6 +1280,12 @@ function applyTheme(name) {
             key: 'font_scale',
             action: () => {
                 applyFontScale('forced');
+            },
+        },
+        {
+            key: 'ui_font_scale',
+            action: () => {
+                applyUiFontScale('forced');
             },
         },
         {
@@ -1475,6 +1497,7 @@ async function showDebugMenu() {
 export function applyPowerUserSettings() {
     switchUiMode();
     applyFontScale('forced');
+    applyUiFontScale('forced');
     applyThemeColor();
     applyChatWidth('forced');
     applyAvatarStyle();
@@ -1758,6 +1781,9 @@ export async function loadPowerUserSettings(settings, data) {
 
     $('#font_scale').val(power_user.font_scale);
     $('#font_scale_counter').val(power_user.font_scale);
+
+    $('#ui_font_scale').val(power_user.ui_font_scale);
+    $('#ui_font_scale_counter').val(power_user.ui_font_scale);
 
     $('#blur_strength').val(power_user.blur_strength);
     $('#blur_strength_counter').val(power_user.blur_strength);
@@ -2548,6 +2574,7 @@ export function getThemeObject(name) {
         shadow_width: power_user.shadow_width,
         border_color: power_user.border_color,
         font_scale: power_user.font_scale,
+        ui_font_scale: power_user.ui_font_scale,
         fast_ui_mode: power_user.fast_ui_mode,
         waifuMode: power_user.waifuMode,
         avatar_style: power_user.avatar_style,
@@ -3434,6 +3461,14 @@ jQuery(() => {
         power_user.font_scale = Number($(this).val());
         $('#font_scale_counter').val(power_user.font_scale);
         applyFontScale(applyMode);
+        saveSettingsDebounced();
+    });
+
+    $('input[name="ui_font_scale"]').on('input', async function (e, data) {
+        const applyMode = data?.forced ? 'forced' : 'normal';
+        power_user.ui_font_scale = Number($(this).val());
+        $('#ui_font_scale_counter').val(power_user.ui_font_scale);
+        applyUiFontScale(applyMode);
         saveSettingsDebounced();
     });
 

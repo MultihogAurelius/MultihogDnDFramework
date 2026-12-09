@@ -1,4 +1,4 @@
-import { expect, test } from '@jest/globals';
+import { expect, jest, test } from '@jest/globals';
 import { stripVTControlCharacters } from 'node:util';
 import { buildProviderRequest, createProviderDispatcher, formatProviderRequestTrace, providerRequestTrace, PROVIDER_CHAT_URLS, resolveGenerationSecrets } from '../src/multihog/provider-dispatch.js';
 
@@ -136,6 +136,33 @@ test('terminal traces render actual line breaks and retain redacted message meta
     expect(output).toContain('"temperature": 0.5');
     expect(output).toContain('[inline media omitted]');
     expect(output).not.toMatch(/test-key|fixture-bytes/);
+});
+
+test.each([false, true])('terminal summarizes requests and prints model output and tool arguments (stream=%s)', async stream => {
+    const request = { ...requestInput(), stream, purpose: 'lorebook-agent', jobId: 'lore-job' };
+    const message = { content: 'Found test-key.\nReady.\u001b[2J', tool_calls: [
+        { id: 'tool-1', index: 0, function: { name: 'commit', arguments: '{"content":"test-key"}' } },
+    ] };
+    const payload = JSON.stringify({ choices: [{ [stream ? 'delta' : 'message']: message, finish_reason: 'tool_calls' }] });
+    const dispatcher = createProviderDispatcher({ logProviderTraffic: true,
+        fetchImpl: async () => new Response(stream ? `data: ${payload}\n\n` : payload) });
+    const info = jest.spyOn(console, 'info').mockImplementation(() => {});
+    try {
+        const events = [];
+        for await (const event of dispatcher.dispatch(request)) events.push(event);
+        expect(events.at(-1)).toEqual({ type: 'done', finishReason: 'tool_calls' });
+        expect(info).toHaveBeenCalledTimes(2);
+        const [requestLog, responseLog] = info.mock.calls.map(([line]) => stripVTControlCharacters(line));
+        expect(requestLog).toContain('lorebook-agent provider request (openai/test');
+        expect(requestLog).not.toContain('Hello.');
+        const requestId = /request ([\da-f-]+)/.exec(requestLog)?.[1];
+        expect(responseLog).toContain(`lorebook-agent provider response (request ${requestId}, job lore-job, finish tool_calls)`);
+        expect(responseLog).toContain('commit (tool-1)\n{"content":"[redacted]"}');
+        expect(responseLog).toContain('Found [redacted].\nReady.\\u001b[2J');
+        expect(responseLog).not.toContain('test-key');
+    } finally {
+        info.mockRestore();
+    }
 });
 
 test('redacts credential echoes across SSE frames without buffering ordinary prose', async () => {

@@ -65,13 +65,13 @@ describe('committed campaign map and scene-presence reads', () => {
         lore.saveScopeState({ scopeId: next.chatId, expectedRevision: 1, mutationId: 'updated', state: { routerLog: [{ record: [`${sera} (updated)`] }] } });
         expect(state.readPresentSceneNpcs({ chatId: next.chatId }).entries[0].id).toBe(sera);
     });
-    test('hidden-output preference and summary exclusion use committed configuration and message metadata', () => {
+    test('hidden narrator messages are included by default and the saved opt-out still excludes them', () => {
         const next = scenario([{ is_user: false, mes: 'Sera Venn waits.' }, { is_user: false, is_hidden: true, mes: 'Torvin Grey waits.' },
             { is_user: false, mes: 'Irrelevant summary', extra: { summary: true } }]);
-        expect(state.readPresentSceneNpcs({ chatId: next.chatId }).entries.map(row => row.id)).toEqual([sera]);
-        state.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config', expectedRevision: 0,
-            mutationId: 'hidden', operations: [{ type: 'set', path: 'routerIncludeHidden', value: true }] });
         expect(state.readPresentSceneNpcs({ chatId: next.chatId }).entries.map(row => row.id)).toEqual([torvin]);
+        state.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config', expectedRevision: 0,
+            mutationId: 'hidden', operations: [{ type: 'set', path: 'routerIncludeHidden', value: false }] });
+        expect(state.readPresentSceneNpcs({ chatId: next.chatId }).entries.map(row => row.id)).toEqual([sera]);
     });
     test('ambiguous mapped roots and missing campaigns fail instead of choosing arbitrary/global content', () => {
         expect(() => state.readCampaignMaps({ chatId: 'missing' })).toThrow(expect.objectContaining({ code: 'CHAT_NOT_FOUND' }));

@@ -12,11 +12,14 @@ import {
     findLatestDungeonLocation,
     formatDungeonMapForNarrator,
     getDungeonMessageText,
+    getLocationLeaf,
     normalizeMapSiteKind,
     normalizeMapSiteThreat,
     locationContainsSiteRoot,
     defaultMapSiteThreat,
     parseDungeonMapDocument,
+    pickActiveSiteForLocation,
+    splitLocationSegments,
     stripCapturedDungeonMapsFromPrompt,
     validateDungeonMapArchitecture,
 } from '../../public/scripts/extensions/multihog/dungeon-reality.js';
@@ -343,6 +346,7 @@ export async function executeManualArchitectJob(context) {
     const run = getJobGenerationRun(repository, job);
     const plan = run.promptSnapshot?.manualArchitect;
     if (!plan || !lore) throw new MultihogStateError('The queued Map Architect intent is unavailable.', 'MAP_ARCHITECT_PLAN_REQUIRED', 409);
+    const mapCurrentLocation = plan.args.mode === 'current';
     const loreChecks = { expectedScopeRevision: plan.scopeRevision, expectedScopeBookIds: plan.bookIds,
         expectedBookRevisions: plan.bookRevisions };
     const componentChecks = [{ component: MULTIHOG_COMPONENTS.TRACKER, expectedRevision: plan.trackerRevision }];
@@ -374,16 +378,19 @@ export async function executeManualArchitectJob(context) {
             'Persistent Maps is disabled. No map was generated or saved.', 'MAP_ARCHITECT_DISABLED', 409);
         const references = architectReferenceContext(lore, plan);
         let args = plan.args;
-        if (args.mode === 'infer') {
+        if (args.mode === 'infer' || mapCurrentLocation) {
             const loaded = loadArchitectSites(lore, plan.scopeId);
             const lookback = args.lookback ?? lookbackTurns(settings);
-            const story = recentStory(context.chats.getChat(run.chatId).messages, lookback, { sites: loaded.sites });
+            const { messages } = context.chats.getChat(run.chatId);
+            const story = recentStory(messages, lookback, { sites: loaded.sites });
+            const currentLocation = mapCurrentLocation ? findLatestDungeonLocation(messages) : '';
             renewLease(context);
             reportProgress('brief');
-            args = await inferArchitectBrief({ ...context, run }, { plan, story, references, lookback });
+            args = await inferArchitectBrief({ ...context, run }, { plan, story, references, lookback, currentLocation });
             verify();
         }
-        return await runCreateAreaMap(args, { ...context, run, reportProgress, completeMap: complete, referenceContext: references, manualCreation: true });
+        return await runCreateAreaMap(args, { ...context, run, reportProgress, completeMap: complete,
+            referenceContext: references, manualCreation: true, mapCurrentLocation });
     } catch (error) {
         context.signal?.throwIfAborted();
         if (error instanceof MultihogStateError) throw error;
@@ -430,8 +437,25 @@ async function runCreateAreaMap(rawArgs, context) {
         settings.routerCampaignPrefix ? `${settings.routerCampaignPrefix}_Locations` : 'Locations');
     const messages = chats?.getChat?.(run.chatId)?.messages || [];
     const currentLocation = findLatestDungeonLocation(messages);
-    const hostContext = resolveHostedCreationContext(loaded, context.manualCreation ? '' : currentLocation, args);
-    const entranceKnowledge = hostContext?.explicit || (context.manualCreation && !locationContainsSiteRoot(currentLocation, args.site))
+    let hostLocation = context.manualCreation ? '' : currentLocation;
+    if (context.mapCurrentLocation && currentLocation) {
+        const sites = Object.values(loaded.sites);
+        const mappedTarget = pickActiveSiteForLocation(
+            sites.filter(site => dungeonSiteRootsMatch(getLocationLeaf(site.siteRoot), args.site)), currentLocation);
+        if (mappedTarget) {
+            context.reportProgress?.('reuse');
+            return context.completeMap({ entryId: mappedTarget.entryId, created: false, existing: true, document: mappedTarget.document });
+        }
+        const active = pickActiveSiteForLocation(sites, currentLocation);
+        const segments = splitLocationSegments(currentLocation);
+        const targetIndex = segments.lastIndexOf(args.site);
+        if (active && targetIndex > 0 && locationContainsSiteRoot(segments.slice(0, targetIndex).join(' :: '), active.siteRoot)) {
+            hostLocation = currentLocation;
+        }
+    }
+    const hostContext = resolveHostedCreationContext(loaded, hostLocation, args);
+    const entranceKnowledge = hostContext?.explicit || (context.manualCreation && !context.mapCurrentLocation
+        && !locationContainsSiteRoot(currentLocation, args.site))
         ? 'UNREVEALED' : 'VISITED';
     const existing = findExistingArchitectSite(loaded.sites, args.site, hostContext);
     const includeManifest = resolveArchitectInclusions(include, loaded.sites, { kind: args.kind, existing, hostContext });

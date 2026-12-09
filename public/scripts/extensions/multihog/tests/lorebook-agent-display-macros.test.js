@@ -26,7 +26,7 @@ describe('display-time macro substitution ({{user}} etc.)', () => {
     });
 
     it('Lorebook Agent tree-view expanded entry (Permanent + campaign history) substitutes macros', () => {
-        expect(panelBuilderSource).toContain("coreRead.innerHTML = `<div class=\"rt-agent-core-label\">Permanent</div><div class=\"rt-agent-core-text\">${escapeHtmlWithColor(substituteDisplayMacros(coreMatch[1].trim()))}</div>`;");
+        expect(panelBuilderSource).toContain("coreRead.innerHTML = `<div class=\"rt-agent-core-label\">Permanent</div><div class=\"rt-agent-core-text\">${escapeHtmlWithColor(substituteDisplayMacros(coreText))}</div>`;");
         expect(panelBuilderSource).toContain("contentRead.textContent = substituteDisplayMacros(dynamic) || '(No campaign history recorded yet)';");
         expect(panelBuilderSource).toContain('contentRead.textContent = substituteDisplayMacros(dynamic);');
         expect(panelBuilderSource).toContain("contentRead.textContent = substituteDisplayMacros(raw) || '(Empty)';");

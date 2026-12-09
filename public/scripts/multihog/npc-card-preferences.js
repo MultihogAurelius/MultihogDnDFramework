@@ -35,12 +35,12 @@ export function invalidNpcCardPreferences(value, changed) {
 export function resolveNpcCategoryInstruction(settings, instruction) {
     return resolveLoreCategoryInstruction('NPC', settings, instruction);
 }
-export function resolveLoreCategoryInstruction(tag, settings, instruction) {
+export function resolveLoreCategoryInstruction(tag, settings, instruction, agent = false) {
     const key = String(tag).toLowerCase();
     const upgraded = key === 'npc' ? upgradeNpcCreationGuidance(instruction) : instruction;
     if (upgraded && upgraded !== DEFAULT_MODULES[key]?.instruction) return upgraded;
-    if (key === 'npc') return buildNpcInstruction(settings.npcMajorWords, settings.npcMinorWords, false, settings);
-    if (key === 'loc') return buildLocInstruction(settings);
-    if (key === 'fac') return buildFacInstruction(settings);
+    if (key === 'npc') return buildNpcInstruction(settings.npcMajorWords, settings.npcMinorWords, false, settings, agent);
+    if (key === 'loc') return buildLocInstruction(settings, agent);
+    if (key === 'fac') return buildFacInstruction(settings, agent);
     return instruction || '';
 }

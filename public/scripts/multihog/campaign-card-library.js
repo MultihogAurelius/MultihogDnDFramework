@@ -16,7 +16,7 @@ export const saveCampaignNpcToLibrary = async (item) => {
         const campaignPortrait = resolvePortraitSrcForPlayerCharacter(s, name) || '';
         await saveNpcToLibrary({
             name,
-            content: extractLibraryIdentityContent(item.content || ''),
+            content: extractLibraryIdentityContent(item.renderedCore ? `[CORE]\n${item.renderedCore}\n[/CORE]` : item.content || ''),
             keys: item.keys || [name],
             // Only pass portraitSrc when the campaign card has one — omitting
             // it preserves an existing library portrait on overwrite.

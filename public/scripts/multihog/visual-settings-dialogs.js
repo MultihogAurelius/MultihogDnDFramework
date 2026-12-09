@@ -17,7 +17,7 @@ export async function showPortraitSettingsMenu(entityName, onRefresh, npcContent
     const imageViewSignal = getChatViewSignal();
     const referenceEditor = typeof options.applyPortrait === 'function' ? null : capturePortraitReferenceEditor(entityName,
         options.entryId ? { kind: 'npc', entryId: options.entryId } : options.actorId ? { kind: 'actor', actorId: options.actorId }
-            : options.kind === 'player' ? { kind: 'player' } : null);
+            : options.kind === 'player' ? { kind: 'player' } : { kind: 'character', label: entityName });
     const actorRename = options.actorId ? createMemoActorRename(options.actorId) : null;
     const currentSrc = String(options.currentSrc || lookupCustomPortraitSrc(s, entityName, undefined, options.entryId ?? null, options.actorId ?? null, options.kind) || '');
     const safeCurrentSrc = escapeHtml(currentSrc);

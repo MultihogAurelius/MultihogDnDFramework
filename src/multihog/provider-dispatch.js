@@ -30,6 +30,10 @@ const PROVIDER_CHAT_URLS = Object.freeze({
 const SENSITIVE_HEADER_NAMES = Object.freeze(['authorization', 'x-api-key', 'api-key', 'cookie']);
 const MAX_COMPLETION_TOKENS = 131_072;
 const PROVIDER_TIMEOUT_MS = 180_000;
+// Streaming requests are bounded by inactivity (any bytes reset it) plus a hard ceiling,
+// so slow reasoning models that keep the connection busy are not cut off at a fixed total.
+const PROVIDER_STREAM_IDLE_MS = 180_000;
+const PROVIDER_STREAM_MAX_MS = 30 * 60_000;
 const SSE_DONE = Symbol('provider stream completed');
 const LOG_PROVIDER_REQUESTS = process.env.NODE_ENV !== 'test'
     && getConfigValue('logging.multihogProviderRequests', true, 'boolean') !== false;
@@ -283,7 +287,7 @@ function verifyCompletionPayload(payload, secrets) {
     }
 }
 
-async function* readSse(response) {
+async function* readSse(response, onActivity) {
     const stream = response.body;
     if (!stream) throw new MultihogStateError('Provider stream has no body.', 'PROVIDER_STREAM_INCOMPLETE', 502);
     // Native fetch yields Uint8Array, not Buffer. Keep decoder state across
@@ -294,6 +298,7 @@ async function* readSse(response) {
     // still be reading a usage trailer after foreground completion.
     try {
         for await (const chunk of (stream.values?.({ preventCancel: true }) || stream)) {
+            onActivity?.();
             buffer += typeof chunk === 'string' ? chunk : decoder.decode(chunk, { stream: true });
             const parts = buffer.split(/\r?\n\r?\n/);
             buffer = parts.pop() ?? '';
@@ -485,13 +490,25 @@ export function createProviderDispatcher({
                 } catch { console.warn('[Multihog] Provider accounting could not be recorded.'); }
             };
             let observation, usage = null, invalidUsage = false, completed = false;
+            let idleTimer = null, hardTimer = null, touch = () => {};
             try {
                 let response;
                 try {
-                    const timeout = AbortSignal.timeout(PROVIDER_TIMEOUT_MS);
+                    const streaming = prepared.body.stream !== false;
+                    const controller = new AbortController();
+                    const abortFor = message => () => controller.abort(new DOMException(message, 'TimeoutError'));
+                    const arm = () => {
+                        clearTimeout(idleTimer);
+                        idleTimer = setTimeout(abortFor('The provider stopped sending data.'), streaming ? PROVIDER_STREAM_IDLE_MS : PROVIDER_TIMEOUT_MS);
+                    };
+                    arm();
+                    if (streaming) {
+                        touch = arm; // Any received bytes reset the idle deadline.
+                        hardTimer = setTimeout(abortFor('The provider response exceeded the maximum duration.'), PROVIDER_STREAM_MAX_MS);
+                    }
                     const signal = request.signal
-                        ? AbortSignal.any([request.signal, timeout])
-                        : timeout;
+                        ? AbortSignal.any([request.signal, controller.signal])
+                        : controller.signal;
                     response = await fetchImpl(prepared.url, {
                         method: 'POST',
                         headers: prepared.headers,
@@ -550,7 +567,7 @@ export function createProviderDispatcher({
                     yield { type: 'done', finishReason: redactSecrets(finishReason, secrets) };
                 }
                 if (sink && response.body) observation = observeProviderUsage(response.body, record);
-                for await (const payload of readSse(observation || response)) {
+                for await (const payload of readSse(observation || response, touch)) {
                     if (payload === SSE_DONE) {
                         completed = true;
                         yield* finish('stop');
@@ -591,6 +608,8 @@ export function createProviderDispatcher({
                 }
                 throw error;
             } finally {
+                clearTimeout(idleTimer);
+                clearTimeout(hardTimer);
                 const outcome = completed ? 'completed' : request.signal?.aborted ? 'cancelled' : 'failed';
                 if (observation) observation.finish(outcome);
                 else record({ outcome, usage, usageStatus: usage ? 'reported' : invalidUsage ? 'invalid' : 'missing' });

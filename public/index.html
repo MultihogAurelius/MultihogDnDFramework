@@ -1481,25 +1481,6 @@
                                             <div class="logit_bias_list"></div>
                                         </div>
                                     </div>
-                                    <div id="cfg_block_ooba" data-tg-type="ooba, tabby" data-tg-samplers="guidance_scale" class="flex-container flexFlowColumn wide100p">
-                                        <hr class="width100p">
-                                        <h4 class="textAlignCenter">
-                                            <span data-i18n="CFG">CFG</span>
-                                            <div class="margin5 fa-solid fa-circle-info opacity50p " data-i18n="[title]Classifier Free Guidance. More helpful tip coming soon" title="Classifier Free Guidance. More helpful tip coming soon."></div>
-                                        </h4>
-                                        <div class="alignitemscenter flex-container flexFlowColumn flexShrink gap0">
-                                            <small data-i18n="Scale">Scale</small>
-                                            <input class="neo-range-slider" type="range" id="guidance_scale_textgenerationwebui" name="volume" min="0.1" max="4" step="0.05">
-                                            <input class="neo-range-input" type="number" min="0.1" max="4" step="0.05" data-for="guidance_scale_textgenerationwebui" id="guidance_scale_counter_textgenerationwebui">
-                                        </div>
-                                        <div data-tg-samplers="negative_prompt" class="range-block">
-                                            <div class="alignitemscenter justifyCenter flex-container flexShrink">
-                                                <small data-i18n="Negative Prompt">Negative Prompt</small>
-                                                <div class="fa-solid fa-circle-info opacity50p" data-i18n="[title]Used if CFG Scale is unset globally, per chat or character" title="Used if CFG Scale is unset globally, per chat or character"></div>
-                                            </div>
-                                            <textarea id="negative_prompt_textgenerationwebui" class="wide100p text_pole textarea_compact" name="negative_prompt" rows="3" data-i18n="[placeholder]Add text here that would make the AI generate things you don't want in your outputs." placeholder="Add text here that would make the AI generate things you don't want in your outputs."></textarea>
-                                        </div>
-                                    </div>
                                     <div id="grammar_block_ooba" data-tg-type="ooba,aphrodite,tabby" data-tg-samplers="grammar_string" class="wide100p">
                                         <hr class="wide100p">
                                         <h4 class="wide100p textAlignCenter">
@@ -5071,27 +5052,6 @@
                         <div id="accuweather_container" class="extension_container"></div>
                         <div id="dice_container" class="extension_container"></div>
                     </div>
-                    <hr class="wide100p margin0">
-                    <div class="alignitemscenter flex-container justifyCenter wide100p" style="justify-content: space-between;">
-                        <h4 class="margin0">
-                            <span data-i18n="(DEPRECATED)">(DEPRECATED)</span>
-                            <span data-i18n="Extras API:">Extras API:</span>
-                        </h4>
-                        <div class="flex-container">
-                            <div id="extensions_status" data-i18n="Not connected...">Not connected...</div>
-                            <label for="extensions_autoconnect" class="checkbox_label flexNoGap">
-                                <input id="extensions_autoconnect" type="checkbox">
-                                <span data-i18n="Auto-connect">Auto-connect</span>
-                            </label>
-                        </div>
-                    </div>
-                    <div class="alignitemsflexstart flex-container wide100p">
-                        <input id="extensions_url" type="text" class="flex1 heightFitContent text_pole widthNatural" data-i18n="[placeholder]Extras API URL" placeholder="Extras API URL">
-                        <input id="extensions_api_key" type="text" class="flex1 heightFitContent text_pole widthNatural" data-i18n="[placeholder]Extras API key (optional)" placeholder="Extras API key (optional)">
-                        <div class="extensions_url_block">
-                            <div id="extensions_connect" class="menu_button" data-i18n="Connect">Connect</div>
-                        </div>
-                    </div>
                 </div>
             </div>
         </div>
@@ -6170,7 +6130,7 @@
             </div>
         </div>
         <div id="message_template" class="template_element">
-            <div class="mes" mesid="" ch_name="" is_user="" is_system="" bookmark_link="">
+            <div class="mes" mesid="" ch_name="" is_user="" is_system="">
                 <div class="for_checkbox"></div><input type="checkbox" class="del_checkbox">
                 <div class="mesAvatarWrapper">
                     <div class="avatar">
@@ -6194,20 +6154,16 @@
                             <div title="Message Actions" class="mes_button extraMesButtonsHint fa-solid fa-ellipsis" data-i18n="[title]Message Actions"></div>
                             <div class="extraMesButtons">
                                 <div title="Translate message" class="mes_button mes_translate fa-solid fa-language" data-i18n="[title]Translate message"></div>
-                                <div title="Generate Image" class="mes_button sd_message_gen fa-solid fa-paintbrush" data-i18n="[title]Generate Image"></div>
                                 <div title="Narrate" class="mes_button mes_narrate fa-solid fa-bullhorn" data-i18n="[title]Narrate"></div>
                                 <div title="Prompt" class="mes_button mes_prompt fa-solid fa-square-poll-horizontal " data-i18n="[title]Prompt" style="display: none;"></div>
                                 <div title="Exclude message from prompts" class="mes_button mes_hide fa-solid fa-eye" data-i18n="[title]Exclude message from prompts"></div>
                                 <div title="Include message in prompts" class="mes_button mes_unhide fa-solid fa-eye-slash" data-i18n="[title]Include message in prompts"></div>
                                 <div title="Toggle media display style" class="mes_button mes_media_gallery fa-solid fa-photo-film" data-i18n="[title]Toggle media display style"></div>
                                 <div title="Toggle media display style" class="mes_button mes_media_list fa-solid fa-table-cells-large" data-i18n="[title]Toggle media display style"></div>
-                                <div title="Embed file or image" class="mes_button mes_embed fa-solid fa-paperclip" data-i18n="[title]Embed file or image"></div>
+                                <div title="Embed media" class="mes_button mes_embed fa-solid fa-paperclip" data-i18n="[title]Embed media"></div>
                                 <div title="Jump to swipe history" class="mes_button mes_swipe_picker fa-solid fa-bookmark" data-i18n="[title]Jump to swipe history" style="display: none;"></div>
-                                <div title="Create checkpoint" class="mes_button mes_create_bookmark fa-regular fa-solid fa-flag-checkered" data-i18n="[title]Create checkpoint"></div>
-                                <div title="Create branch" class="mes_button mes_create_branch fa-regular fa-code-branch" data-i18n="[title]Create Branch"></div>
                                 <div title="Copy" class="mes_button mes_copy fa-solid fa-copy " data-i18n="[title]Copy"></div>
                             </div>
-                            <div data-tooltip="Click to open checkpoint chat&#10;Shift+Click to replace the existing checkpoint with a new one" class="mes_button mes_bookmark fa-solid fa-flag" data-i18n="[data-tooltip]Open checkpoint chat&#10;Shift+Click to replace the existing checkpoint with a new one"></div>
                             <div title="Edit" class="mes_button mes_edit fa-solid fa-pencil " data-i18n="[title]Edit"></div>
                         </div>
                         <div class="mes_edit_buttons">
@@ -6241,7 +6197,6 @@
                     </details>
                     <div class="mes_text"></div>
                     <div class="mes_media_wrapper"></div>
-                    <div class="mes_file_wrapper"></div>
                     <div class="mes_bias"></div>
                 </div>
                 <div class="flex-container swipeRightBlock flexFlowColumn flexNoGap">
@@ -6281,15 +6236,6 @@
             </div>
         </div>
         <!-- Media Templates -->
-        <div id="message_file_template" class="template_element">
-            <div class="mes_media_container mes_file_container">
-                <div class="fa-lg fa-solid fa-file-alt mes_file_icon"></div>
-                <div class="mes_file_name"></div>
-                <div class="mes_file_size"></div>
-                <div class="right_menu_button mes_file_open fa-solid fa-magnifying-glass" title="View contents" data-i18n="[title]View contents"></div>
-                <div class="right_menu_button mes_file_delete fa-solid fa-trash-can" title="Remove the file" data-i18n="[title]Remove the file"></div>
-            </div>
-        </div>
 
         <div id="message_image_template" class="template_element">
             <div class="mes_media_container mes_img_container">
@@ -6488,165 +6434,6 @@
                 </div>
             </div>
         </div>
-        <div id="cfgConfig" class="drawer-content flexGap5">
-            <div class="panelControlBar flex-container alignItemsBaseline">
-                <div id="cfgConfigMaximize" class="inline-drawer-maximize">
-                    <i class="floating_panel_maximize fa-fw fa-solid fa-window-maximize"></i>
-                </div>
-                <div id="CFGClose" class="fa-fw fa-solid fa-circle-xmark floating_panel_close"></div>
-            </div>
-            <div name="cfgConfigHolder" class="scrollY">
-                <div id="chat_cfg_container">
-                    <div class="inline-drawer">
-                        <div id="CFGBlockToggle" class="inline-drawer-toggle inline-drawer-header">
-                            <b data-i18n="Chat CFG">Chat CFG</b>
-                            <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
-                        </div>
-                        <div class="inline-drawer-content">
-                            <small>
-                                <b data-i18n="Unique to this chat">Unique to this chat</b>.<br>
-                            </small>
-                            <label for="chat_cfg_guidance_scale">
-                                <span data-i18n="Scale">Scale</span>
-                                <small data-i18n="1 = disabled">1 = disabled</small>
-                            </label>
-                            <div class="range-block-range-and-counter">
-                                <div class="range-block-range">
-                                    <input type="range" id="chat_cfg_guidance_scale" name="volume" min="0.10" max="4.00" step="0.05">
-                                </div>
-                                <div class="range-block-counter">
-                                    <input type="number" min="0.10" max="4.00" step="0.05" data-for="chat_cfg_guidance_scale" id="chat_cfg_guidance_scale_counter">
-                                </div>
-                            </div>
-                            <div>
-                                <label for="chat_cfg_negative_prompt">
-                                    <span data-i18n="Negative Prompt">Negative Prompt</span>
-                                </label>
-                                <textarea id="chat_cfg_negative_prompt" rows="2" class="text_pole textarea_compact" data-i18n="[placeholder]write short replies, write replies using past tense" placeholder="write short replies, write replies using past tense"></textarea>
-                                <label for="chat_cfg_positive_prompt">
-                                    <span data-i18n="Positive Prompt">Positive Prompt</span>
-                                </label>
-                                <textarea id="chat_cfg_positive_prompt" rows="2" class="text_pole textarea_compact" data-i18n="[placeholder]write short replies, write replies using past tense" placeholder="write short replies, write replies using past tense"></textarea>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-                <div id="chara_cfg_container" style="display: none;">
-                    <hr class="sysHR">
-                    <div class="inline-drawer">
-                        <div id="charaANBlockToggle" class="inline-drawer-toggle inline-drawer-header">
-                            <b data-i18n="Character CFG">Character CFG</b>
-                            <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
-                        </div>
-                        <div class="inline-drawer-content">
-                            <small><b data-i18n="Will be automatically added as the CFG for this character.">Will be automatically added as the CFG for this character.</b></small>
-                            <br />
-                            <label for="chara_cfg_guidance_scale">
-                                <span data-i18n="Scale">Scale</span>
-                                <small data-i18n="1 = disabled">1 = disabled</small>
-                            </label>
-                            <div class="range-block-range-and-counter">
-                                <div class="range-block-range">
-                                    <input type="range" id="chara_cfg_guidance_scale" name="volume" min="0.10" max="4.00" step="0.05">
-                                </div>
-                                <div class="range-block-counter">
-                                    <input type="number" min="0.10" max="4.00" step="0.05" data-for="chara_cfg_guidance_scale" id="chara_cfg_guidance_scale_counter">
-                                </div>
-                            </div>
-                            <div>
-                                <label for="chara_cfg_negative_prompt">
-                                    <span data-i18n="Negative Prompt">Negative Prompt</span>
-                                </label>
-                                <textarea id="chara_cfg_negative_prompt" rows="2" class="text_pole textarea_compact" data-i18n="[placeholder]write short replies, write replies using past tense" placeholder="write short replies, write replies using past tense"></textarea>
-                                <label for="chara_cfg_positive_prompt">
-                                    <span data-i18n="Positive Prompt">Positive Prompt</span>
-                                </label>
-                                <textarea id="chara_cfg_positive_prompt" rows="2" class="text_pole textarea_compact" data-i18n="[placeholder]write short replies, write replies using past tense" placeholder="write short replies, write replies using past tense"></textarea>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-                <div id="global_cfg_container">
-                    <hr class="sysHR">
-                    <div class="inline-drawer">
-                        <div id="defaultANBlockToggle" class="inline-drawer-toggle inline-drawer-header">
-                            <b data-i18n="Global CFG">Global CFG</b>
-                            <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
-                        </div>
-                        <div class="inline-drawer-content">
-                            <small><b data-i18n="Will be used as the default CFG options for every chat unless overridden.">Will be used as the default CFG options for every chat unless overridden.</b></small>
-                            <br />
-                            <label for="global_cfg_guidance_scale">
-                                <span data-i18n="Scale">Scale</span>
-                                <small data-i18n="1 = disabled">1 = disabled</small>
-                            </label>
-                            <div class="range-block-range-and-counter">
-                                <div class="range-block-range">
-                                    <input type="range" id="global_cfg_guidance_scale" name="volume" min="0.10" max="4.00" step="0.05">
-                                </div>
-                                <div class="range-block-counter">
-                                    <input type="number" min="0.10" max="4.00" step="0.05" data-for="global_cfg_guidance_scale" id="global_cfg_guidance_scale_counter">
-                                </div>
-                            </div>
-                            <div>
-                                <label for="global_cfg_negative_prompt">
-                                    <span data-i18n="Negative Prompt">Negative Prompt</span>
-                                </label>
-                                <textarea id="global_cfg_negative_prompt" rows="2" class="text_pole textarea_compact" data-i18n="[placeholder]write short replies, write replies using past tense" placeholder="write short replies, write replies using past tense"></textarea>
-                                <label for="global_cfg_positive_prompt">
-                                    <span data-i18n="Positive Prompt">Positive Prompt</span>
-                                </label>
-                                <textarea id="global_cfg_positive_prompt" rows="2" class="text_pole textarea_compact" data-i18n="[placeholder]write short replies, write replies using past tense" placeholder="write short replies, write replies using past tense"></textarea>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-                <div id="cfg_prompt_combine_container">
-                    <hr class="sysHR">
-                    <div class="inline-drawer">
-                        <div id="defaultANBlockToggle" class="inline-drawer-toggle inline-drawer-header">
-                            <b data-i18n="CFG Prompt Cascading">CFG Prompt Cascading</b>
-                            <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
-                        </div>
-                        <div class="inline-drawer-content">
-                            <div class="flex-container flexFlowColumn">
-                                <small>
-                                    <b data-i18n="Combine positive/negative prompts from other boxes.">Combine positive/negative prompts from other boxes.</b>
-                                    <br />
-                                    <span data-i18n="For example, ticking the chat, global, and character boxes combine all negative prompts into a comma-separated string.">For example, ticking the chat, global, and character boxes combine all negative prompts into a comma-separated string.</span>
-                                </small>
-                            </div>
-                            <br />
-                            <div class="flex-container flexFlowColumn">
-                                <label for="cfg_prompt_combine">
-                                    <span data-i18n="Always Include">Always Include</span>
-                                </label>
-                                <label class="checkbox_label">
-                                    <input type="checkbox" name="cfg_prompt_combine" value="0" />
-                                    <span data-i18n="Chat Negatives">Chat Negatives</span>
-                                </label>
-                                <label class="checkbox_label">
-                                    <input type="checkbox" name="cfg_prompt_combine" value="1" />
-                                    <span data-i18n="Character Negatives">Character Negatives</span>
-                                </label>
-                                <label class="checkbox_label">
-                                    <input type="checkbox" name="cfg_prompt_combine" value="2" />
-                                    <span data-i18n="Global Negatives">Global Negatives</span>
-                                </label>
-                            </div>
-                            <div class="flex-container flexFlowColumn">
-                                <label>
-                                    <span data-i18n="Custom Separator:">Custom Separator:</span> <input id="cfg_prompt_separator" class="text_pole textarea_compact widthUnset" placeholder="&quot;\n&quot;" type="text" />
-                                </label>
-                                <label>
-                                    <span data-i18n="Insertion Depth:">Insertion Depth:</span> <input id="cfg_prompt_insertion_depth" class="text_pole widthUnset" type="number" min="0" max="99" />
-                                </label>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
 
     </div>
     <div id="sheld">
@@ -6659,10 +6446,11 @@
             </div>
             <div id="generation-session-status" role="status" aria-live="polite" hidden></div>
             <div id="send_form" class="no-connection">
+                <input id="chat_media_picker" type="file" accept="image/*,audio/*,video/*" multiple hidden>
                 <form id="file_form" class="wide100p displayNone">
                     <div class="file_attached">
-                        <input id="file_form_input" type="file" multiple hidden>
-                        <input id="embed_file_input" type="file" multiple hidden>
+                        <input id="file_form_input" type="file" accept="image/*,audio/*,video/*" multiple hidden>
+                        <input id="embed_file_input" type="file" accept="image/*,audio/*,video/*" multiple hidden>
                         <i class="fa-solid fa-file-alt"></i>
                         <span class="file_name">File Name</span>
                         <span class="file_size">File Size</span>
@@ -6689,6 +6477,7 @@
                         <div id="mes_stop" title="Abort request" class="mes_stop" data-i18n="[title]Abort request">
                             <i class="fa-solid fa-circle-stop"></i>
                         </div>
+                        <button id="attach_chat_media" type="button" class="fa-solid fa-paperclip" title="Attach media" aria-label="Attach media"></button>
                         <div id="send_but" class="fa-solid fa-paper-plane interactable displayNone" title="Send a message" data-i18n="[title]Send a message"></div>
                     </div>
                 </div>
@@ -6698,10 +6487,6 @@
     <!-- popups live outside sheld to avoid blur conflicts -->
     <div id="options" class="font-family-reset" style="display: none;">
         <div class="options-content">
-            <a id="option_close_chat" class="displayNone">
-                <i class="fa-lg fa-solid fa-times"></i>
-                <span data-i18n="Close chat">Close chat</span>
-            </a>
             <a id="option_settings" class="displayNone">
                 <i class="fa-lg fa-solid fa-cog"></i>
                 <span data-i18n="Toggle Panels">Toggle Panels</span>
@@ -6710,19 +6495,6 @@
                 <i class="fa-lg fa-solid fa-note-sticky"></i>
                 <span data-i18n="Author's Note">Author's Note</span>
             </a>
-            <a id="option_toggle_CFG">
-                <i class="fa-lg fa-solid fa-scale-balanced"></i>
-                <span data-i18n="CFG Scale">CFG Scale</span>
-            </a>
-            <a id="option_back_to_main">
-                <i class="fa-lg fa-solid fa-left-long"></i>
-                <span data-i18n="Back to parent chat">Back to parent chat</span>
-            </a>
-            <a id="option_new_bookmark">
-                <i class="fa-lg fa-solid fa-flag"></i>
-                <span data-i18n="Save checkpoint">Save checkpoint</span>
-            </a>
-            <hr>
             <a id="option_start_new_chat">
                 <i class="fa-lg fa-solid fa-comments"></i>
                 <span data-i18n="Start new chat">Start new chat</span>

@@ -7,7 +7,6 @@ import { ElevenLabsTtsProvider } from './elevenlabs.js';
 import { SileroTtsProvider } from './silerotts.js';
 import { GptSovitsV2Provider } from './gpt-sovits-v2.js';
 import { GptSoVITSAdapterProvider } from './gpt-sovits-adapter.js';
-import { CoquiTtsProvider } from './coqui.js';
 import { SystemTtsProvider } from './system.js';
 import { NovelTtsProvider } from './novel.js';
 import { OpenAITtsProvider } from './openai.js';
@@ -37,7 +36,7 @@ import { MiniMaxTtsProvider } from './minimax.js';
 import { ElectronHubTtsProvider } from './electronhub.js';
 import { ChutesTtsProvider } from './chutes.js';
 import { VolcengineTtsProvider } from './volcengine.js';
-import { applyLocale, t } from '/scripts/i18n.js';
+import { t } from '/scripts/i18n.js';
 
 const UPDATE_INTERVAL = 1000;
 const wrapper = new ModuleWorkerWrapper(moduleWorker);
@@ -125,7 +124,6 @@ const ttsProviders = {
     Azure: AzureTtsProvider,
     Chatterbox: ChatterboxTtsProvider,
     Chutes: ChutesTtsProvider,
-    Coqui: CoquiTtsProvider,
     'CosyVoice (Unofficial)': CosyVoiceProvider,
     Edge: EdgeTtsProvider,
     ElevenLabs: ElevenLabsTtsProvider,
@@ -427,18 +425,7 @@ function onAudioControlClicked() {
 }
 
 function addAudioControl() {
-    $('#tts_wand_container').append(applyLocale(`
-        <div id="ttsExtensionMenuItem" class="list-group-item flex-container flexGap5">
-            <div id="tts_media_control" class="extensionsMenuExtensionButton "/></div>
-            <span data-i18n="TTS Playback">TTS Playback</span>
-        </div>`));
-    $('#tts_wand_container').append(applyLocale(`
-        <div id="ttsExtensionNarrateAll" class="list-group-item flex-container flexGap5">
-            <div class="extensionsMenuExtensionButton fa-solid fa-radio"></div>
-            <span data-i18n="Narrate All Chat">Narrate All Chat</span>
-        </div>`));
     $('#ttsExtensionMenuItem').attr('title', t`TTS play/pause`).attr('data-i18n', '[title]TTS play/pause').on('click', onAudioControlClicked);
-    $('#ttsExtensionNarrateAll').attr('title', t`Narrate all messages in the current chat. Includes user messages, excludes hidden comments.`).attr('data-i18n', '[title]Narrate all messages in the current chat. Includes user messages, excludes hidden comments.').on('click', playFullConversation);
     updateUiAudioPlayState();
 }
 

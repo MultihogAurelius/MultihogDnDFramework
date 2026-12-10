@@ -1034,8 +1034,6 @@ async function populateChatCompletion(prompts, chatCompletion, { bias, quietProm
     const knownPrompts = [
         'summary',
         'authorsNote',
-        'vectorsMemory',
-        'vectorsDataBank',
         'smartContext',
     ];
 
@@ -1119,23 +1117,6 @@ async function preparePromptsForChatCompletion({ worldInfoBefore, worldInfoAfter
         position: getPromptPosition(authorsNote.position),
     });
 
-    // Vectors Memory
-    const vectorsMemory = extensionPrompts['3_vectors'];
-    if (vectorsMemory && vectorsMemory.value) systemPrompts.push({
-        role: 'system',
-        content: vectorsMemory.value,
-        identifier: 'vectorsMemory',
-        position: getPromptPosition(vectorsMemory.position),
-    });
-
-    const vectorsDataBank = extensionPrompts['4_vectors_data_bank'];
-    if (vectorsDataBank && vectorsDataBank.value) systemPrompts.push({
-        role: getPromptRole(vectorsDataBank.role),
-        content: vectorsDataBank.value,
-        identifier: 'vectorsDataBank',
-        position: getPromptPosition(vectorsDataBank.position),
-    });
-
     // Smart Context (ChromaDB)
     const smartContext = extensionPrompts.chromadb;
     if (smartContext && smartContext.value) systemPrompts.push({
@@ -1148,8 +1129,6 @@ async function preparePromptsForChatCompletion({ worldInfoBefore, worldInfoAfter
     const knownExtensionPrompts = [
         '1_memory',
         '2_floating_prompt',
-        '3_vectors',
-        '4_vectors_data_bank',
         'chromadb',
         'PERSONA_DESCRIPTION',
         'QUIET_PROMPT',

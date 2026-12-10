@@ -672,13 +672,8 @@ async function CreateZenSliders(elmnt) {
         sliderID == 'min_temp_textgenerationwebui' ||
         sliderID == 'max_temp_textgenerationwebui' ||
         sliderID == 'dynatemp_exponent_textgenerationwebui' ||
-        sliderID == 'guidance_scale_textgenerationwebui' ||
-        sliderID == 'rep_pen_slope_textgenerationwebui' ||
-        sliderID == 'guidance_scale') {
+        sliderID == 'rep_pen_slope_textgenerationwebui') {
         offVal = 1;
-    }
-    if (sliderID == 'guidance_scale_textgenerationwebui') {
-        numSteps = 78;
     }
     if (sliderID == 'top_k_textgenerationwebui') {
         sliderMin = 0;

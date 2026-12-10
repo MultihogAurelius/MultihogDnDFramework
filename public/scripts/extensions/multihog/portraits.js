@@ -111,7 +111,7 @@ export async function showPortraitPromptPopup(prompt, entityName, localApply, re
 
     const isNative = (context?.source || s.portraitGeneratorSource) === 'native';
     const subText = isNative
-        ? 'Edit the prompt below, then copy it or generate with SillyTavern\'s native Image Generation extension'
+        ? 'Edit the prompt below, then copy it or generate with the configured image provider'
         : 'Edit the prompt below, then copy it or generate with the server image service';
 
     const textareaId = `rt-ai-prompt-${Date.now()}`;

@@ -965,7 +965,6 @@ export function initRossMods() {
                 .not('#left-nav-panel')
                 .not('#right-nav-panel')
                 .not('#floatingPrompt')
-                .not('#cfgConfig')
                 .not('#movingDivs > div')
                 .is(':visible')) {
                 let visibleDrawerContent = $('.drawer-content:visible')
@@ -973,14 +972,8 @@ export function initRossMods() {
                     .not('#left-nav-panel')
                     .not('#right-nav-panel')
                     .not('#floatingPrompt')
-                    .not('#cfgConfig')
                     .not('#movingDivs > div');
                 $(visibleDrawerContent).parent().find('.drawer-icon').trigger('click');
-                return;
-            }
-
-            if ($('#cfgConfig').is(':visible')) {
-                $('#CFGClose').trigger('click');
                 return;
             }
 

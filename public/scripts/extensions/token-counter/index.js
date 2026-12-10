@@ -102,13 +102,10 @@ async function doCount() {
 }
 
 export function init() {
-    const buttonHtml = `
-        <div id="token_counter" class="list-group-item flex-container flexGap5">
-            <div class="fa-solid fa-1 extensionsMenuExtensionButton" /></div>` +
-            t`Token Counter` +
-        '</div>';
-    $('#token_counter_wand_container').append(buttonHtml);
-    $('#token_counter').on('click', doTokenCounter);
+    const button = $('<button type="button" id="token_counter" class="wand-menu-action list-group-item"></button>');
+    button.append('<i class="fa-solid fa-1" aria-hidden="true"></i>', $('<span></span>').text(t`Token Counter`));
+    $('#token_counter_wand_container').append(button);
+    button.on('click', doTokenCounter);
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'count',
         callback: async () => String(await doCount()),

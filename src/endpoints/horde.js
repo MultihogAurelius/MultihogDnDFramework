@@ -1,6 +1,6 @@
 import fetch from 'node-fetch';
 import express from 'express';
-import { AIHorde, ModelGenerationInputStableSamplers, ModelInterrogationFormTypes, HordeAsyncRequestStates } from '@zeldafan0225/ai_horde';
+import { AIHorde } from '@zeldafan0225/ai_horde';
 import { getVersion, delay, Cache } from '../util.js';
 import { readSecret, SECRET_KEYS } from './secrets.js';
 
@@ -208,77 +208,6 @@ router.post('/generate-text', async (request, response) => {
     } catch (error) {
         console.error(error);
         return response.send({ error: true });
-    }
-});
-
-router.post('/sd-samplers', async (_, response) => {
-    try {
-        const samplers = Object.values(ModelGenerationInputStableSamplers);
-        response.send(samplers);
-    } catch (error) {
-        console.error(error);
-        response.sendStatus(500);
-    }
-});
-
-router.post('/sd-models', async (_, response) => {
-    try {
-        const ai_horde = await getHordeClient();
-        const models = await ai_horde.getModels();
-        response.send(models);
-    } catch (error) {
-        console.error(error);
-        response.sendStatus(500);
-    }
-});
-
-router.post('/caption-image', async (request, response) => {
-    try {
-        const api_key_horde = readSecret(request.user.directories, SECRET_KEYS.HORDE) || ANONYMOUS_KEY;
-        const ai_horde = await getHordeClient();
-        const result = await ai_horde.postAsyncInterrogate({
-            source_image: request.body.image,
-            forms: [{ name: ModelInterrogationFormTypes.caption }],
-        }, { token: api_key_horde });
-
-        if (!result.id) {
-            console.error('Image interrogation request is not satisfyable:', result.message || 'unknown error');
-            return response.sendStatus(400);
-        }
-
-        const MAX_ATTEMPTS = 200;
-        const CHECK_INTERVAL = 3000;
-
-        for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-            await delay(CHECK_INTERVAL);
-            const status = await ai_horde.getInterrogationStatus(result.id);
-            console.info(status);
-
-            if (status.state === HordeAsyncRequestStates.done) {
-                if (status.forms === undefined) {
-                    console.error('Image interrogation request failed: no forms found.');
-                    return response.sendStatus(500);
-                }
-
-                console.debug('Image interrogation result:', status);
-                const caption = status?.forms[0]?.result?.caption || '';
-
-                if (!caption) {
-                    console.error('Image interrogation request failed: no caption found.');
-                    return response.sendStatus(500);
-                }
-
-                return response.send({ caption });
-            }
-
-            if (status.state === HordeAsyncRequestStates.faulted || status.state === HordeAsyncRequestStates.cancelled) {
-                console.error('Image interrogation request is not successful.');
-                return response.sendStatus(503);
-            }
-        }
-    } catch (error) {
-        console.error(error);
-        response.sendStatus(500);
     }
 });
 

@@ -472,50 +472,6 @@ ollama.post('/download', async function (request, response) {
     }
 });
 
-ollama.post('/caption-image', async function (request, response) {
-    try {
-        if (!request.body.server_url || !request.body.model) {
-            return response.sendStatus(400);
-        }
-
-        console.debug('Ollama caption request:', request.body);
-        const baseUrl = trimV1(request.body.server_url);
-
-        const fetchResponse = await fetch(`${baseUrl}/api/generate`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                model: request.body.model,
-                prompt: request.body.prompt,
-                images: [request.body.image],
-                stream: false,
-            }),
-        });
-
-        if (!fetchResponse.ok) {
-            const errorText = await fetchResponse.text();
-            console.error('Ollama caption error:', fetchResponse.status, fetchResponse.statusText, errorText);
-            return response.status(500).send({ error: true });
-        }
-
-        /** @type {any} */
-        const data = await fetchResponse.json();
-        console.debug('Ollama caption response:', data);
-
-        const caption = data?.response || '';
-
-        if (!caption) {
-            console.error('Ollama caption is empty.');
-            return response.status(500).send({ error: true });
-        }
-
-        return response.send({ caption });
-    } catch (error) {
-        console.error(error);
-        return response.sendStatus(500);
-    }
-});
-
 const llamacpp = express.Router();
 
 llamacpp.post('/props', async function (request, response) {

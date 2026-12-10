@@ -115,6 +115,7 @@ import { inspectCustomModuleClear } from '../../multihog/custom-module-clear.js'
 import { createPanel as buildPanel } from './src/ui/panel/panel-builder.js';
 import { createChatStateLoader } from './src/features/chat/chat-state-loader.js';
 
+import { bindImageProviderSettings } from '../../multihog/image-provider-settings.js';
 import { branchCampaignChat } from './src/features/chat/branch-campaign.js';
 import {
     initSettingsOverlay,
@@ -730,6 +731,7 @@ export const multihogReady = (async function init() {
         });
 
 
+        bindImageProviderSettings(document.getElementById('multihog_image_provider_settings'));
         bindRuntimePower(document);
         bindSettingsHelpIcons();
 
@@ -745,6 +747,19 @@ export const multihogReady = (async function init() {
         });
 
 
+
+        $('#toggle_rpg_tracker_panel').on('click', () => {
+            const panel = document.getElementById('rpg-tracker-panel');
+            if (!panel) return;
+            const isHidden = panel.style.display === 'none';
+            panel.style.display = isHidden ? 'flex' : 'none';
+            localStorage.setItem('rpg_tracker_visible', String(isHidden));
+        });
+        $('#rpg_tracker_debug_button').on('click', () => {
+            initializeDebugViewer();
+            toggleDebugViewer();
+            void refreshDebugViewer(chat);
+        });
 
         $('#multihog_image_jobs').on('click', () => { void showImageJobs().catch(error => toastr.error(error.message, 'Image jobs')); });
 
@@ -1804,51 +1819,6 @@ export const multihogReady = (async function init() {
 
     // Managed mode supplies the derived narrator prompt shown under System Prompt Editor.
     await refreshManagedMain();
-
-    // Add wand button to toggle panel visibility
-    addWandButton();
-
-
-    function addWandButton() {
-        const wandContainer = document.getElementById('extensionsMenu');
-        if (!wandContainer) return;
-
-        const btn = document.createElement('div');
-        btn.id = 'toggle_rpg_tracker_wand_button';
-        btn.classList.add('list-group-item', 'flex-container', 'flexGap5');
-
-        btn.innerHTML = `
-            <div class="fa-solid fa-clipboard-list extensionsMenuExtensionButton"></div>
-            <span>Multihog D&D Framework</span>
-        `;
-
-        btn.addEventListener('click', () => {
-            const panel = document.getElementById('rpg-tracker-panel');
-            if (panel) {
-                const isHidden = panel.style.display === 'none';
-                panel.style.display = isHidden ? 'flex' : 'none';
-                localStorage.setItem('rpg_tracker_visible', isHidden ? 'true' : 'false');
-            }
-        });
-
-        wandContainer.appendChild(btn);
-
-        if (!document.getElementById('rpg_tracker_debug_wand_button')) {
-            const debugBtn = document.createElement('div');
-            debugBtn.id = 'rpg_tracker_debug_wand_button';
-            debugBtn.classList.add('list-group-item', 'flex-container', 'flexGap5');
-            debugBtn.innerHTML = `
-            <div class="fa-solid fa-screwdriver-wrench extensionsMenuExtensionButton"></div>
-            <span>Multihog Context Debugger</span>
-        `;
-            debugBtn.addEventListener('click', () => {
-                initializeDebugViewer();
-                toggleDebugViewer();
-                void refreshDebugViewer(chat);
-            });
-            wandContainer.appendChild(debugBtn);
-        }
-    }
 
     // ── Debug harness (safe to leave in — only runs when called manually) ──
     // Usage from DevTools console:

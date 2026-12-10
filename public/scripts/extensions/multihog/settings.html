@@ -6,6 +6,10 @@
         </div>
         <div class="inline-drawer-content">
             
+            <div class="flex-container flexGap5">
+                <button id="toggle_rpg_tracker_panel" type="button" class="menu_button">Toggle State Tracker</button>
+                <button id="rpg_tracker_debug_button" type="button" class="menu_button">Multihog Context Debugger</button>
+            </div>
             <!-- SUB-DRAWER 1: GENERAL SETTINGS -->
             <div class="inline-drawer">
                 <div class="inline-drawer-toggle inline-drawer-header">
@@ -226,16 +230,26 @@
                             <div style="display: flex; align-items: center; gap: 8px; padding-left: 4px; margin-top: 4px;">
                                 <label style="font-size: 0.82em; opacity: 0.75; white-space: nowrap;">Generator Source
                                     <i class="fa-solid fa-circle-question interactable"
-                                        title="Choose Pollinations.ai or SillyTavern's native Image Generation extension (uses whichever backend is configured in SillyTavern's Image Generation settings). Both run as durable server jobs."></i>
+                                        title="Choose Pollinations.ai or the configured Multihog image provider. Both run as durable server jobs."></i>
                                 </label>
                                 <select id="rpg_portrait_generator_source" class="text_pole" style="font-size: 0.82em; padding: 2px 4px; height: 24px; flex: 1;">
-                                    <option value="native">Native Image Generation extension</option>
+                                    <option value="native">Image provider</option>
                                     <option value="pollinations">Pollinations.ai</option>
                                 </select>
                                 <button id="multihog_image_jobs" type="button" class="menu_button">Image jobs</button>
                             </div>
 
-                            <div id="rpg_tracker_native_group" style="display: none; margin-bottom: 6px; padding-left: 4px;"><small style="opacity:0.65;">Choose the backend and the Multihog portrait and location resolutions in SillyTavern's Image Generation settings.</small></div>
+                            <div id="rpg_tracker_native_group" style="display: none;">
+                                <details id="multihog_image_provider_settings">
+                                    <summary>Image provider settings</summary>
+                                    <div class="flex-container flexFlowColumn" data-image-provider-fields></div>
+                                    <label data-image-workflows hidden>
+                                        Import a ComfyUI API workflow
+                                        <input type="file" accept=".json,application/json">
+                                    </label>
+                                    <datalist id="multihog_comfy_workflows"></datalist>
+                                </details>
+                            </div>
                             <div id="rpg_tracker_pollinations_group" style="display: none; margin-bottom: 6px; padding-left: 4px;">
                                 <label style="font-size: 0.82em; opacity: 0.75; display: block; margin-bottom: 3px;">Pollinations API Key
                                     <i class="fa-solid fa-circle-question interactable"

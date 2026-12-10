@@ -191,8 +191,6 @@ export const textgenerationwebui_settings = {
     mirostat_mode: 0,
     mirostat_tau: 5,
     mirostat_eta: 0.1,
-    guidance_scale: 1,
-    negative_prompt: '',
     grammar_string: '',
     json_schema: null,
     json_schema_allow_empty: false,
@@ -292,8 +290,6 @@ export const setting_names = [
     'mirostat_mode',
     'mirostat_tau',
     'mirostat_eta',
-    'guidance_scale',
-    'negative_prompt',
     'grammar_string',
     'json_schema',
     'banned_tokens',
@@ -993,7 +989,6 @@ export function initTextGenSettings() {
             'length_penalty_textgenerationwebui': 1,
             'penalty_alpha_textgenerationwebui': 0,
             'typical_p_textgenerationwebui': 1, // Added entry
-            'guidance_scale_textgenerationwebui': 1,
             'smoothing_factor_textgenerationwebui': 0,
             'smoothing_curve_textgenerationwebui': 1,
             'dry_allowed_length_textgenerationwebui': 2,
@@ -1485,11 +1480,10 @@ export function replaceMacrosInList(str) {
  * @param {number} maxTokens Max allowed generation tokens
  * @param {boolean} isImpersonate Whether this is for an impersonation
  * @param {boolean} isContinue Whether this is for a continue
- * @param {object} cfgValues Additional parameters (guidanceScale, negativePrompt)
  * @param {string} type Request type (impersonate, quiet, continue, etc)
  * @returns {object} Final generation parameters object appropriate for the text completion source
  */
-export function createTextGenGenerationData(settings, model, finalPrompt = null, maxTokens = null, isImpersonate = false, isContinue = false, cfgValues = null, type = 'quiet') {
+export function createTextGenGenerationData(settings, model, finalPrompt = null, maxTokens = null, isImpersonate = false, isContinue = false, type = 'quiet') {
     settings = settings ?? textgenerationwebui_settings;
     model = model ?? getTextGenModel(settings);
 
@@ -1590,8 +1584,6 @@ export function createTextGenGenerationData(settings, model, finalPrompt = null,
         'speculative_ngram': settings.type === TABBY ? settings.speculative_ngram : undefined,
         'do_sample': settings.type === OOBA ? settings.do_sample : undefined,
         'seed': settings.seed >= 0 ? settings.seed : undefined,
-        'guidance_scale': cfgValues?.guidanceScale?.value ?? settings.guidance_scale ?? 1,
-        'negative_prompt': cfgValues?.negativePrompt ?? substituteParams(settings.negative_prompt) ?? '',
         'grammar_string': settings.grammar_string || undefined,
         'json_schema': [TABBY, LLAMACPP].includes(settings.type) ? jsonSchema : undefined,
         // llama.cpp aliases. In case someone wants to use LM Studio as Text Completion API
@@ -1744,9 +1736,9 @@ export function createTextGenGenerationData(settings, model, finalPrompt = null,
     return params;
 }
 
-export async function getTextGenGenerationData(finalPrompt, maxTokens, isImpersonate, isContinue, cfgValues, type) {
+export async function getTextGenGenerationData(finalPrompt, maxTokens, isImpersonate, isContinue, type) {
     const model = getTextGenModel(textgenerationwebui_settings);
-    const params = createTextGenGenerationData(textgenerationwebui_settings, model, finalPrompt, maxTokens, isImpersonate, isContinue, cfgValues, type);
+    const params = createTextGenGenerationData(textgenerationwebui_settings, model, finalPrompt, maxTokens, isImpersonate, isContinue, type);
     await eventSource.emit(event_types.TEXT_COMPLETION_SETTINGS_READY, params);
     return params;
 }

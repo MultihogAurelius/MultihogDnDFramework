@@ -11,7 +11,6 @@ import Handlebars from 'handlebars';
 import css from '@adobe/css-tools';
 import Bowser from 'bowser';
 import DiffMatchPatch from 'diff-match-patch';
-import { isProbablyReaderable, Readability } from '@mozilla/readability';
 import SVGInject from '@iconfu/svg-inject';
 import showdown from 'showdown';
 import moment from 'moment';
@@ -91,8 +90,6 @@ export default {
     css,
     Bowser,
     DiffMatchPatch,
-    Readability,
-    isProbablyReaderable,
     SVGInject,
     showdown,
     moment,
@@ -119,8 +116,6 @@ export {
     css,
     Bowser,
     DiffMatchPatch,
-    Readability,
-    isProbablyReaderable,
     SVGInject,
     showdown,
     moment,

@@ -913,7 +913,8 @@ body .panelControlBar {
 }
 
 #rightSendForm>div:not(.mes_stop),
-#leftSendForm>div {
+#leftSendForm>div,
+#attach_chat_media {
     width: var(--bottomFormBlockSize);
     height: var(--bottomFormBlockSize);
     margin: 0;
@@ -927,7 +928,8 @@ body .panelControlBar {
 }
 
 #rightSendForm>div:hover,
-#leftSendForm>div:hover {
+#leftSendForm>div:hover,
+#attach_chat_media:hover {
     opacity: 1;
     filter: brightness(1.2);
 }
@@ -1111,7 +1113,7 @@ body .panelControlBar {
 #extensionsMenu>div:not(.extension_container),
 .list-group>div,
 .list-group .list-group-item,
-#sd_dropdown .list-group span {
+#extensionsMenu .wand-menu-action {
     color: var(--SmartThemeBodyColor);
     padding: 5px 5px;
     padding-bottom: 5px;
@@ -1134,6 +1136,29 @@ body .panelControlBar {
 .options-content a:hover,
 .list-group-item:hover {
     opacity: 1;
+}
+
+#extensionsMenu .wand-menu-action {
+    width: 100%;
+    background: transparent;
+    border: 0;
+    font: inherit;
+    text-align: start;
+    align-items: center;
+}
+
+/* The older PromptInspector extension also adds a launcher here. */
+#extensionsMenu #inspectNextPromptButton {
+    display: none;
+}
+
+#attach_chat_media {
+    font-size: var(--bottomFormIconSize);
+    color: inherit;
+    cursor: pointer;
+    background: transparent;
+    border: 0;
+    padding: 0;
 }
 
 .options-content a div:first-child {
@@ -2880,8 +2905,7 @@ input[type="file"] {
     display: contents;
 }
 
-#floatingPrompt,
-#cfgConfig {
+#floatingPrompt {
     overflow-y: auto;
     max-width: 90dvw;
     max-height: 90dvh;
@@ -4513,18 +4537,6 @@ input[type="range"]::-webkit-slider-thumb {
     opacity: 1;
 }
 
-.mes_bookmark {
-    display: none;
-}
-
-.mes:not([bookmark_link='']) .mes_bookmark {
-    display: inline-block;
-}
-
-.mes:not([bookmark_link='']) .mes_create_bookmark {
-    display: none;
-}
-
 .mes_edit_buttons {
     display: none;
     flex-direction: row;
@@ -5224,10 +5236,6 @@ a:hover {
     flex-wrap: wrap;
     gap: 0.5em;
     padding-right: var(--mes-right-spacing);
-}
-
-.mes_media_wrapper:not(:empty)~.mes_file_wrapper:not(:empty) {
-    margin-top: 0.5em;
 }
 
 .mes .mes_img_container,

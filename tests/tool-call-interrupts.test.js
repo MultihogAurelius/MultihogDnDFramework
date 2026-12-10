@@ -415,7 +415,7 @@ describe('tool call interrupt drawers', () => {
     });
 
     test('script.js moves assistantDom mesid to post-splice index before inserting multiple interrupts and syncs speaker name', () => {
-        const scriptSource = fs.readFileSync(new URL('../public/script.js', import.meta.url), 'utf8');
+        const scriptSource = fs.readFileSync(new URL('../public/script.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
         const snapshotStart = scriptSource.indexOf('onSnapshot(run, { renderMessage }) {');
         const snapshotEnd = scriptSource.indexOf('onActionError(error)', snapshotStart);
         const snapshotBody = scriptSource.slice(snapshotStart, snapshotEnd);

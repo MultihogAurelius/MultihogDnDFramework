@@ -117,8 +117,6 @@ import {
 
 import {
     initBookmarks,
-    showBookmarksButtons,
-    updateBookmarkDisplay,
 } from './scripts/bookmarks.js';
 
 import {
@@ -150,7 +148,6 @@ import {
     resetScrollHeight,
     onlyUnique,
     getBase64Async,
-    humanFileSize,
     ensureImageFormatSupported,
     flashHighlight,
     toggleDrawer,
@@ -196,7 +193,7 @@ import {
     setLoadedChatIdentity,
 } from './scripts/chat-state-client.js';
 
-import { cancelDebouncedMetadataSave, doDailyExtensionUpdatesCheck, extension_settings, initExtensions, loadExtensionSettings, runGenerationInterceptors } from './scripts/extensions.js';
+import { applyExtensionSettings, cancelDebouncedMetadataSave, doDailyExtensionUpdatesCheck, extension_settings, initExtensions, loadExtensionSettings, runGenerationInterceptors } from './scripts/extensions.js';
 import { flushFirstPartyMultihogState, readFirstPartyGenerationConfiguration, readFirstPartyAgentConnection, initFirstPartyMultihog, notifyFirstPartyChatOpened, refreshFirstPartyCampaign, syncFirstPartyServerRun } from './scripts/multihog/runtime.js';
 import { COMMENT_NAME_DEFAULT, CONNECT_API_MAP, executeSlashCommandsOnChatInput, initDefaultSlashCommands, initSlashCommandAutoComplete, isExecutingCommandsFromChatInput, pauseScriptExecution, stopScriptExecution, UNIQUE_APIS } from './scripts/slash-commands.js';
 import { initMacroAutoComplete } from './scripts/autocomplete/MacroAutoComplete.js';
@@ -221,7 +218,6 @@ import { NOTE_MODULE_NAME, initAuthorsNote, metadata_keys, setFloatingPrompt, sh
 import { registerPromptManagerMigration } from './scripts/PromptManager.js';
 import { getRegexedString, regex_placement } from './scripts/extensions/regex/engine.js';
 import { FILTER_TYPES, FilterHelper } from './scripts/filters.js';
-import { getCfgPrompt, getGuidanceScale, initCfg } from './scripts/cfg-scale.js';
 import {
     force_output_sequence,
     formatInstructModeChat,
@@ -248,13 +244,12 @@ import { loader } from './scripts/action-loader.js';
 import { ChatBulkSelectionState, executeBulkChatDelete, getChatSelectionKey } from './scripts/chat-bulk-delete.js';
 import { BulkEditOverlay } from './scripts/BulkEditOverlay.js';
 import { initTextGenModels } from './scripts/textgen-models.js';
-import { appendFileContent, hasPendingFileAttachment, populateFileAttachment, decodeStyleTags, encodeStyleTags, preserveNeutralChat, restoreNeutralChat, initChatUtilities, addDOMPurifyHooks } from './scripts/chats.js';
+import { hasPendingMessageMedia, populateMessageMedia, decodeStyleTags, encodeStyleTags, preserveNeutralChat, restoreNeutralChat, initChatUtilities, addDOMPurifyHooks } from './scripts/chats.js';
 import { initPresetManager } from './scripts/preset-manager.js';
 import { getLastMessageId, initMacros } from './scripts/macros.js';
 import { currentUser, isAdmin, setUserControls } from './scripts/user.js';
 import { POPUP_RESULT, POPUP_TYPE, Popup, callGenericPopup, fixToastrForDialogs } from './scripts/popup.js';
 import { renderTemplate, renderTemplateAsync } from './scripts/templates.js';
-import { initScrapers } from './scripts/scrapers.js';
 import { initCustomSelectedSamplers, validateDisabledSamplers } from './scripts/samplerSelect.js';
 import { DragAndDropHandler } from './scripts/dragdrop.js';
 import { INTERACTABLE_CONTROL_CLASS, initKeyboard } from './scripts/keyboard.js';
@@ -852,6 +847,19 @@ async function firstLoadInit() {
     initSystemPrompts();
     await initFirstPartyMultihog();
     await initExtensions();
+    $('#inspect_prompts').on('click', async () => {
+        const replies = chat.filter(message => !message.is_user && !message.is_system && message.message_id);
+        const latest = replies.at(-1);
+        if (!latest) {
+            toastr.info(t`Generate a reply to inspect its prompt.`);
+            return;
+        }
+        try {
+            await showPromptInspection(latest.message_id, { previousMessageId: replies.at(-2)?.message_id });
+        } catch (error) {
+            toastr.error(error.message, t`Prompt inspection unavailable`);
+        }
+    });
     initExtensionSlashCommands();
     ToolManager.initToolSlashCommands();
     await initPresetManager();
@@ -875,14 +883,12 @@ async function firstLoadInit() {
     initHorde();
     initRossMods();
     initStats();
-    initCfg();
     initInputMarkdown();
     initServerHistory();
     initSettingsSearch();
     initBulkEdit();
     initReasoning();
     initWelcomeScreen();
-    await initScrapers();
     initCustomSelectedSamplers();
     initDataMaid();
     initAccessibility();
@@ -1624,6 +1630,7 @@ export async function deleteLastMessage() {
 
 async function deleteChatTail(firstDeletedIndex, signal) {
     const identity = getChatIdentity();
+    const isTemporary = identity.state === 'unloaded' && this_chid === undefined && !selected_group && name2 === neutralCharacterName;
     const firstDeletedMessage = chat[firstDeletedIndex];
     if (!firstDeletedMessage) return;
 
@@ -1634,14 +1641,16 @@ async function deleteChatTail(firstDeletedIndex, signal) {
             throw new Error(t`The chat changed before deletion. Try again once it is idle.`);
         }
 
-        isChatSaving = true;
-        try {
-            await saveSqliteChatSnapshot({
-                messages: chat.slice(0, firstDeletedIndex), metadata: { ...chat_metadata, tainted: true },
-                headers: getRequestHeaders(), signal, allowClear: firstDeletedIndex === 0,
-            });
-        } finally {
-            isChatSaving = false;
+        if (!isTemporary) {
+            isChatSaving = true;
+            try {
+                await saveSqliteChatSnapshot({
+                    messages: chat.slice(0, firstDeletedIndex), metadata: { ...chat_metadata, tainted: true },
+                    headers: getRequestHeaders(), signal, allowClear: firstDeletedIndex === 0,
+                });
+            } finally {
+                isChatSaving = false;
+            }
         }
     } catch (error) {
         if (signal.aborted) return;
@@ -1664,7 +1673,7 @@ async function deleteChatTail(firstDeletedIndex, signal) {
     saveTokenCache();
 
     try {
-        await refreshFirstPartyCampaign(identity.chatId);
+        if (!isTemporary) await refreshFirstPartyCampaign(identity.chatId);
     } catch (error) {
         console.warn('The messages were deleted, but Multihog could not refresh its panels.', error);
         if (!signal.aborted) toastr.warning(t`The messages were deleted, but the campaign panel could not refresh. Reload the chat.`, t`Campaign refresh`);
@@ -1817,7 +1826,7 @@ export async function sendTextareaMessage({ inputText } = {}) {
     if (sourceView.aborted) return { detached: true };
     if (selected_group) return generateGroupWrapper(false, 'normal', { userInput: textareaText, fromComposer: !hasProgrammaticInput });
 
-    const hasComposerInput = textareaText || (!hasProgrammaticInput && hasPendingFileAttachment());
+    const hasComposerInput = textareaText || (!hasProgrammaticInput && hasPendingMessageMedia());
     if (hasComposerInput && !selected_group && this_chid === undefined && name2 !== neutralCharacterName) {
         await newAssistantChat({ temporary: false });
     }
@@ -2078,7 +2087,7 @@ async function submitThroughServerGeneration({ text, source, mode = 'append', ta
         });
         if (signal.aborted) return { detached: true };
         const attachmentMessage = {};
-        if (composerFiles.length) await populateFileAttachment(attachmentMessage, 'file_form_input', { files: composerFiles });
+        if (composerFiles.length) await populateMessageMedia(attachmentMessage, 'file_form_input', { files: composerFiles });
         if (signal.aborted) return { detached: true };
         const player = readCampaignChatPlayer();
         return await generationSession.submit({
@@ -2099,7 +2108,7 @@ async function submitThroughServerGeneration({ text, source, mode = 'append', ta
 export function submitGroupMemberTurn({ speakerAvatar, text, fromComposer, options }) {
     if (!speakerAvatar) throw Object.assign(new Error('The requested group speaker is unavailable.'), { code: 'INVALID_GROUP_SPEAKER' });
     return submitNormalGeneration({ speakerAvatar, messages: chat, identity: getChatIdentity(), submit: submitThroughServerGeneration,
-        text, source: fromComposer ? 'send' : 'group-turn', hasAttachments: fromComposer && hasPendingFileAttachment(), options });
+        text, source: fromComposer ? 'send' : 'group-turn', hasAttachments: fromComposer && hasPendingMessageMedia(), options });
 }
 
 registerUserMessageSubmitter(async ({ text, source }) => {
@@ -2521,17 +2530,6 @@ export function ensureMessageMediaIsArray(mes) {
      * @param {ChatMessageExtra} obj
      */
     function migrateMediaToArray(obj) {
-        if (isPlainObjectProperty(obj, 'file')) {
-            if (!Array.isArray(obj.files)) {
-                obj.files = [];
-            }
-            const fileValue = obj.file;
-            delete obj.file;
-            if (fileValue) {
-                obj.files.push(fileValue);
-            }
-        }
-
         if (Array.isArray(obj.image_swipes)) {
             if (!Array.isArray(obj.media)) {
                 obj.media = [];
@@ -2580,7 +2578,6 @@ export function ensureMessageMediaIsArray(mes) {
     }
 
     migrateMediaToArray(mes.extra);
-    addArrayAutoWrapper(mes.extra, 'file', 'files');
     addArrayAutoWrapper(mes.extra, 'image', 'media', (t) => t.type === MEDIA_TYPE.IMAGE, (t) => t.url);
     addArrayAutoWrapper(mes.extra, 'video', 'media', (t) => t.type === MEDIA_TYPE.VIDEO, (t) => t.url);
 }
@@ -2620,21 +2617,19 @@ export function getMediaIndex(mes) {
 export function appendMediaToMessage(mes, messageElement, scrollBehavior = SCROLL_BEHAVIOR.ADJUST) {
     ensureMessageMediaIsArray(mes);
 
-    const fileWrapper = messageElement.find('.mes_file_wrapper');
     const mediaWrapper = messageElement.find('.mes_media_wrapper');
 
     const hasMedia = Array.isArray(mes?.extra?.media) && mes.extra.media.length > 0;
-    const hasFiles = Array.isArray(mes?.extra?.files) && mes.extra.files.length > 0;
     const mediaDisplay = hasMedia ? getMediaDisplay(mes) : null;
     const hideMessageText = hasMedia && mes?.extra?.inline_image === false;
 
     const mediaBlocks = [];
     const mediaPromises = [];
 
-    const chatHeight = (hasMedia || hasFiles) ? chatElement.prop('scrollHeight') : 0;
-    const scrollPosition = (hasMedia || hasFiles) ? chatElement.scrollTop() : 0;
+    const chatHeight = hasMedia ? chatElement.prop('scrollHeight') : 0;
+    const scrollPosition = hasMedia ? chatElement.scrollTop() : 0;
     const doAdjustScroll = () => {
-        if (!hasMedia && !hasFiles) {
+        if (!hasMedia) {
             return;
         }
         if (scrollBehavior === SCROLL_BEHAVIOR.NONE) {
@@ -2849,21 +2844,6 @@ export function appendMediaToMessage(mes, messageElement, scrollBehavior = SCROL
         }
     }
 
-    // Remove existing file containers
-    fileWrapper.empty();
-
-    // Add files to message
-    if (hasFiles) {
-        for (let index = 0; index < mes.extra.files.length; index++) {
-            const file = mes.extra.files[index];
-            const template = $('#message_file_template .mes_file_container').clone();
-            template.attr('data-index', index);
-            template.find('.mes_file_name').text(file.name).attr('title', file.name);
-            template.find('.mes_file_size').text(humanFileSize(file.size)).attr('title', file.size);
-            fileWrapper.append(template);
-        }
-    }
-
     // Early return if no media
     if (!hasMedia) {
         mediaWrapper.empty();
@@ -3045,7 +3025,6 @@ export function updateMessageElement(mes, { messageId = chat.length - 1, message
     const momentDate = timestampToMoment(mes.send_date);
     const timestamp = momentDate.isValid() ? momentDate.format('LL LT') : '';
     const messageHTML = getMessageTextHTML(mes, { messageId });
-    const bookmarkLink = mes?.extra?.bookmark_link;
     const tokenCount = mes.extra?.token_count;
     const { timerValue, timerTitle } = formatGenerationTimer(mes.gen_started, mes.gen_finished, mes.extra?.token_count, mes.extra?.reasoning_duration, mes.extra?.time_to_first_token);
 
@@ -3055,7 +3034,6 @@ export function updateMessageElement(mes, { messageId = chat.length - 1, message
         'ch_name': mes.name,
         'is_user': mes.is_user,
         'is_system': !!mes.is_system,
-        'bookmark_link': bookmarkLink,
         'force_avatar': !!mes.force_avatar || usePlayerAvatar,
         'data-campaign-player-avatar': usePlayerAvatar ? 'true' : null,
         'timestamp': timestamp,
@@ -3070,7 +3048,6 @@ export function updateMessageElement(mes, { messageId = chat.length - 1, message
     tokenCount && messageElement.find('.tokenCounterDisplay').text(`${tokenCount}t`);
     mes.title && messageElement.attr('title', mes.title);
     timerValue && messageElement.find('.mes_timer').attr('title', timerTitle).text(timerValue);
-    bookmarkLink && updateBookmarkDisplay(messageElement);
 
     if (mes.extra?.bias !== '') {
         const bias = messageFormatting(mes.extra?.bias, '', false, false, -1, {}, false);
@@ -3975,12 +3952,12 @@ export async function generateRawData({ prompt = '', api = null, instructOverrid
                 break;
             case 'novel': {
                 const novelSettings = novelai_settings[novelai_setting_names[nai_settings.preset_settings_novel]];
-                generateData = getNovelGenerationData(prompt, novelSettings, amount_gen, false, false, null, 'quiet');
+                generateData = getNovelGenerationData(prompt, novelSettings, amount_gen, false, false, 'quiet');
                 TempResponseLength.restore(api);
                 break;
             }
             case 'textgenerationwebui':
-                generateData = await getTextGenGenerationData(prompt, amount_gen, false, false, null, 'quiet');
+                generateData = await getTextGenGenerationData(prompt, amount_gen, false, false, 'quiet');
                 TempResponseLength.restore(api);
                 break;
             case 'openai': {
@@ -4209,7 +4186,7 @@ export async function Generate(type = 'normal', { automatic_trigger, force_name2
         }
         return submitNormalGeneration({ speakerAvatar, messages: chat, identity: getChatIdentity(), submit: submitThroughServerGeneration, text,
             source: userInput === undefined ? 'send' : 'generate:normal',
-            hasAttachments: userInput === undefined && hasPendingFileAttachment(),
+            hasAttachments: userInput === undefined && hasPendingMessageMedia(),
             options: { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid: speakerAvatar ? undefined : force_chid, signal, quietImage, quietName, jsonSchema } });
     }
     if (!dryRun && !depth && ['regenerate', 'continue', 'swipe'].includes(type)) {
@@ -4365,7 +4342,6 @@ export async function Generate(type = 'normal', { automatic_trigger, force_name2
         let options = { isPrompt: true, depth: (coreChat.length - index - (isContinue ? 2 : 1)) };
 
         let regexedMessage = getRegexedString(message, regexType, options);
-        regexedMessage = await appendFileContent(chatItem, regexedMessage);
 
         const titles = [];
         if (chatItem?.extra?.append_title && chatItem?.extra?.title) {
@@ -4444,23 +4420,6 @@ export async function Generate(type = 'normal', { automatic_trigger, force_name2
         }
         if (horde_settings.auto_adjust_context_length) {
             this_max_context = (adjustedParams.maxContextLength - adjustedParams.maxLength);
-        }
-    }
-
-    // Fetches the combined prompt for both negative and positive prompts
-    const cfgGuidanceScale = getGuidanceScale();
-    const useCfgPrompt = cfgGuidanceScale && cfgGuidanceScale.value !== 1;
-
-    // Adjust max context based on CFG prompt to prevent overfitting
-    if (useCfgPrompt) {
-        const negativePrompt = getCfgPrompt(cfgGuidanceScale, true, true)?.value || '';
-        const positivePrompt = getCfgPrompt(cfgGuidanceScale, false, true)?.value || '';
-        if (negativePrompt || positivePrompt) {
-            const previousMaxContext = this_max_context;
-            const [negativePromptTokenCount, positivePromptTokenCount] = await Promise.all([getTokenCountAsync(negativePrompt), getTokenCountAsync(positivePrompt)]);
-            const decrement = Math.max(negativePromptTokenCount, positivePromptTokenCount);
-            this_max_context -= decrement;
-            console.log(`Max context reduced by ${decrement} tokens of CFG prompt (${previousMaxContext} -> ${this_max_context})`);
         }
     }
 
@@ -4952,13 +4911,7 @@ export async function Generate(type = 'normal', { automatic_trigger, force_name2
     // For prompt bit itemization
     let mesSendString = '';
 
-    async function getCombinedPrompt(isNegative) {
-        // Only return if the guidance scale doesn't exist or the value is 1
-        // Also don't return if constructing the neutral prompt
-        if (isNegative && !useCfgPrompt) {
-            return;
-        }
-
+    async function getCombinedPrompt() {
         // OAI has its own prompt manager. No need to do anything here
         if (main_api === 'openai') {
             return '';
@@ -4966,29 +4919,6 @@ export async function Generate(type = 'normal', { automatic_trigger, force_name2
 
         // Deep clone
         let finalMesSend = structuredClone(mesSend);
-
-        if (useCfgPrompt) {
-            const cfgPrompt = getCfgPrompt(cfgGuidanceScale, isNegative);
-            if (cfgPrompt.value) {
-                if (cfgPrompt.depth === 0) {
-                    finalMesSend[finalMesSend.length - 1].message +=
-                        /\s/.test(finalMesSend[finalMesSend.length - 1].message.slice(-1))
-                            ? cfgPrompt.value
-                            : ` ${cfgPrompt.value}`;
-                } else {
-                    // TODO: Make all extension prompts use an array/splice method
-                    const lengthDiff = mesSend.length - cfgPrompt.depth;
-                    const cfgDepth = lengthDiff >= 0 ? lengthDiff : 0;
-                    const cfgMessage = finalMesSend[cfgDepth];
-                    if (cfgMessage) {
-                        if (!Array.isArray(finalMesSend[cfgDepth].extensionPrompts)) {
-                            finalMesSend[cfgDepth].extensionPrompts = [];
-                        }
-                        finalMesSend[cfgDepth].extensionPrompts.push(`${cfgPrompt.value}\n`);
-                    }
-                }
-            }
-        }
 
         // Add prompt bias after everything else
         // Always run with continue
@@ -5060,7 +4990,7 @@ export async function Generate(type = 'normal', { automatic_trigger, force_name2
         return !data.combinedPrompt ? combine() : data.combinedPrompt;
     }
 
-    let finalPrompt = await getCombinedPrompt(false);
+    let finalPrompt = await getCombinedPrompt();
 
     const eventData = { prompt: finalPrompt, dryRun: dryRun };
     await eventSource.emit(event_types.GENERATE_AFTER_COMBINE_PROMPTS, eventData);
@@ -5093,14 +5023,12 @@ export async function Generate(type = 'normal', { automatic_trigger, force_name2
             }
             break;
         case 'textgenerationwebui': {
-            const cfgValues = useCfgPrompt ? { guidanceScale: cfgGuidanceScale, negativePrompt: await getCombinedPrompt(true) } : null;
-            generate_data = await getTextGenGenerationData(finalPrompt, maxLength, false, isContinue, cfgValues, type);
+            generate_data = await getTextGenGenerationData(finalPrompt, maxLength, false, isContinue, type);
             break;
         }
         case 'novel': {
-            const cfgValues = useCfgPrompt ? { guidanceScale: cfgGuidanceScale } : null;
             const presetSettings = novelai_settings[novelai_setting_names[nai_settings.preset_settings_novel]];
-            generate_data = getNovelGenerationData(finalPrompt, presetSettings, maxLength, false, isContinue, cfgValues, type);
+            generate_data = getNovelGenerationData(finalPrompt, presetSettings, maxLength, false, isContinue, type);
             break;
         }
         case 'openai': {
@@ -5392,7 +5320,7 @@ export async function sendMessageAsUser(messageText, messageBias, insertAt = nul
         message.mes = removeMacros(message.mes);
     }
 
-    await populateFileAttachment(message);
+    await populateMessageMedia(message);
     statMesProcess(message, 'user', characters, this_chid, '');
 
     chat_metadata.tainted = true;
@@ -7353,14 +7281,10 @@ export async function getSettings(initLoaderHandle = null) {
             await loadExtensionSettings(settings, isVersionChanged, enableAutoUpdate);
             await eventSource.emit(event_types.EXTENSION_SETTINGS_LOADED);
         } else {
-            Object.assign(extension_settings, (settings.extension_settings ?? {}));
+            applyExtensionSettings(settings.extension_settings);
             $('#third_party_extension_button').addClass('disabled');
             $('#extensions_details').addClass('disabled');
-            $('#extensions_connect').addClass('disabled');
             $('#extensions_notify_updates').attr('disabled', 'disabled');
-            $('#extensions_autoconnect').attr('disabled', 'disabled');
-            $('#extensions_url').attr('disabled', 'disabled');
-            $('#extensions_api_key').attr('disabled', 'disabled');
         }
 
         firstRun = !!settings.firstRun;
@@ -10660,7 +10584,6 @@ jQuery(async function () {
     let isOptionsMenuVisible = false;
 
     function showMenu() {
-        showBookmarksButtons();
         menu.fadeIn(animation_duration);
         optionsPopper.update();
         isOptionsMenuVisible = true;

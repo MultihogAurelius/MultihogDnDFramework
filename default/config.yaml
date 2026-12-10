@@ -310,8 +310,6 @@ extensions:
     autoDownload: true
     # Additional models for extensions. Expects model IDs from HuggingFace model hub in ONNX format
     classification: Cohee/distilbert-base-uncased-go-emotions-onnx
-    captioning: Xenova/vit-gpt2-image-captioning
-    embedding: Cohee/jina-embeddings-v2-base-en
     speechToText: Xenova/whisper-small
     textToSpeech: Xenova/speecht5_tts
 
@@ -331,14 +329,6 @@ promptPlaceholder: "[Start a new chat]"
 openai:
   # Will send a random user ID to OpenAI completion API
   randomizeUserId: false
-  # If not empty, will add this as a system message to the start of every caption completion prompt
-  # Example: "Perform the instructions to the best of your ability.\n" (for LLaVA)
-  # Not used in image inlining mode
-  captionSystemPrompt: ""
-# -- DEEPL TRANSLATION CONFIGURATION --
-deepl:
-  # Available options: default, more, less, prefer_more, prefer_less
-  formality: default
 # -- MISTRAL API CONFIGURATION --
 mistral:
   # Enables prefilling of the reply with the last assistant message in the prompt

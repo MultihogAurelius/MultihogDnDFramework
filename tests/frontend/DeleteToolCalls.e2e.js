@@ -55,15 +55,19 @@ test.describe('deleting assistant messages with tool calls', () => {
 
             await newAssistantChat({ temporary: true });
             await addMessages();
-            document.querySelector('#option_delete_mes').click();
-            await new Promise(resolve => setTimeout(resolve, 200));
-            document.querySelector(`.mes[mesid="${chat.length - 1}"]`).click();
-            document.querySelector('#dialogue_del_mes_ok').click();
-            await new Promise(resolve => setTimeout(resolve, 50));
-            const deleteMode = snapshot();
-
-            return { automatic, deleteMode, disabled, range };
+            return { automatic, disabled, range };
         });
+
+        await page.locator('#options_button').click();
+        await page.locator('#option_delete_mes').click();
+        const deletionDialog = page.locator('#dialogue_del_mes');
+        await expect(deletionDialog).toBeVisible();
+        await page.locator('#chat .mes').filter({ hasText: 'Done' }).click();
+        await page.locator('#dialogue_del_mes_ok').click();
+        await expect(deletionDialog).toBeHidden();
+        const deleteMode = await page.evaluate(() => window.SillyTavern.getContext().chat
+            .filter(message => ['Run a tool', 'Tool result', 'Done'].includes(message.mes))
+            .map(message => ({ mes: message.mes, toolCall: Array.isArray(message.extra?.tool_invocations) })));
 
         expect(result.automatic).toEqual([{ mes: 'Run a tool', toolCall: false }]);
         expect(result.disabled).toEqual([
@@ -71,6 +75,6 @@ test.describe('deleting assistant messages with tool calls', () => {
             { mes: 'Tool result', toolCall: true },
         ]);
         expect(result.range).toEqual(['Run a tool']);
-        expect(result.deleteMode).toEqual([{ mes: 'Run a tool', toolCall: false }]);
+        expect(deleteMode).toEqual([{ mes: 'Run a tool', toolCall: false }]);
     });
 });

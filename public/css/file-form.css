@@ -12,42 +12,12 @@
     background-color: var(--white20a);
 }
 
-.mes_file_container {
-    cursor: default;
-    display: flex;
-    gap: 15px;
-    align-items: center;
-    width: fit-content;
-    max-width: 100%;
-    background-color: var(--white20a);
-    border: 2px solid var(--SmartThemeBorderColor);
-    padding: 0.5em 1em;
-    border-radius: 15px;
-}
-
-.mes .mes_file_wrapper:empty {
-    display: none;
-}
-
-.mes .mes_file_wrapper {
-    display: flex;
-    flex-direction: column;
-    gap: 0.5em;
-    padding-right: var(--mes-right-spacing);
-}
-
-.mes_file_container .right_menu_button {
-    padding-right: 0;
-}
-
-.mes_file_container .mes_file_size,
 .file_attached .file_size {
     font-size: 0.9em;
     color: var(--SmartThemeQuoteColor);
 }
 
-.file_attached .file_name,
-.mes_file_container .mes_file_name {
+.file_attached .file_name {
     flex: 1;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -57,14 +27,6 @@
 #file_form {
     display: flex;
     width: 100%;
-}
-
-.file_modal {
-    width: 100%;
-    height: 100%;
-    overflow-y: auto;
-    display: flex;
-    text-align: left;
 }
 
 /* Audio Player Styles */

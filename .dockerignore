@@ -22,7 +22,6 @@
 # --- The Folders ---
 /backups
 /cache
-/colab
 /data
 /dist
 /node_modules

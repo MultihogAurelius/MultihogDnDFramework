@@ -231,63 +231,6 @@ export async function getGoogleApiConfig(request, model, endpoint = 'generateCon
 
 export const router = express.Router();
 
-router.post('/caption-image', async (request, response) => {
-    try {
-        const mimeType = request.body.image.split(';')[0].split(':')[1];
-        const base64Data = request.body.image.split(',')[1];
-        const model = request.body.model || 'gemini-2.0-flash';
-        const { url, headers, apiName, safetySettings } = await getGoogleApiConfig(request, model);
-
-        const body = {
-            contents: [{
-                role: 'user',
-                parts: [
-                    { text: request.body.prompt },
-                    {
-                        inlineData: {
-                            mimeType: mimeType,
-                            data: base64Data,
-                        },
-                    }],
-            }],
-            safetySettings: safetySettings,
-        };
-
-        console.debug(`${apiName} captioning request`, model, body);
-
-        const result = await fetch(url, {
-            body: JSON.stringify(body),
-            method: 'POST',
-            headers: headers,
-        });
-
-        if (!result.ok) {
-            const error = await result.json();
-            console.error(`${apiName} API returned error: ${result.status} ${result.statusText}`, error);
-            return response.status(500).send({ error: true });
-        }
-
-        /** @type {any} */
-        const data = await result.json();
-        console.info(`${apiName} captioning response`, data);
-
-        const candidates = data?.candidates;
-        if (!candidates) {
-            return response.status(500).send('No candidates found, image was most likely filtered.');
-        }
-
-        const caption = candidates[0].content.parts[0].text;
-        if (!caption) {
-            return response.status(500).send('No caption found');
-        }
-
-        return response.json({ caption });
-    } catch (error) {
-        console.error(error);
-        response.status(500).send('Internal server error');
-    }
-});
-
 router.post('/list-voices', (_, response) => {
     return response.json(languages);
 });

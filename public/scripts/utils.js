@@ -1,15 +1,12 @@
 import {
     moment,
-    DOMPurify,
-    Readability,
-    isProbablyReaderable,
     lodash,
 } from '../lib.js';
 
 import { getContext } from './extensions.js';
 import { animation_duration, characters, getRequestHeaders, processDroppedFiles, this_chid, user_avatar } from '../script.js';
 import { isMobile } from './RossAscends-mods.js';
-import { collapseNewlines, power_user } from './power-user.js';
+import { power_user } from './power-user.js';
 import { debounce_timeout } from './constants.js';
 import { Popup, POPUP_RESULT, POPUP_TYPE } from './popup.js';
 import { SlashCommandClosure } from './slash-commands/SlashCommandClosure.js';
@@ -1684,31 +1681,6 @@ export function getFileExtension(file) {
 }
 
 /**
- * Converts UTF-8 string into Base64-encoded string.
- *
- * @param {string} text The UTF-8 string
- * @returns {string} The Base64-encoded string
- */
-export function convertTextToBase64(text) {
-    const encoder = new TextEncoder();
-    const utf8Bytes = encoder.encode(text);
-    /**
-     * return `true` if `Uint8Array.prototype.toBase64` function is supported.
-     * @see {@link https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Uint8Array/toBase64|MDN Reference}
-     */
-    if ('toBase64' in Uint8Array.prototype) {
-        return utf8Bytes.toBase64();
-    }
-    // Creates binary string, where each character's code point directly matches the byte value (0-255).
-    let binaryString = '';
-    const chunkSize = 8192;
-    for (let i = 0; i < utf8Bytes.length; i += chunkSize) {
-        binaryString += String.fromCharCode(...utf8Bytes.subarray(i, i + chunkSize));
-    }
-    return window.btoa(binaryString);
-}
-
-/**
  * Loads either a CSS or JS file and appends it to the appropriate document section.
  *
  * @param {string} url - The URL of the file to be loaded.
@@ -1969,170 +1941,12 @@ export function uuidv4() {
 }
 
 /**
- * Collapses multiple spaces in a strings into one.
- * @param {string} s String to process
- * @returns {string} String with collapsed spaces
+ * Collapses multiple spaces into one.
+ * @param {string} s Text to process
+ * @returns {string} Text with collapsed whitespace
  */
 export function collapseSpaces(s) {
     return s.replace(/\s+/g, ' ').trim();
-}
-
-function postProcessText(text, collapse = true) {
-    // Remove carriage returns
-    text = text.replace(/\r/g, '');
-    // Replace tabs with spaces
-    text = text.replace(/\t/g, ' ');
-    // Normalize unicode spaces
-    text = text.replace(/\u00A0/g, ' ');
-    // Collapse multiple newlines into one
-    if (collapse) {
-        text = collapseNewlines(text);
-        // Trim leading and trailing whitespace, and remove empty lines
-        text = text.split('\n').map(l => l.trim()).filter(Boolean).join('\n');
-    } else {
-        // Replace more than 4 newlines with 4 newlines
-        text = text.replace(/\n{4,}/g, '\n\n\n\n');
-        // Trim lines that contain nothing but whitespace
-        text = text.split('\n').map(l => /^\s+$/.test(l) ? '' : l).join('\n');
-    }
-    // Collapse multiple spaces into one (except for newlines)
-    text = text.replace(/ {2,}/g, ' ');
-    // Remove leading and trailing spaces
-    text = text.trim();
-    return text;
-}
-
-/**
- * Uses Readability.js to parse the text from a web page.
- * @param {Document} document HTML document
- * @param {string} [textSelector='body'] The fallback selector for the text to parse.
- * @returns {Promise<string>} A promise that resolves to the parsed text.
- */
-export async function getReadableText(document, textSelector = 'body') {
-    if (isProbablyReaderable(document)) {
-        const parser = new Readability(document);
-        const article = parser.parse();
-        return postProcessText(article.textContent, false);
-    }
-
-    const elements = document.querySelectorAll(textSelector);
-    const rawText = Array.from(elements).map(e => e.textContent).join('\n');
-    const text = postProcessText(rawText);
-    return text;
-}
-
-/**
- * Use pdf.js to load and parse text from PDF pages
- * @param {Blob} blob PDF file blob
- * @returns {Promise<string>} A promise that resolves to the parsed text.
- */
-export async function extractTextFromPDF(blob) {
-    if (!('pdfjsLib' in window)) {
-        await import('../lib/pdf.min.mjs');
-        await import('../lib/pdf.worker.min.mjs');
-    }
-
-    const buffer = await getFileBuffer(blob);
-    const pdf = await pdfjsLib.getDocument(buffer).promise;
-    const pages = [];
-    for (let i = 1; i <= pdf.numPages; i++) {
-        const page = await pdf.getPage(i);
-        const textContent = await page.getTextContent();
-        const text = textContent.items.map(item => item.str).join(' ');
-        pages.push(text);
-    }
-    return postProcessText(pages.join('\n'));
-}
-
-/**
- * Use DOMParser to load and parse text from HTML
- * @param {Blob} blob HTML content blob
- * @returns {Promise<string>} A promise that resolves to the parsed text.
- */
-export async function extractTextFromHTML(blob, textSelector = 'body') {
-    const html = await blob.text();
-    const domParser = new DOMParser();
-    const document = domParser.parseFromString(DOMPurify.sanitize(html), 'text/html');
-    return await getReadableText(document, textSelector);
-}
-
-/**
- * Use showdown to load and parse text from Markdown
- * @param {Blob} blob Markdown content blob
- * @returns {Promise<string>} A promise that resolves to the parsed text.
- */
-export async function extractTextFromMarkdown(blob) {
-    const markdown = await blob.text();
-    const text = postProcessText(markdown, false);
-    return text;
-}
-
-export async function extractTextFromEpub(blob) {
-    if (!('ePub' in window)) {
-        await import('../lib/jszip.min.js');
-        await import('../lib/epub.min.js');
-    }
-
-    const book = ePub(blob);
-    await book.ready;
-    const sectionPromises = [];
-
-    book.spine.each((section) => {
-        const sectionPromise = (async () => {
-            const chapter = await book.load(section.href);
-            if (!(chapter instanceof Document) || !chapter.body?.textContent) {
-                return '';
-            }
-            return chapter.body.textContent.trim();
-        })();
-
-        sectionPromises.push(sectionPromise);
-    });
-
-    const content = await Promise.all(sectionPromises);
-    const text = content.filter(text => text);
-    return postProcessText(text.join('\n'), false);
-}
-
-/**
- * Extracts text from an Office document using the server plugin.
- * @param {File} blob File to extract text from
- * @returns {Promise<string>} A promise that resolves to the extracted text.
- */
-export async function extractTextFromOffice(blob) {
-    async function checkPluginAvailability() {
-        try {
-            const result = await fetch('/api/plugins/office/probe', {
-                method: 'POST',
-                headers: getRequestHeaders({ omitContentType: true }),
-            });
-
-            return result.ok;
-        } catch (error) {
-            return false;
-        }
-    }
-
-    const isPluginAvailable = await checkPluginAvailability();
-
-    if (!isPluginAvailable) {
-        throw new Error('Importing Office documents requires a server plugin. Please refer to the documentation for more information.');
-    }
-
-    const base64 = await getBase64Async(blob);
-
-    const response = await fetch('/api/plugins/office/parse', {
-        method: 'POST',
-        headers: getRequestHeaders(),
-        body: JSON.stringify({ data: base64 }),
-    });
-
-    if (!response.ok) {
-        throw new Error('Failed to parse the Office document');
-    }
-
-    const data = await response.text();
-    return postProcessText(data, false);
 }
 
 /**

@@ -77,7 +77,7 @@ import {
 } from '../script.js';
 import { printTagList, applyTagsOnCharacterSelect, tag_map, applyTagsOnGroupSelect, printTagFilters, tag_filter_type } from './tags.js';
 import { FILTER_TYPES, FilterHelper } from './filters.js';
-import { hasPendingFileAttachment, isExternalMediaAllowed } from './chats.js';
+import { hasPendingMessageMedia, isExternalMediaAllowed } from './chats.js';
 import { POPUP_TYPE, Popup, callGenericPopup } from './popup.js';
 import { t } from './i18n.js';
 import { accountStorage } from './util/AccountStorage.js';
@@ -911,7 +911,7 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
         let activationText = '';
         let isUserInput = false;
 
-        const hasComposerAttachment = !byAutoMode && (params.fromComposer ?? !hasProgrammaticInput) && hasPendingFileAttachment();
+        const hasComposerAttachment = !byAutoMode && (params.fromComposer ?? !hasProgrammaticInput) && hasPendingMessageMedia();
         if ((userInput?.length || hasComposerAttachment) && !byAutoMode) {
             isUserInput = true;
             activationText = userInput;
@@ -2168,39 +2168,6 @@ export async function deleteGroupChats(groupId, targets) {
     }
 
     return { deleted, failed, deletedCurrent };
-}
-
-/**
- * Saves the current group chat as a bookmark chat.
- * @param {string} groupId Group ID
- * @param {string} name Name of the chat to save
- * @param {ChatMetadata?} metadata New metadata to save with the chat
- * @param {number|undefined} mesId Optional message ID to trim the chat up to
- * @param {ChatMessage[]|undefined} chatData Optional chat snapshot to save instead of the current in-memory chat
- * @returns {Promise<void>} Promise that resolves when the group chat is saved
- */
-export async function saveGroupBookmarkChat(groupId, name, metadata, mesId, chatData = undefined) {
-    const group = groups.find(x => x.id === groupId);
-
-    if (!group) {
-        return;
-    }
-
-    /** @type {ChatMessage[]} */
-    const trimmedChat = Array.isArray(chatData)
-        ? chatData
-        : (mesId !== undefined && mesId >= 0 && mesId < chat.length)
-            ? chat.slice(0, Number(mesId) + 1)
-            : chat;
-
-    const created = await createSqliteChat({
-        kind: 'group', ownerKey: groupId, name,
-        metadata: { ...chat_metadata, ...(metadata || {}) },
-        messages: structuredClone(trimmedChat), headers: getRequestHeaders(), activate: false,
-    });
-    group.chats = Array.from(new Set([...(group.chats || []), created.chatId]));
-    await editGroup(groupId, true, false);
-    return created.chatId;
 }
 
 function onSendTextareaInput() {

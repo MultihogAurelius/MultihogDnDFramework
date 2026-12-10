@@ -3,7 +3,7 @@ import { Popper } from '../lib.js';
 import { eventSource, event_types, saveSettings, saveSettingsDebounced, getRequestHeaders, animation_duration, CLIENT_VERSION } from '../script.js';
 import { POPUP_RESULT, POPUP_TYPE, Popup } from './popup.js';
 import { renderTemplate, renderTemplateAsync } from './templates.js';
-import { delay, deleteValueByPath, equalsIgnoreCaseAndAccents, escapeHtml, isSubsetOf, sanitizeSelector, setValueByPath, versionCompare } from './utils.js';
+import { delay, deleteValueByPath, equalsIgnoreCaseAndAccents, escapeHtml, isSubsetOf, isValidUrl, sanitizeSelector, setValueByPath, versionCompare } from './utils.js';
 import { getContext } from './st-context.js';
 import { isAdmin } from './user.js';
 import { addLocaleData, getCurrentLocale, t } from './i18n.js';
@@ -13,7 +13,6 @@ import { SimpleMutex } from './util/SimpleMutex.js';
 
 export {
     getContext,
-    getApiUrl,
     SimpleMutex as ModuleWorkerWrapper,
 };
 
@@ -28,12 +27,6 @@ export let extensionNames = [];
 export let extensionTypes = {};
 
 /**
- * A list of active modules provided by the Extras API.
- * @type {string[]}
- */
-export let modules = [];
-
-/**
  * A set of active extensions.
  * @type {Set<string>}
  */
@@ -45,21 +38,14 @@ const activeExtensions = new Set();
  */
 const extensionLoadErrors = new Set();
 
-const getApiUrl = () => extension_settings.apiUrl;
 const sortManifestsByOrder = (a, b) => parseInt(a.loading_order) - parseInt(b.loading_order) || String(a.display_name).localeCompare(String(b.display_name));
 const sortManifestsByName = (a, b) => String(a.display_name).localeCompare(String(b.display_name)) || parseInt(a.loading_order) - parseInt(b.loading_order);
-let connectedToApi = false;
 
 /**
  * Holds manifest data for each extension.
  * @type {Record<string, object>}
  */
 let manifests = {};
-
-/**
- * Default URL for the Extras API.
- */
-const defaultUrl = 'http://localhost:5100';
 
 /**
  * Checks if the extension is officially supported by its URL pattern.
@@ -139,9 +125,6 @@ export function renderExtensionTemplateAsync(extensionName, templateId, template
 }
 
 export const extension_settings = {
-    apiUrl: defaultUrl,
-    apiKey: '',
-    autoConnect: false,
     notifyUpdates: false,
     disabledExtensions: [],
     expressionOverrides: [],
@@ -151,16 +134,12 @@ export const extension_settings = {
         chara: [],
         wiAddition: [],
     },
-    caption: {
-        refine_mode: false,
-    },
     expressions: {
         /** @type {number} see `EXPRESSION_API` */
         api: undefined,
         /** @type {string[]} */
         custom: [],
         showDefault: false,
-        translate: false,
         /** @type {string} */
         fallback_expression: undefined,
         /** @type {string} */
@@ -184,13 +163,7 @@ export const extension_settings = {
     /** @type {Record<string, string[]>} */
     preset_allowed_regex: {},
     tts: {},
-    sd: {
-        prompts: {},
-        character_prompts: {},
-        character_negative_prompts: {},
-    },
-    chromadb: {},
-    translate: {},
+    sd: {},
     objective: {},
     quickReply: {},
     randomizer: {
@@ -201,27 +174,8 @@ export const extension_settings = {
     speech_recognition: {},
     rvc: {},
     hypebot: {},
-    vectors: {},
     variables: {
         global: {},
-    },
-    /**
-     * @type {import('./chats.js').FileAttachment[]}
-     */
-    attachments: [],
-    /**
-     * @type {Record<string, import('./chats.js').FileAttachment[]>}
-     */
-    character_attachments: {},
-    /**
-     * @type {string[]}
-     */
-    disabled_attachments: [],
-    gallery: {
-        /** @type {{[characterKey: string]: string}} */
-        folders: {},
-        /** @type {string} */
-        sort: 'dateAsc',
     },
 };
 
@@ -249,34 +203,6 @@ const menuInterval = setInterval(showHideExtensionsMenu, 1000);
 function getExtensionType(externalId) {
     const id = Object.keys(extensionTypes).find(id => id === externalId || (id.startsWith('third-party') && id.endsWith(externalId)));
     return id ? extensionTypes[id] : '';
-}
-
-/**
- * Performs a fetch of the Extras API.
- * @param {string|URL} endpoint Extras API endpoint
- * @param {RequestInit} args Request arguments
- * @returns {Promise<Response>} Response from the fetch
- */
-export async function doExtrasFetch(endpoint, args = {}) {
-    if (!args) {
-        args = {};
-    }
-
-    if (!args.method) {
-        Object.assign(args, { method: 'GET' });
-    }
-
-    if (!args.headers) {
-        args.headers = {};
-    }
-
-    if (extension_settings.apiKey) {
-        Object.assign(args.headers, {
-            'Authorization': `Bearer ${extension_settings.apiKey}`,
-        });
-    }
-
-    return await fetch(endpoint, args);
 }
 
 /**
@@ -575,7 +501,6 @@ async function activateExtensions() {
     for (let entry of extensions) {
         const name = entry[0];
         const manifest = entry[1];
-        const extrasRequirements = manifest.requires;
         const extensionDependencies = manifest.dependencies;
         const minClientVersion = manifest.minimum_client_version;
         const displayName = manifest.display_name || name;
@@ -587,18 +512,6 @@ async function activateExtensions() {
         let meetsClientMinimumVersion = true;
         if (minClientVersion !== undefined) {
             meetsClientMinimumVersion = versionCompare(clientVersion, minClientVersion);
-        }
-
-        // Module requirements: pass if 'requires' is undefined, null, or not an array; check subset if it's an array
-        let meetsModuleRequirements = true;
-        let missingModules = [];
-        if (extrasRequirements !== undefined) {
-            if (Array.isArray(extrasRequirements)) {
-                meetsModuleRequirements = isSubsetOf(modules, extrasRequirements);
-                missingModules = extrasRequirements.filter(req => !modules.includes(req));
-            } else {
-                console.warn(`Extension ${name}: manifest.json 'requires' field is not an array. Loading allowed, but any intended requirements were not verified to exist.`);
-            }
         }
 
         // Extension dependencies: pass if 'dependencies' is undefined or not an array; check subset and disabled status if it's an array
@@ -625,7 +538,12 @@ async function activateExtensions() {
 
         const isDisabled = extension_settings.disabledExtensions.includes(name);
 
-        if (meetsModuleRequirements && meetsExtensionDeps && meetsClientMinimumVersion && !isDisabled) {
+        if (!isDisabled && Array.isArray(manifest.requires) && manifest.requires.length > 0) {
+            extensionLoadErrors.add(t`Extension "${displayName}" requires retired external modules.`);
+            continue;
+        }
+
+        if (meetsExtensionDeps && meetsClientMinimumVersion && !isDisabled) {
             try {
                 console.debug('Activating extension', name);
                 const promise = addExtensionLocale(name, manifest).finally(() =>
@@ -644,9 +562,6 @@ async function activateExtensions() {
             } catch (error) {
                 console.error('Could not activate extension', name, error);
             }
-        } else if (!meetsModuleRequirements && !isDisabled) {
-            console.warn(t`Extension "${name}" did not load. Missing required Extras module(s): "${missingModules.join(', ')}"`);
-            extensionLoadErrors.add(t`Extension "${displayName}" did not load. Missing required Extras module(s): "${missingModules.join(', ')}"`);
         } else if (!meetsExtensionDeps && !isDisabled) {
             if (disabledDependencies.length > 0) {
                 console.warn(t`Extension "${name}" did not load. Required extensions exist but are disabled: "${disabledDependencies.join(', ')}". Enable them first, then reload.`);
@@ -663,26 +578,6 @@ async function activateExtensions() {
 
     await Promise.allSettled(promises);
     $('#extensions_details').toggleClass('warning', extensionLoadErrors.size > 0);
-}
-
-async function connectClickHandler() {
-    const baseUrl = String($('#extensions_url').val());
-    extension_settings.apiUrl = baseUrl;
-    const testApiKey = $('#extensions_api_key').val();
-    extension_settings.apiKey = String(testApiKey);
-    saveSettingsDebounced();
-    await connectToApi(baseUrl);
-}
-
-function autoConnectInputHandler() {
-    const value = $(this).prop('checked');
-    extension_settings.autoConnect = !!value;
-
-    if (value && !connectedToApi) {
-        $('#extensions_connect').trigger('click');
-    }
-
-    saveSettingsDebounced();
 }
 
 async function addExtensionsButtonAndMenu() {
@@ -714,7 +609,7 @@ async function addExtensionsButtonAndMenu() {
     $('html').on('click', function (e) {
         if (!isDropdownVisible) return;
         const clickTarget = $(e.target);
-        const noCloseTargets = ['#sd_gen', '#extensionsMenuButton', '#roll_dice'];
+        const noCloseTargets = ['#extensionsMenuButton'];
         if (!noCloseTargets.some(id => clickTarget.closest(id).length > 0)) {
             dropdown.fadeOut(animation_duration);
             isDropdownVisible = false;
@@ -729,47 +624,6 @@ function notifyUpdatesInputHandler() {
     if (extension_settings.notifyUpdates) {
         checkForExtensionUpdates(true);
     }
-}
-
-/**
- * Connects to the Extras API.
- * @param {string} baseUrl Extras API base URL
- * @returns {Promise<void>}
- */
-async function connectToApi(baseUrl) {
-    if (!baseUrl) {
-        return;
-    }
-
-    const url = new URL(baseUrl);
-    url.pathname = '/api/modules';
-
-    try {
-        const getExtensionsResult = await doExtrasFetch(url);
-
-        if (getExtensionsResult.ok) {
-            const data = await getExtensionsResult.json();
-            modules = data.modules;
-            await activateExtensions();
-            await eventSource.emit(event_types.EXTRAS_CONNECTED, modules);
-        }
-
-        updateStatus(getExtensionsResult.ok);
-    } catch {
-        updateStatus(false);
-    }
-}
-
-/**
- * Updates the status of Extras API connection.
- * @param {boolean} success Whether the connection was successful
- */
-function updateStatus(success) {
-    connectedToApi = success;
-    const _text = success ? t`Connected to API` : t`Could not connect to API`;
-    const _class = success ? 'success' : 'failure';
-    $('#extensions_status').text(_text);
-    $('#extensions_status').attr('class', _class);
 }
 
 /**
@@ -969,33 +823,6 @@ function generateExtensionElement(name, manifest, isActive, isDisabled, isExtern
 
     statusSpan.append(nameSpan, authorSpan, versionSpan);
 
-    if (isActive && Array.isArray(manifest.optional)) {
-        const optional = new Set(manifest.optional);
-        modules.forEach(x => optional.delete(x));
-        if (optional.size > 0) {
-            const modulesDiv = document.createElement('div');
-            modulesDiv.classList.add('extension_modules');
-            const optionalSpan = document.createElement('span');
-            optionalSpan.classList.add('optional');
-            optionalSpan.textContent = [...optional].join(', ');
-            modulesDiv.append(t`Optional modules:`, ' ', optionalSpan);
-            statusSpan.appendChild(modulesDiv);
-        }
-    } else if (!isDisabled) {
-        // Neither active nor disabled
-        const requirements = new Set(manifest.requires);
-        modules.forEach(x => requirements.delete(x));
-        if (requirements.size > 0) {
-            const modulesDiv = document.createElement('div');
-            modulesDiv.classList.add('extension_modules');
-            const failureSpan = document.createElement('span');
-            failureSpan.classList.add('failure');
-            failureSpan.textContent = [...requirements].join(', ');
-            modulesDiv.append(t`Missing modules:`, ' ', failureSpan);
-            statusSpan.appendChild(modulesDiv);
-        }
-    }
-
     // if external, wrap the name in a link to the repo
     if (isExternal) {
         const originLink = document.createElement('a');
@@ -1073,30 +900,6 @@ function getExtensionData(extension) {
     return { isExternal, extensionElement };
 }
 
-
-/**
- * Gets the module information to be displayed.
- *
- * @return {HTMLElement} - The element containing the module information.
- */
-function getModuleInformation() {
-    const container = document.createElement('div');
-
-    const heading = document.createElement('h3');
-    heading.textContent = t`Modules provided by your Extras API:`;
-    container.appendChild(heading);
-
-    const moduleInfo = document.createElement('p');
-    if (modules.length) {
-        moduleInfo.textContent = modules.join(', ');
-    } else {
-        moduleInfo.classList.add('failure');
-        moduleInfo.textContent = t`Not connected to the API!`;
-    }
-    container.appendChild(moduleInfo);
-
-    return container;
-}
 
 /**
  * Generates HTMLElement for the extension load errors.
@@ -1179,8 +982,7 @@ async function showExtensionsDetails() {
             .addClass('extensions_info')
             .append(errors)
             .append(defaultContainer)
-            .append(externalContainer)
-            .append(getModuleInformation());
+            .append(externalContainer);
 
         {
             const updateAction = async (force) => {
@@ -1775,22 +1577,59 @@ export async function installExtension(url, global, branch = '') {
 }
 
 /**
+ * Applies saved extension settings and drops retired connection settings.
+ * @param {object} [savedSettings] Saved extension settings
+ */
+export function applyExtensionSettings(savedSettings) {
+    Object.assign(extension_settings, savedSettings);
+
+    // Silero and XTTS could overwrite their standalone endpoint with this URL.
+    if (isValidUrl(extension_settings.apiUrl)) {
+        const oldTtsUrl = new URL(extension_settings.apiUrl);
+        oldTtsUrl.pathname = '/api/tts';
+        for (const name of ['Silero', 'XTTSv2']) {
+            const provider = extension_settings.tts?.[name];
+            if (isValidUrl(provider?.provider_endpoint) && new URL(provider.provider_endpoint).href === oldTtsUrl.href) {
+                delete provider.provider_endpoint;
+            }
+        }
+    }
+
+    delete extension_settings.apiUrl;
+    delete extension_settings.apiKey;
+    delete extension_settings.autoConnect;
+
+    const { memory, tts } = extension_settings;
+    if (memory?.source === 'extras') {
+        memory.source = 'main';
+        // Let the user opt in before sending automatic summaries to the main API.
+        memory.memoryFrozen = true;
+    }
+
+    if (tts?.Edge) {
+        delete tts.Edge.provider;
+    }
+
+    if (tts?.currentProvider === 'Coqui') {
+        tts.currentProvider = 'System';
+        tts.enabled = false;
+    }
+
+    if (tts) {
+        delete tts.Coqui;
+    }
+}
+
+/**
  * Loads extension settings from the app settings.
  * @param {object} settings App Settings
  * @param {boolean} versionChanged Is this a version change?
  * @param {boolean} enableAutoUpdate Enable auto-update
  */
 export async function loadExtensionSettings(settings, versionChanged, enableAutoUpdate) {
-    if (settings.extension_settings) {
-        Object.assign(extension_settings, settings.extension_settings);
-    }
-
-    $('#extensions_url').val(extension_settings.apiUrl);
-    $('#extensions_api_key').val(extension_settings.apiKey);
-    $('#extensions_autoconnect').prop('checked', extension_settings.autoConnect);
+    applyExtensionSettings(settings.extension_settings);
     $('#extensions_notify_updates').prop('checked', extension_settings.notifyUpdates);
 
-    // Activate offline extensions
     await eventSource.emit(event_types.EXTENSIONS_FIRST_LOAD);
     const extensions = await discoverExtensions();
     extensionNames = extensions.map(x => x.name);
@@ -1811,9 +1650,6 @@ export async function loadExtensionSettings(settings, versionChanged, enableAuto
     }
 
     await activateExtensions();
-    if (extension_settings.autoConnect && extension_settings.apiUrl) {
-        connectToApi(extension_settings.apiUrl);
-    }
 }
 
 export function doDailyExtensionUpdatesCheck() {
@@ -2303,8 +2139,6 @@ export async function initExtensions() {
     await addExtensionsButtonAndMenu();
     $('#extensionsMenuButton').css('display', 'flex');
 
-    $('#extensions_connect').on('click', connectClickHandler);
-    $('#extensions_autoconnect').on('input', autoConnectInputHandler);
     $('#extensions_details').on('click', showExtensionsDetails);
     $('#extensions_notify_updates').on('input', notifyUpdatesInputHandler);
     $(document).on('click', '.extensions_info .extension_block .toggle_disable', onDisableExtensionClick);

@@ -1,9 +1,8 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import process from 'node:process';
-import { Buffer } from 'node:buffer';
 
-import { pipeline, env, RawImage } from 'sillytavern-transformers';
+import { pipeline, env } from 'sillytavern-transformers';
 import { getConfigValue } from './util.js';
 import { serverDirectory } from './server-directory.js';
 
@@ -23,18 +22,6 @@ const tasks = {
         configField: 'extensions.models.classification',
         quantized: true,
     },
-    'image-to-text': {
-        defaultModel: 'Xenova/vit-gpt2-image-captioning',
-        pipeline: null,
-        configField: 'extensions.models.captioning',
-        quantized: true,
-    },
-    'feature-extraction': {
-        defaultModel: 'Xenova/all-mpnet-base-v2',
-        pipeline: null,
-        configField: 'extensions.models.embedding',
-        quantized: true,
-    },
     'automatic-speech-recognition': {
         defaultModel: 'Xenova/whisper-small',
         pipeline: null,
@@ -48,24 +35,6 @@ const tasks = {
         quantized: false,
     },
 };
-
-/**
- * Gets a RawImage object from a base64-encoded image.
- * @param {string} image Base64-encoded image
- * @returns {Promise<RawImage|null>} Object representing the image
- */
-export async function getRawImage(image) {
-    try {
-        const buffer = Buffer.from(image, 'base64');
-        const byteArray = new Uint8Array(buffer);
-        const blob = new Blob([byteArray]);
-
-        const rawImage = await RawImage.fromBlob(blob);
-        return rawImage;
-    } catch {
-        return null;
-    }
-}
 
 /**
  * Gets the model to use for a given transformers.js task.
@@ -143,6 +112,5 @@ export async function getPipeline(task, forceModel = '') {
 }
 
 export default {
-    getRawImage,
     getPipeline,
 };

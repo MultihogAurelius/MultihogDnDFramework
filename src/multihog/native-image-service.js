@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { getMultihogImageResolution } from '../../public/scripts/multihog/native-image-resolutions.js';
+import { IMAGE_PROVIDER_DEFAULTS, IMAGE_PROVIDERS } from '../../public/scripts/multihog/image-provider-config.js';
 import { SECRET_KEYS } from '../secret-keys.js';
 import { MultihogStateError } from './errors.js';
 import { generatePollinationsImage, POLLINATIONS_IMAGE_MAX_BYTES } from './image-service.js';
@@ -16,14 +17,6 @@ const FORMAT_TO_MIME = new Map([
     ['jpeg', 'image/jpeg'],
     ['webp', 'image/webp'],
     ['gif', 'image/gif'],
-]);
-
-const SUPPORTED_NATIVE_SOURCES = new Set([
-    'auto', 'vlad', 'sdcpp', 'drawthings', 'comfy',
-    'togetherai', 'pollinations', 'stability', 'huggingface', 'chutes',
-    'electronhub', 'nanogpt', 'bfl', 'falai', 'xai',
-    'aimlapi', 'zai', 'workersai', 'novel', 'openai',
-    'google', 'openrouter', 'horde',
 ]);
 
 const SOURCE_SECRET_KEYS = Object.freeze({
@@ -46,59 +39,6 @@ const SOURCE_SECRET_KEYS = Object.freeze({
 });
 
 const NOVEL_SCHEDULERS = new Set(['native', 'karras', 'exponential', 'polyexponential']);
-
-const SD_DEFAULTS = Object.freeze({
-    source: '',
-    scale: 7,
-    steps: 20,
-    scheduler: 'normal',
-    width: 512,
-    height: 512,
-    prompt_prefix: '',
-    negative_prompt: '',
-    sampler: 'DDIM',
-    model: '',
-    vae: '',
-    seed: -1,
-    restore_faces: false,
-    enable_hr: false,
-    adetailer_face: false,
-    horde_nsfw: false,
-    horde_karras: true,
-    horde_sanitize: true,
-    auto_url: 'http://localhost:7860',
-    auto_auth: '',
-    sdcpp_url: 'http://127.0.0.1:1234',
-    vlad_url: 'http://localhost:7860',
-    vlad_auth: '',
-    drawthings_url: 'http://localhost:7860',
-    drawthings_auth: '',
-    hr_upscaler: 'Latent',
-    hr_scale: 1.0,
-    denoising_strength: 0.7,
-    hr_second_pass_steps: 0,
-    clip_skip: 1,
-    novel_anlas_guard: false,
-    novel_sm: false,
-    novel_sm_dyn: false,
-    novel_decrisper: false,
-    novel_variety_boost: false,
-    openai_style: 'vivid',
-    openai_quality: 'standard',
-    openai_quality_gpt: 'auto',
-    comfy_type: 'standard',
-    comfy_url: 'http://127.0.0.1:8188',
-    comfy_workflow: 'Default_Comfy_Workflow.json',
-    comfy_runpod_url: '',
-    pollinations_enhance: false,
-    stability_style_preset: 'anime',
-    bfl_upsampling: false,
-    google_api: 'makersuite',
-    google_enhance: false,
-    huggingface_model_id: '',
-    electronhub_quality: '',
-    comfy_placeholders: [],
-});
 
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
 const clamp = (value, min, max) => Math.min(max, Math.max(min, Number(value)));
@@ -374,35 +314,35 @@ export async function invokeNativeRouterEndpoint({
     });
 }
 
-/** Read and validate SillyTavern's native Image Generation settings (and required secret) from SQLite. */
+/** Read and validate Multihog's image provider settings (and required secret) from SQLite. */
 export function requireNativeImageConfig(repository, directories = null, readSecret = null) {
     const database = repository?.database;
     if (!database) throw unconfigured('Native Image Generation settings are unavailable.');
-    const document = database.prepare("SELECT payload, checksum FROM documents WHERE document_type = 'native-settings' AND document_key = 'current'").get();
+    const document = database.prepare('SELECT payload, checksum FROM documents WHERE document_type = ? AND document_key = ?')
+        .get('native-settings', 'current');
     if (document && hash(document.payload) !== document.checksum) {
         throw new MultihogStateError('Native configuration failed verification.', 'COMPONENT_CORRUPT', 503);
     }
     const native = document ? JSON.parse(document.payload) : {};
     const rawSd = native?.extension_settings?.sd;
     if (!rawSd || typeof rawSd !== 'object') {
-        throw unconfigured('Configure SillyTavern\'s native Image Generation extension before using it as the Generator Source.');
+        throw unconfigured('Configure the Multihog image provider before using it as the Generator Source.');
     }
-    const sd = { ...SD_DEFAULTS, ...rawSd };
+    const sd = { ...IMAGE_PROVIDER_DEFAULTS, ...rawSd };
     const source = String(sd.source || '').trim().toLowerCase();
-    if (!source || !SUPPORTED_NATIVE_SOURCES.has(source)) {
-        const extraHint = source === 'extras' ? ' The legacy Extras source is not supported for server image jobs.' : '';
-        throw unconfigured(`Select a supported backend in SillyTavern's Image Generation extension settings.${extraHint}`);
+    if (!source || !Object.hasOwn(IMAGE_PROVIDERS, source)) {
+        throw unconfigured('Select a supported backend in Multihog image provider settings.');
     }
-    if (source === 'auto' && !String(sd.auto_url || '').trim()) throw unconfigured('Set the SD WebUI URL in SillyTavern\'s Image Generation settings.');
-    if (source === 'vlad' && !String(sd.vlad_url || '').trim()) throw unconfigured('Set the SD.Next URL in SillyTavern\'s Image Generation settings.');
-    if (source === 'drawthings' && !String(sd.drawthings_url || '').trim()) throw unconfigured('Set the Draw Things URL in SillyTavern\'s Image Generation settings.');
-    if (source === 'sdcpp' && !String(sd.sdcpp_url || '').trim()) throw unconfigured('Set the stable-diffusion.cpp URL in SillyTavern\'s Image Generation settings.');
+    if (source === 'auto' && !String(sd.auto_url || '').trim()) throw unconfigured('Set the SD WebUI URL in Multihog image provider settings.');
+    if (source === 'vlad' && !String(sd.vlad_url || '').trim()) throw unconfigured('Set the SD.Next URL in Multihog image provider settings.');
+    if (source === 'drawthings' && !String(sd.drawthings_url || '').trim()) throw unconfigured('Set the Draw Things URL in Multihog image provider settings.');
+    if (source === 'sdcpp' && !String(sd.sdcpp_url || '').trim()) throw unconfigured('Set the stable-diffusion.cpp URL in Multihog image provider settings.');
     if (source === 'comfy') {
         const comfyType = sd.comfy_type || 'standard';
-        if (comfyType === 'standard' && !String(sd.comfy_url || '').trim()) throw unconfigured('Set the ComfyUI URL in SillyTavern\'s Image Generation settings.');
-        if (comfyType === 'runpod_serverless' && !String(sd.comfy_runpod_url || '').trim()) throw unconfigured('Set the ComfyUI RunPod URL in SillyTavern\'s Image Generation settings.');
+        if (comfyType === 'standard' && !String(sd.comfy_url || '').trim()) throw unconfigured('Set the ComfyUI URL in Multihog image provider settings.');
+        if (comfyType === 'runpod_serverless' && !String(sd.comfy_runpod_url || '').trim()) throw unconfigured('Set the ComfyUI RunPod URL in Multihog image provider settings.');
         if (!['standard', 'runpod_serverless'].includes(comfyType)) throw unconfigured('Unsupported ComfyUI server type in Image Generation settings.');
-        if (!String(sd.comfy_workflow || '').trim()) throw unconfigured('Select a ComfyUI workflow in SillyTavern\'s Image Generation settings.');
+        if (!String(sd.comfy_workflow || '').trim()) throw unconfigured('Select a ComfyUI workflow in Multihog image provider settings.');
     }
     const oaiSettings = native?.oai_settings || {};
     if (source === 'workersai') {
@@ -410,17 +350,17 @@ export function requireNativeImageConfig(repository, directories = null, readSec
             throw unconfigured('Set the Cloudflare Workers AI Account ID in SillyTavern settings.');
         }
         if (!String(sd.model || '').trim()) {
-            throw unconfigured('Select a Cloudflare Workers AI model in SillyTavern\'s Image Generation settings.');
+            throw unconfigured('Select a Cloudflare Workers AI model in Multihog image provider settings.');
         }
     }
     if (source === 'openrouter' && !String(sd.model || '').trim()) {
-        throw unconfigured('Select an OpenRouter image model in SillyTavern\'s Image Generation settings.');
+        throw unconfigured('Select an OpenRouter image model in Multihog image provider settings.');
     }
     const model = String(sd.model || '');
     if ((source === 'openai' && /sora-2/i.test(model))
         || (source === 'google' && /^veo-/i.test(model))
         || (source === 'zai' && /(cogvideox|vidu)/i.test(model))) {
-        throw unconfigured('Select an image model (not a video model) in SillyTavern\'s Image Generation settings.');
+        throw unconfigured('Select an image model (not a video model) in Multihog image provider settings.');
     }
 
     const normalizedSd = { ...sd, source };
@@ -464,7 +404,7 @@ async function generateComfyImage({ sd, prefixedPrompt, negativePrompt, director
     if (!workflowRes.ok || typeof workflowRes.body !== 'string') {
         throw new Error(`ComfyUI workflow request failed with HTTP ${workflowRes.status}.`);
     }
-    // /api/sd/comfy/workflow double-encodes the file contents via response.send(JSON.stringify(data)).
+    // The internal workflow handler double-encodes the file contents via response.send(JSON.stringify(data)).
     let workflow = workflowRes.body;
     try {
         const parsed = JSON.parse(workflow);
@@ -508,7 +448,7 @@ async function generateComfyImage({ sd, prefixedPrompt, negativePrompt, director
     return { format: result.body?.format || 'png', data: result.body?.data };
 }
 
-/** Generate an image using SillyTavern's native Image Generation extension configuration on the server. */
+/** Generate an image using Multihog's image provider configuration on the server. */
 export async function generateNativeExtensionImage({
     repository,
     directories,
@@ -897,7 +837,7 @@ export async function generateNativeExtensionImage({
             break;
         }
         default:
-            throw unconfigured('Select a supported backend in SillyTavern\'s Image Generation extension settings.');
+            throw unconfigured('Select a supported backend in Multihog image provider settings.');
     }
 
     signal?.throwIfAborted();

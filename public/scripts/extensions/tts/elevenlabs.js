@@ -301,6 +301,7 @@ class ElevenLabsTtsProvider {
     }
 
     async fetchTtsVoiceObjects() {
+        if (!secret_state[SECRET_KEYS.ELEVENLABS]) return [];
         const response = await fetch('/api/speech/elevenlabs/voices', {
             method: 'POST',
             headers: getRequestHeaders({ omitContentType: true }),

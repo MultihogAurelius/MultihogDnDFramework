@@ -87,15 +87,13 @@ describe('panel markup', () => {
         expect(markup).toContain('id="rt-agent-world-interval" value="12"');
     });
 
-    it('opens the Context Debugger from the wand menu, not the tracker header', () => {
+    it('keeps the Context Debugger accessible from Multihog settings', () => {
         const index = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
         const settingsMarkup = readFileSync(new URL('../settings.html', import.meta.url), 'utf8');
-        expect(index).toContain("debugBtn.id = 'rpg_tracker_debug_wand_button'");
-        expect(index).toContain('Multihog Context Debugger');
-        expect(index).toContain('fa-screwdriver-wrench');
+        expect(index).toContain("$('#rpg_tracker_debug_button').on('click'");
+        expect(settingsMarkup).toContain('id="rpg_tracker_debug_button"');
         expect(index).toContain('initializeDebugViewer()');
         expect(index).toContain('toggleDebugViewer()');
-        expect(index.indexOf('toggle_rpg_tracker_wand_button')).toBeLessThan(index.indexOf('rpg_tracker_debug_wand_button'));
         expect(settingsMarkup).toContain('Multihog Context Debugger');
         const style = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
         const contentRule = style.slice(style.indexOf('.rpg-debug-content {'), style.indexOf('.rpg-debug-empty'));

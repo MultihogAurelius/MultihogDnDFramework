@@ -41,8 +41,6 @@
     "mirostat_mode": 0,
     "mirostat_tau": 5,
     "mirostat_eta": 0.1,
-    "guidance_scale": 1,
-    "negative_prompt": "",
     "grammar_string": "",
     "json_schema": null,
     "json_schema_allow_empty": false,

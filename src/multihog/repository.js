@@ -1881,6 +1881,7 @@ export class MultihogRepository {
         }
         if (!mutationId) throw new MultihogStateError('mutationId is required.', 'REVISION_CONTRACT_REQUIRED', 428);
         const intentSpec = validateUtilityIntentRequest({ callerId: cleanCallerId, purpose: cleanPurpose, scope,
+            chatId: scope === CAMPAIGN_SCOPE ? cleanChatId : chatId, expectedChatRevision,
             intent, expectedGlobalRevision, expectedCampaignRevision, expectedTrackerRevision, expectedVisualRevision, expectedCompanionRevision, messages, tools, policy });
         if (!intentSpec) validateUtilityPayload(messages, tools, policy);
         const now = Date.now();
@@ -1951,19 +1952,19 @@ export class MultihogRepository {
                         components.visual = visual;
                         inputRevisions.visual = visual.revision;
                     }
-                    if (intentSpec.companion) {
+                    if (intentSpec.companion && (intentSpec.companion !== 'campaign' || scope === CAMPAIGN_SCOPE)) {
                         this.#assertCampaignIdle(cleanChatId);
                         const companion = this.getComponent(CAMPAIGN_SCOPE, cleanChatId, MULTIHOG_COMPONENTS.COMPANION);
                         if (companion.revision !== expectedCompanionRevision) throw new MultihogRevisionConflictError(expectedCompanionRevision, companion.revision);
                         components.companion = companion;
                     }
                     payload = intentSpec.build(intent, values, main, { database: this.database, userRoot: this.userRoot,
-                        chatId: cleanChatId, components, inputRevisions });
+                        scope, chatId: cleanChatId, components, inputRevisions });
                     validateUtilityPayload(payload.messages, payload.tools, payload.policy);
                 }
                 const profileSnapshot = profileRow(profile);
                 const runId = crypto.randomUUID();
-                if (intentSpec?.companion) {
+                if (intentSpec?.companion && scope === CAMPAIGN_SCOPE) {
                     appendCompanionTranscript(this.database, { chatId: cleanChatId, expectedRevision: expectedCompanionRevision,
                         message: { role: 'user', content: intent.text.trim() }, mutationId, now });
                 }
@@ -2162,7 +2163,7 @@ export class MultihogRepository {
                 }
                 if (run.caller_id === 'companion-turn') {
                     const progress = parse(run.output_json, {});
-                    if (progress.childRunId) {
+                    if (progress?.childRunId) {
                         this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'queued', attempt_count = 0,
                             next_attempt_at = NULL, lease_token = NULL, lease_expires_at = NULL, error_json = NULL,
                             completed_at = NULL, updated_at = ? WHERE run_id = ? AND status = 'failed'`).run(now, progress.childRunId);

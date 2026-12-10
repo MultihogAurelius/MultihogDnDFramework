@@ -72,14 +72,16 @@ export function finishCompanionRun(database, { runId, leaseToken, content, progr
     if (typeof content !== 'string' || !content.trim() || Buffer.byteLength(content) > 256 * 1024) {
         throw new MultihogStateError('Companion did not produce a bounded final reply.', 'INVALID_COMPANION_OUTPUT', 422);
     }
-    const companionRevision = appendCompanionTranscript(database, { chatId: row.chat_id, expectedRevision: policy.companionRevision,
-        message: { role: 'assistant', content }, mutationId });
+    const companionRevision = row.scope_type === 'campaign'
+        ? appendCompanionTranscript(database, { chatId: row.chat_id, expectedRevision: policy.companionRevision,
+            message: { role: 'assistant', content }, mutationId })
+        : null;
     const output = { content, companionRevision, generationRunId, actions: progress?.results || [] };
     const now = Date.now();
     database.prepare(`UPDATE multihog_utility_runs SET status = 'succeeded', output_json = ?, messages_json = '[]', tools_json = '[]',
         policy_json = ?, next_attempt_at = NULL,
         lease_token = NULL, lease_expires_at = NULL, error_json = NULL, completed_at = ?, updated_at = ? WHERE id = ?`)
-        .run(JSON.stringify(output), JSON.stringify({ resultContract: COMPANION_CONTRACT, companionRevision }), now, now, runId);
+        .run(JSON.stringify(output), JSON.stringify({ resultContract: COMPANION_CONTRACT, ...(companionRevision == null ? {} : { companionRevision }) }), now, now, runId);
     return output;
 }
 

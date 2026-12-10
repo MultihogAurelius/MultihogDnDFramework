@@ -294,4 +294,38 @@ describe('durable server Companion loop', () => {
         expect(component.customMetadata).toEqual({ keep: true });
         expect(state.getUtilityRun(queued.runId).messages).toEqual([]);
     });
+    test('temporary global Companion turns run without saving to campaign state and reject actions', async () => {
+        const queued = state.queueUtilityRun({
+            callerId: 'companion-turn', purpose: 'Adventure Companion', scope: 'global',
+            profileId: profile.id, expectedProfileRevision: profile.revision,
+            expectedGlobalRevision: state.getComponent('global', 'current', 'global-config').revision,
+            intent: { kind: 'companion-turn', text: 'Try updating tracker without a chat.', history: [] },
+            mutationId: 'companion-temp-exec',
+        });
+        let turns = 0;
+        const provider = { async *dispatch(request) {
+            expect(request.tools).toEqual([]);
+            if (++turns === 1) {
+                yield { type: 'delta', text: '<companion_action type="state_tracker">Add a torch.</companion_action>' };
+                yield { type: 'done', finishReason: 'stop' };
+                return;
+            }
+            yield { type: 'delta', text: 'No active chat is loaded, so I cannot update the tracker.' };
+            yield { type: 'done', finishReason: 'stop' };
+        } };
+        await worker(provider).waitForIdle();
+        const run = state.getUtilityRun(queued.runId);
+        expect(run).toMatchObject({
+            status: 'succeeded',
+            scope: 'global',
+            chatId: null,
+            output: {
+                content: 'No active chat is loaded, so I cannot update the tracker.',
+                companionRevision: null,
+                actions: [{ action: 'State Tracker', success: false, status: 'unavailable', message: 'This action requires an active chat.' }],
+            },
+        });
+        expect(state.getComponent('campaign', chat.chatId, 'companion').revision).toBe(0);
+        expect(state.database.prepare('SELECT count(*) AS n FROM multihog_generation_runs').get().n).toBe(0);
+    });
 });

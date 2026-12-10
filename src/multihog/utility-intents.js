@@ -10,7 +10,7 @@ import { buildGameSystemPayload, validateGameSystemIntent } from './game-system-
 import { buildCompanionPayload, validateCompanionIntent } from './companion-context.js';
 
 const definitions = {
-    'companion-turn': { purpose: 'Adventure Companion', scopes: ['campaign'], kind: 'companion-turn', tracker: true, companion: true,
+    'companion-turn': { purpose: 'Adventure Companion', scopes: ['global', 'campaign'], kind: 'companion-turn', tracker: 'campaign', companion: 'campaign',
         error: 'INVALID_COMPANION_INTENT', validate: validateCompanionIntent, build: buildCompanionPayload },
     'game-system-preview': { purpose: 'Game Systems Wizard', scopes: ['global', 'campaign'], kind: 'game-system', tracker: 'campaign',
         error: 'INVALID_GAME_SYSTEM_INTENT', validate: validateGameSystemIntent, build: buildGameSystemPayload },
@@ -46,9 +46,12 @@ export function validateUtilityIntentRequest(request) {
         || (request.scope === 'campaign' && (!Number.isSafeInteger(request.expectedCampaignRevision) || request.expectedCampaignRevision < 0))
         || (spec?.tracker && (spec.tracker !== 'campaign' || request.scope === 'campaign') && (!Number.isSafeInteger(request.expectedTrackerRevision) || request.expectedTrackerRevision < 0))
         || (spec?.visual && (!Number.isSafeInteger(request.expectedVisualRevision) || request.expectedVisualRevision < 0))
-        || (spec?.companion && (!Number.isSafeInteger(request.expectedCompanionRevision) || request.expectedCompanionRevision < 0))
+        || (spec?.companion && (spec.companion !== 'campaign' || request.scope === 'campaign') && (!Number.isSafeInteger(request.expectedCompanionRevision) || request.expectedCompanionRevision < 0))
+        || (request.scope === 'global' && spec?.companion && (request.chatId != null || request.expectedChatRevision != null
+            || request.expectedCampaignRevision !== undefined || request.expectedTrackerRevision !== undefined
+            || request.expectedCompanionRevision !== undefined))
         || request.messages !== undefined || !Array.isArray(request.tools) || request.tools.length
         || !request.policy || typeof request.policy !== 'object' || Array.isArray(request.policy) || Object.keys(request.policy).length) fail();
-    spec.validate(request.intent);
+    spec.validate(request.intent, request.scope);
     return spec;
 }

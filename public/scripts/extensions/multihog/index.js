@@ -68,7 +68,7 @@ import { applyCustomTheme, bindLightThemeBrightness, openThemeWizard, readThemeS
 
 import { createOrSelectGameMasterCard, resolveNarratorCardName } from './src/ui/game-master-card.js';
 
-import { bindAdventureCompanionSettingsDrawer, openAdventureCompanion, closeAdventureCompanion } from './adventure-companion.js';
+import { bindAdventureCompanionSettingsDrawer, openAdventureCompanion, closeAdventureCompanion, loadAdventureCompanionForChat } from './adventure-companion.js';
 import { openDisplayGroupsManager } from './display-groups.js';
 import { refreshOrderList, exportModules, importModulesFromJson, openNpcSectionEditor, openPcSectionEditor } from "./ui-editors.js";
 import { openGameSystemWizard, openManageGameSystems, openSystemPromptControlRoom, syncAllNarratorTogglesForUnlockState } from './game-systems.js';
@@ -279,7 +279,10 @@ export async function openCommittedChat(identity) {
     resetSceneView();
     resetServerGenerationProgress();
     loadChatState(resolvedId);
-    if (!resolvedId) updateUIMemo('');
+    if (!resolvedId) {
+        updateUIMemo('');
+        loadAdventureCompanionForChat(null);
+    }
     syncAllNarratorTogglesForUnlockState();
     bindNativeNarratorOptions();
     scheduleAgentManifestRefresh(true);

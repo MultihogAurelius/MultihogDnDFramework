@@ -17,12 +17,24 @@ const documentation = new URL('../../public/scripts/extensions/multihog/docs/mul
 const checksum = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const fail = message => { throw new MultihogStateError(message, 'INVALID_COMPANION_INTENT', 400); };
 
-/** The client supplies a request, never a transcript, map, system prompt or tool declaration. */
-export function validateCompanionIntent(intent) {
+/** The client supplies a request, never a campaign transcript, map, system prompt or tool declaration. */
+export function validateCompanionIntent(intent, scope = 'campaign') {
+    const allowedKeys = scope === 'global' ? ['kind', 'text', 'history', 'profiles'] : ['kind', 'text', 'profiles'];
     if (!intent || typeof intent !== 'object' || Array.isArray(intent)
-        || intent.kind !== 'companion-turn' || Object.keys(intent).some(key => !['kind', 'text', 'profiles'].includes(key))
+        || intent.kind !== 'companion-turn' || Object.keys(intent).some(key => !allowedKeys.includes(key))
         || typeof intent.text !== 'string' || !intent.text.trim() || Buffer.byteLength(intent.text) > 32 * 1024
         || /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(intent.text)) fail('Companion requires a bounded player request.');
+    if (scope === 'global' && intent.history !== undefined) {
+        if (!Array.isArray(intent.history) || intent.history.length > 100
+            || Buffer.byteLength(JSON.stringify(intent.history)) > 512 * 1024
+            || intent.history.some(message => !message || typeof message !== 'object' || Array.isArray(message)
+                || Object.keys(message).some(key => key !== 'role' && key !== 'content')
+                || !['user', 'assistant'].includes(message.role)
+                || typeof message.content !== 'string'
+                || /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(message.content))) {
+            fail('The temporary Companion transcript is malformed or exceeds its bounds.');
+        }
+    }
     if (intent.profiles !== undefined && (!intent.profiles || typeof intent.profiles !== 'object' || Array.isArray(intent.profiles)
         || Object.entries(intent.profiles).some(([kind, ref]) => !['narrator', ...GENERATION_AGENT_KINDS].includes(kind)
             || !ref || Object.keys(ref).some(key => !['id', 'revision'].includes(key)) || typeof ref.id !== 'string'
@@ -39,8 +51,8 @@ function historyFor(component) {
 }
 
 /** Freeze the committed context while queueUtilityRun owns its synchronous transaction. */
-export function buildCompanionPayload(intent, values, _main, { database, chatId, components, inputRevisions }) {
-    validateCompanionIntent(intent);
+export function buildCompanionPayload(intent, values, _main, { database, scope = 'campaign', chatId, components, inputRevisions }) {
+    validateCompanionIntent(intent, scope);
     const settings = resolvePromptSettings(values);
     const preferences = settings.adventureCompanionPreferences || {};
     const window = preferences;
@@ -49,6 +61,35 @@ export function buildCompanionPayload(intent, values, _main, { database, chatId,
         || (window.lookbackAll !== undefined && typeof window.lookbackAll !== 'boolean')) fail('The committed story window is invalid.');
     for (const key of ['tutorialMode', 'injectMemo', 'injectLore', 'injectMap']) {
         if (preferences[key] !== undefined && typeof preferences[key] !== 'boolean') fail('The committed context preferences are invalid.');
+    }
+    let system = COMPANION_PERSONA;
+    const append = (name, text) => { if (text) system += `\n\n--- ${name} ---\n${text}\n--- END ${name} ---`; };
+    if (preferences.tutorialMode) {
+        // Missing shipped documentation is a queue error, never model guesswork.
+        const doc = fs.readFileSync(documentation, 'utf8');
+        inputRevisions.companionDocumentation = checksum(doc);
+        append('DOCUMENTATION', doc);
+    }
+    if (scope === 'global') {
+        append('TEMPORARY CHAT MODE', 'No active SillyTavern chat or campaign is currently loaded. This Adventure Companion conversation is temporary and not saved. Story context, State Tracker, Lorebook Agent, Map Updater, and acting for the player are unavailable until a chat is opened.');
+        const history = Array.isArray(intent.history) ? intent.history.map(({ role, content }) => ({ role, content })) : [];
+        return {
+            messages: [{ role: 'system', content: system }, ...history, { role: 'user', content: intent.text.trim() }],
+            tools: [],
+            policy: {
+                macroExpansion: 'literal',
+                outputCleanup: 'none',
+                providerStreaming: true,
+                resultContract: COMPANION_CONTRACT,
+                temporary: true,
+                allowedActions: {
+                    command_state_tracker: false,
+                    command_lorebook_agent: false,
+                    command_map_updater: false,
+                    act_for_user: false,
+                },
+            },
+        };
     }
     const messages = database.prepare('SELECT message_id AS id, revision, payload_json FROM chat_messages WHERE chat_id = ? ORDER BY ordinal')
         .all(chatId).map(row => ({ ...JSON.parse(row.payload_json), id: row.id, revision: row.revision }));
@@ -60,8 +101,8 @@ export function buildCompanionPayload(intent, values, _main, { database, chatId,
     inputRevisions.companionStory = selected.map(({ id, revision }) => ({ id, revision }));
 
     const scopeId = String(components['campaign-config'].value.lorebookScopeId || chatId);
-    const scope = database.prepare('SELECT revision, state_json FROM scope_state WHERE scope_id = ?').get(scopeId);
-    const state = JSON.parse(scope?.state_json || '{}');
+    const scopeRow = database.prepare('SELECT revision, state_json FROM scope_state WHERE scope_id = ?').get(scopeId);
+    const state = JSON.parse(scopeRow?.state_json || '{}');
     const activeIds = new Set(['activeRouterKeys', 'keywordActivatedKeys', 'activeWorldKeys', 'pinnedRouterKeys']
         .flatMap(key => Array.isArray(state[key]) ? state[key] : []));
     const entries = database.prepare(`SELECT e.id AS row_id, e.public_id, e.label, e.content, e.revision FROM entries e
@@ -83,18 +124,10 @@ export function buildCompanionPayload(intent, values, _main, { database, chatId,
     if (maps[0] && maps.slice(1).some(map => normalizeDungeonLabel(map.root) === normalizeDungeonLabel(maps[0].root))) {
         throw new MultihogStateError('More than one scoped map has this canonical site name.', 'MAP_SITE_AMBIGUOUS', 409);
     }
-    inputRevisions.companionLore = { scopeId, revision: Number(scope?.revision || 0),
+    inputRevisions.companionLore = { scopeId, revision: Number(scopeRow?.revision || 0),
         entries: active.map(entry => ({ id: entry.public_id, revision: entry.revision })),
         mapId: maps[0]?.entry.public_id || null, mapRevision: maps[0]?.entry.revision || null,
         checksum: checksum({ active, map: maps[0] || null }) };
-    let system = COMPANION_PERSONA;
-    const append = (name, text) => { if (text) system += `\n\n--- ${name} ---\n${text}\n--- END ${name} ---`; };
-    if (preferences.tutorialMode) {
-        // Missing shipped documentation is a queue error, never model guesswork.
-        const doc = fs.readFileSync(documentation, 'utf8');
-        inputRevisions.companionDocumentation = checksum(doc);
-        append('DOCUMENTATION', doc);
-    }
     append('CURRENT STORY CONTEXT', story);
     if (preferences.injectMemo !== false) append('STATE TRACKER', memoForGmContext(components.tracker.value.currentMemo || '', { modules: settings.modules || {} }));
     append('LOREBOOK', lore);

@@ -73,6 +73,32 @@ describe('detachable durable Companion viewer', () => {
         resolve({ id: 'run', status: 'running' }); await settle();
         expect(session.run.status).toBe('cancelled');
     });
+    it('supports temporary unloaded mode and isolates late results when navigating to a chat', async () => {
+        chat = { state: 'unloaded', chatId: '', revision: 0 };
+        api.getHistory = () => [{ role: 'user', content: 'Earlier' }, { role: 'assistant', content: 'Reply' }];
+        api.capture.mockResolvedValue({ scope: 'global', intent: { kind: 'companion-turn', text: 'Limbo', history: api.getHistory() } });
+        let resolve; api.read.mockImplementation(() => new Promise(done => { resolve = done; }));
+        session = createCompanionSession(api);
+        const submit = session.submit('Limbo'); await settle();
+        expect(api.capture).toHaveBeenCalledWith('Limbo', { history: [{ role: 'user', content: 'Earlier' }, { role: 'assistant', content: 'Reply' }] });
+        expect(api.refresh).toHaveBeenCalledWith('', { stage: 'queued', temporary: true, text: 'Limbo', runId: 'run' });
+        chat = { state: 'loaded', chatId: 'alpha', revision: 1 };
+        resolve({ id: 'run', status: 'succeeded', output: { content: 'Late limbo reply' } }); await submit;
+        expect(api.refresh).toHaveBeenCalledTimes(1);
+    });
+    it('does not lock temporary mode behind Reconnect when start fails before queueing', async () => {
+        chat = { state: 'unloaded', chatId: '', revision: 0 };
+        api.capture.mockResolvedValue({ scope: 'global', intent: { kind: 'companion-turn', text: 'Limbo', history: [] } });
+        api.start.mockRejectedValueOnce(new Error('Network down'));
+        session = createCompanionSession(api);
+        await expect(session.submit('Limbo')).rejects.toThrow('Network down');
+        expect(session.run).toBeNull();
+        expect(api.view.onStatus).toHaveBeenLastCalledWith(null, null);
+        api.start.mockResolvedValueOnce({ runId: 'run-2' });
+        api.read.mockResolvedValueOnce({ id: 'run-2', status: 'succeeded', output: { content: 'Back online' } });
+        await session.submit('Retry');
+        expect(session.run.status).toBe('succeeded');
+    });
 });
 
 describe('typed Companion intent capture', () => {
@@ -101,6 +127,42 @@ describe('typed Companion intent capture', () => {
     it('rejects component revision changes during profile capture', async () => {
         const f = fixture(); f.resolveProfile.mockImplementation(async () => {
             f.read.mockReturnValue({ revision: 4, value: {} }); return { id: 'saved', revision: 4 };
+        });
+        await expect(captureCompanionRequest('Hi', f)).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
+    });
+    it('captures temporary global requests without an active chat', async () => {
+        const f = fixture();
+        f.chat.state = 'unloaded';
+        f.chat.chatId = '';
+        f.chat.revision = 0;
+        const request = await captureCompanionRequest('Brainstorm', {
+            ...f,
+            history: [{ role: 'user', content: 'Hi' }, { role: 'assistant', content: 'Hello!' }],
+        });
+        expect(request).toMatchObject({
+            callerId: 'companion-turn',
+            purpose: 'Adventure Companion',
+            scope: 'global',
+            expectedGlobalRevision: 3,
+            profileId: 'saved',
+            expectedProfileRevision: 4,
+            intent: {
+                kind: 'companion-turn',
+                text: 'Brainstorm',
+                history: [{ role: 'user', content: 'Hi' }, { role: 'assistant', content: 'Hello!' }],
+            },
+        });
+        expect(request.chatId).toBeUndefined();
+        expect(f.resolveProfile).toHaveBeenCalledOnce();
+    });
+    it('rejects unloaded temporary capture if a chat becomes active during profile resolution', async () => {
+        const f = fixture();
+        f.chat.state = 'unloaded';
+        f.chat.chatId = '';
+        f.resolveProfile.mockImplementation(async () => {
+            f.chat.state = 'loaded';
+            f.chat.chatId = 'alpha';
+            return { id: 'saved', revision: 4 };
         });
         await expect(captureCompanionRequest('Hi', f)).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
     });

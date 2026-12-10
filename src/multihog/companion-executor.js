@@ -50,7 +50,8 @@ export async function executeCompanionStep({ repository, chats, run, provider, r
         const action = progress.actions[progress.actionIndex];
         validateAction(action);
         if (run.policy.allowedActions?.[action.name] === false) {
-            return consume({ action: labels[action.name], success: false, status: 'unavailable', message: 'This component is disabled or paused.' });
+            return consume({ action: labels[action.name], success: false, status: 'unavailable',
+                message: run.policy.temporary ? 'This action requires an active chat.' : 'This component is disabled or paused.' });
         }
         try { return action.name === 'act_for_user' ? chats.queueCompanionPlayerTurn({ runId: run.id, leaseToken: run.leaseToken })
             : chats.queueCompanionCommand({ runId: run.id, leaseToken: run.leaseToken }); }

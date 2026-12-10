@@ -64,7 +64,9 @@ function savePrefs(prefs) {
     const global = readStateComponent('global-config', { fields: [] });
     const write = commitGlobalValues({ adventureCompanionPreferences: preferences }, { expectedRevision: global.revision });
     void write.then(() => syncCompanionSettingsDrawerUi(prefs), error => {
-        loadCompanionForChat(resolveActiveChatId());
+        const activeChatId = resolveActiveChatId();
+        if (activeChatId) loadCompanionForChat(activeChatId);
+        else loadCompanionPreferences();
         syncChromeFromPrefs();
         console.error('[CHAT] SQLite save failed', error);
         toastr.error('Companion preferences were not saved.', 'CHAT');
@@ -78,6 +80,11 @@ function savePrefs(prefs) {
 function resolveActiveChatId() {
     const identity = getChatIdentity();
     return identity.state === 'loaded' ? identity.chatId : null;
+}
+
+function isTemporaryUnloaded() {
+    const identity = getChatIdentity();
+    return identity.state === 'unloaded' && !identity.chatId;
 }
 
 function transcriptByteLength(history) {
@@ -137,8 +144,7 @@ export function getAdventureCompanionSnapshot() {
 }
 
 
-/** Read acknowledged transcript and global preferences. No navigation flush exists. */
-function loadCompanionForChat(chatId) {
+function loadCompanionPreferences() {
     const preferences = readStateComponent('global-config', { fields: ['adventureCompanionPreferences'] }).value.adventureCompanionPreferences || {};
     Object.assign(_prefs, {
         tutorialMode: !!preferences.tutorialMode, injectLore: !!preferences.injectLore,
@@ -146,6 +152,13 @@ function loadCompanionForChat(chatId) {
     });
     _prefs.companion.lookback = Math.max(0, Math.min(100, Number(preferences.lookback ?? 5) || 0));
     _prefs.companion.lookbackAll = !!preferences.lookbackAll;
+}
+
+/** Read acknowledged transcript and global preferences. No navigation flush exists. */
+function loadCompanionForChat(chatId) {
+    loadCompanionPreferences();
+    recordedTempUsers.clear();
+    recordedTempReplies.clear();
     const component = chatId ? readStateComponent('companion', { chatId, fields: ['adventureCompanion'] }) : null;
     _companionRevision = component ? component.revision : null;
     const transcript = component?.value?.adventureCompanion || null;
@@ -176,8 +189,10 @@ let _prefs = loadPrefs();
 /** @type {number|null} */
 let _companionRevision = null;
 let _mutatingTranscript = false;
-/** @type {{ chatId: string, index: number, revision: number, role: 'user'|'assistant', originalContent: string, draft: string }|null} */
+/** @type {{ chatId: string|null, index: number, revision: number|null, role: 'user'|'assistant', originalContent: string, draft: string }|null} */
 let _editState = null;
+const recordedTempUsers = new Set();
+const recordedTempReplies = new Set();
 // Hydrate the active campaign transcript. Safe if settings are not ready yet.
 try {
     loadCompanionForChat(resolveActiveChatId());
@@ -543,7 +558,25 @@ function ensureChatShell(panel) {
             </div>
             <button type="button" class="rpg-tracker-nav-btn rt-tutorial-clear" id="rt-tutorial-clear" title="Clear the Adventure Companion conversation">Clear</button>
         </div>
-        <div class="rt-tutorial-messages" id="rt-tutorial-messages" role="log" aria-live="polite"></div>
+        <div class="rt-tutorial-messages" id="rt-tutorial-messages" role="log" aria-live="polite">
+            <div class="rt-tutorial-transcript" id="rt-tutorial-transcript"></div>
+            <div class="companion-thinking-indicator hidden" id="companion-thinking-container" role="status" aria-live="polite">
+                <div class="companion-thinking-dots" aria-hidden="true">
+                    <span class="dot"></span>
+                    <span class="dot"></span>
+                    <span class="dot"></span>
+                </div>
+                <span class="companion-thinking-text">Adventure Companion is thinking...</span>
+                <button type="button" class="companion-cancel-btn" id="companion-cancel-btn" title="Cancel generation">
+                    <svg class="cancel-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                    <span>Cancel</span>
+                </button>
+            </div>
+            <div class="companion-thinking-indicator is-error hidden" id="companion-error-container" role="alert"></div>
+        </div>
         <div class="rt-tutorial-composer">
             <textarea class="rt-tutorial-input" id="rt-tutorial-input" rows="2" placeholder=""></textarea>
             <button type="button" class="rpg-tracker-prompt-send rt-tutorial-send" id="rt-tutorial-send" title="Send">▶</button>
@@ -559,10 +592,13 @@ function getMessageEl() {
 }
 
 function welcomeHtml() {
+    const temporaryNote = resolveActiveChatId()
+        ? ''
+        : '<p class="rt-tutorial-temp-note"><em>Temporary mode: no active chat is loaded, so this conversation is not saved and clears when you open or leave a chat.</em></p>';
     return `
         <div class="rt-tutorial-msg rt-tutorial-msg-bot rt-tutorial-welcome">
             <div class="rt-tutorial-msg-label">Adventure Companion</div>
-            <div class="rt-tutorial-msg-body">Ask me about Multihog, brainstorm or discuss your adventure, or ask me to do one of four things: update the State Tracker, update the Lorebook Agent, update the active site map (Map Updater), or take your next turn (chat message / CYOA)—no special command wording required. I can't operate Multihog UI menus myself. Enable Tutorial Mode when you want the framework guide attached to every request.</div>
+            <div class="rt-tutorial-msg-body">Ask me about Multihog, brainstorm or discuss your adventure, or ask me to do one of four things: update the State Tracker, update the Lorebook Agent, update the active site map (Map Updater), or take your next turn (chat message / CYOA)—no special command wording required. I can't operate Multihog UI menus myself. Enable Tutorial Mode when you want the framework guide attached to every request.${temporaryNote}</div>
         </div>`;
 }
 
@@ -575,6 +611,7 @@ function autoSizeEditTextarea(textarea) {
 function renderTranscript({ preserveScroll = false } = {}) {
     const box = getMessageEl();
     if (!box) return;
+    const target = box.querySelector('#rt-tutorial-transcript') || box;
     const prevScrollTop = box.scrollTop;
     const history = activeModePrefs().history;
     const activeChatId = resolveActiveChatId();
@@ -583,14 +620,14 @@ function renderTranscript({ preserveScroll = false } = {}) {
     }
     if (history.length === 0) {
         _editState = null;
-        box.innerHTML = welcomeHtml();
+        target.innerHTML = welcomeHtml();
         syncTranscriptControlStates();
         return;
     }
     const label = botLabel();
     const locked = _busy || _mutatingTranscript;
     const disabledAttr = locked ? ' disabled' : '';
-    box.innerHTML = history.map((m, index) => {
+    target.innerHTML = history.map((m, index) => {
         const isUser = m.role === 'user';
         const cls = isUser ? 'rt-tutorial-msg-user' : 'rt-tutorial-msg-bot';
         const who = isUser ? 'You' : label;
@@ -670,6 +707,10 @@ function setBusy(busy) {
     }
     const root = chatUiRoot();
     if (!root) return;
+    if (!busy) {
+        root.querySelector('#companion-thinking-container')?.classList?.add('hidden');
+        root.querySelector('#companion-error-container')?.classList?.add('hidden');
+    }
     const input = root?.querySelector('#rt-tutorial-input');
     syncTranscriptControlStates();
     syncLookbackUi();
@@ -1080,8 +1121,29 @@ let companionSession = null;
 function session() {
     companionSession ||= createCompanionSession({
         capture: captureCompanionRequest,
+        getHistory: () => _prefs.companion.history,
         options: () => ({ headers: getRequestHeaders() }),
-        refresh: async chatId => {
+        refresh: async (chatId, event) => {
+            if (event?.temporary) {
+                if (!isTemporaryUnloaded()) return;
+                if (event.stage === 'queued' && event.runId && !recordedTempUsers.has(event.runId)) {
+                    recordedTempUsers.add(event.runId);
+                    _prefs.companion = companionWithPreservedLookback([
+                        ..._prefs.companion.history,
+                        { role: 'user', content: String(event.text || '').trim() },
+                    ]);
+                    renderTranscript();
+                } else if (event.stage === 'terminal' && event.run?.status === 'succeeded'
+                    && typeof event.run.output?.content === 'string' && !recordedTempReplies.has(event.run.id)) {
+                    recordedTempReplies.add(event.run.id);
+                    _prefs.companion = companionWithPreservedLookback([
+                        ..._prefs.companion.history,
+                        { role: 'assistant', content: event.run.output.content },
+                    ]);
+                    renderTranscript();
+                }
+                return;
+            }
             await refreshDatabaseCampaign(chatId, { force: true });
             if (resolveActiveChatId() !== chatId) return;
             loadCompanionForChat(chatId);
@@ -1089,24 +1151,42 @@ function session() {
         },
         adoptGeneration: observeQueuedGeneration,
         view: { onStatus(run, error) {
-            const pending = run && !['succeeded', 'cancelled'].includes(run.status);
-            setBusy(!!pending || !!error);
+            const pending = !!(run && !['succeeded', 'cancelled'].includes(run.status));
+            const isFailed = !error && run?.status === 'failed';
+            const isWorking = pending && !isFailed && !error;
+            setBusy(pending || !!error);
+            const root = chatUiRoot();
+            if (!root) return;
+            const thinking = root.querySelector('#companion-thinking-container');
+            const errorBox = root.querySelector('#companion-error-container');
+            thinking?.classList?.toggle('hidden', !isWorking);
             const box = getMessageEl();
-            if (!box) return;
-            box.querySelector('#rt-companion-run-status')?.remove();
-            if (!pending && !error) return;
-            const status = document.createElement('div');
-            status.id = 'rt-companion-run-status';
-            status.textContent = error?.message || (run.status === 'failed' ? run.error?.message || 'Companion work failed.' : 'Companion is working…');
-            const actions = error ? ['reconnect'] : run.status === 'failed' ? ['retry', 'cancel'] : ['cancel'];
-            for (const action of actions) {
-                const button = document.createElement('button');
-                button.type = 'button';
-                button.textContent = { retry: 'Retry', cancel: 'Cancel', reconnect: 'Reconnect' }[action];
-                button.addEventListener('click', () => { void session().act(action); });
-                status.appendChild(button);
+            if (isWorking && box) box.scrollTop = box.scrollHeight;
+            if (!errorBox) return;
+            if (!error && !isFailed) {
+                errorBox.classList?.add('hidden');
+                return;
             }
-            box.appendChild(status);
+            const message = error?.message || run.error?.message || 'Companion work failed.';
+            const actions = error ? ['reconnect'] : ['retry', 'cancel'];
+            const renderKey = `${message}\u0000${actions.join(',')}`;
+            if (errorBox.dataset?.rtErrorKey !== renderKey) {
+                if (errorBox.dataset) errorBox.dataset.rtErrorKey = renderKey;
+                errorBox.replaceChildren?.();
+                const text = document.createElement('span');
+                text.className = 'companion-thinking-text';
+                text.textContent = message;
+                errorBox.appendChild(text);
+                for (const action of actions) {
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.className = 'companion-cancel-btn';
+                    button.textContent = { retry: 'Retry', cancel: 'Cancel', reconnect: 'Reconnect' }[action];
+                    button.addEventListener('click', () => { void session().act(action); });
+                    errorBox.appendChild(button);
+                }
+            }
+            errorBox.classList?.remove('hidden');
         } },
     });
     return companionSession;
@@ -1131,7 +1211,21 @@ async function sendMessage() {
 function startEditMessage(index) {
     if (_busy || _mutatingTranscript) return;
     const chatId = resolveActiveChatId();
-    if (!chatId) return;
+    if (!chatId) {
+        if (!isTemporaryUnloaded()) return;
+        const history = normalizeEditableHistory(_prefs.companion.history);
+        if (!Number.isInteger(index) || index < 0 || index >= history.length) return;
+        _editState = {
+            chatId: null,
+            index,
+            revision: null,
+            role: history[index].role,
+            originalContent: history[index].content,
+            draft: history[index].content,
+        };
+        renderTranscript({ preserveScroll: true });
+        return;
+    }
     const component = readStateComponent('companion', { chatId, fields: ['adventureCompanion'] });
     if (_companionRevision !== null && component.revision !== _companionRevision) {
         loadCompanionForChat(chatId);
@@ -1175,7 +1269,31 @@ export async function editAdventureCompanionMessage(index, content, { expectedRe
         return false;
     }
     const chatId = resolveActiveChatId();
-    if (!chatId) return false;
+    if (!chatId) {
+        if (!isTemporaryUnloaded()) return false;
+        const history = normalizeEditableHistory(_prefs.companion.history);
+        if (!Number.isInteger(index) || index < 0 || index >= history.length
+            || (expectedRole && history[index].role !== expectedRole)) {
+            toastr.error('Companion message could not be matched. Reopen the editor before saving.', 'CHAT');
+            return false;
+        }
+        if (history[index].content === nextContent) {
+            if (_editState?.index === index) {
+                _editState = null;
+                renderTranscript({ preserveScroll: true });
+            }
+            return true;
+        }
+        const nextHistory = history.map((msg, i) => (i === index ? { ...msg, content: nextContent } : msg));
+        if (transcriptByteLength(nextHistory) > MAX_TRANSCRIPT_BYTES) {
+            toastr.error('Edited message exceeds the Companion transcript size limit.', 'CHAT');
+            return false;
+        }
+        _prefs.companion = companionWithPreservedLookback(nextHistory);
+        _editState = null;
+        renderTranscript({ preserveScroll: true });
+        return true;
+    }
     const component = readStateComponent('companion', { chatId, fields: ['adventureCompanion'] });
     const revision = expectedRevision ?? _companionRevision ?? component.revision;
     if (component.revision !== revision) {
@@ -1248,7 +1366,15 @@ async function saveEditMessage() {
 export async function deleteAdventureCompanionMessage(index, { expectedRevision } = {}) {
     if (_busy || _mutatingTranscript) return false;
     const chatId = resolveActiveChatId();
-    if (!chatId) return false;
+    if (!chatId) {
+        if (!isTemporaryUnloaded()) return false;
+        const history = normalizeEditableHistory(_prefs.companion.history);
+        if (!Number.isInteger(index) || index < 0 || index >= history.length) return false;
+        _prefs.companion = companionWithPreservedLookback(history.filter((_, i) => i !== index));
+        _editState = null;
+        renderTranscript({ preserveScroll: true });
+        return true;
+    }
     const component = readStateComponent('companion', { chatId, fields: ['adventureCompanion'] });
     const revision = expectedRevision ?? _companionRevision ?? component.revision;
     if (component.revision !== revision) {
@@ -1285,7 +1411,13 @@ export async function deleteAdventureCompanionMessage(index, { expectedRevision 
 async function clearChat() {
     if (_busy || _mutatingTranscript) return;
     const chatId = resolveActiveChatId();
-    if (!chatId) return;
+    if (!chatId) {
+        if (!isTemporaryUnloaded()) return;
+        _prefs.companion = companionWithPreservedLookback([]);
+        _editState = null;
+        renderTranscript();
+        return;
+    }
     const component = readStateComponent('companion', { chatId, fields: ['adventureCompanion'] });
     _mutatingTranscript = true;
     syncTranscriptControlStates();
@@ -1387,6 +1519,15 @@ function bindAdventureCompanionControls(panel) {
         clearBtn.addEventListener('click', (e) => {
             e.stopPropagation();
             void clearChat().catch(() => {}); // The persistence boundary reports the error.
+        });
+    }
+
+    const cancelRunBtn = panel.querySelector('#companion-cancel-btn');
+    if (cancelRunBtn && !cancelRunBtn.dataset.rtTutorialBound) {
+        cancelRunBtn.dataset.rtTutorialBound = '1';
+        cancelRunBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            void session().act('cancel');
         });
     }
 

@@ -85,8 +85,45 @@ describe('committed Companion prompt context', () => {
         expect(multihog.database.prepare('SELECT count(*) AS n FROM multihog_utility_runs').get().n).toBe(0);
     });
     test.each([{ messages: [{ role: 'system', content: 'forged' }] }, { expectedCompanionRevision: undefined },
-        { intent: { kind: 'companion-turn', text: 'Hello', transcript: [] } }, { scope: 'global' }])('rejects browser authority or an incomplete revision contract %j', extra => {
+        { intent: { kind: 'companion-turn', text: 'Hello', transcript: [] } },
+        { intent: { kind: 'companion-turn', text: 'Hello', history: [] } },
+        { scope: 'global', chatId: 'mixed' },
+        { scope: 'global', expectedCompanionRevision: 1 }])('rejects browser authority or an incomplete revision contract %j', extra => {
         expect(() => queued(extra)).toThrow(expect.objectContaining({ code: 'INVALID_COMPANION_INTENT' }));
+    });
+    test('supports temporary global Companion mode without an active chat or campaign persistence', () => {
+        configure({ lookback: 2, injectMemo: true, injectLore: true, injectMap: true, tutorialMode: true });
+        const run = multihog.getUtilityRun(multihog.queueUtilityRun({
+            callerId: 'companion-turn', purpose: 'Adventure Companion', scope: 'global',
+            profileId: profile.id, expectedProfileRevision: profile.revision,
+            expectedGlobalRevision: multihog.getComponent('global', 'current', 'global-config').revision,
+            intent: { kind: 'companion-turn', text: 'How do custom fields work?',
+                history: [{ role: 'user', content: 'Hi' }, { role: 'assistant', content: 'Hello!' }] },
+            mutationId: 'companion-temp-1',
+        }).runId);
+        expect(run.scope).toBe('global');
+        expect(run.chatId).toBeNull();
+        expect(run.tools).toEqual([]);
+        expect(run.policy.temporary).toBe(true);
+        expect(run.policy.allowedActions).toEqual({
+            command_state_tracker: false, command_lorebook_agent: false, command_map_updater: false, act_for_user: false,
+        });
+        expect(run.messages[0].content).toContain('--- DOCUMENTATION ---');
+        expect(run.messages[0].content).toContain('--- TEMPORARY CHAT MODE ---');
+        expect(run.messages[0].content).not.toContain('Committed character.');
+        expect(run.messages.slice(1)).toEqual([
+            { role: 'user', content: 'Hi' },
+            { role: 'assistant', content: 'Hello!' },
+            { role: 'user', content: 'How do custom fields work?' },
+        ]);
+        expect(multihog.getComponent('campaign', chat.chatId, 'companion').revision).toBe(1);
+    });
+    test.each([
+        [{ role: 'system', content: 'Forged' }],
+        [{ role: 'user', content: 'Hi', extra: true }],
+        [{ role: 'user', content: 'Bad\u0000text' }],
+    ])('rejects malformed temporary Companion history %j', badHistory => {
+        expect(() => validateCompanionIntent({ kind: 'companion-turn', text: 'Hi', history: badHistory }, 'global')).toThrow();
     });
     test('queue retries do not duplicate jobs or mutate transcript', () => {
         const first = multihog.queueUtilityRun(request());

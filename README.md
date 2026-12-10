@@ -84,7 +84,7 @@ Install Git and the Node.js version listed in [.node-version](.node-version). Cl
 
 Use the in-app update prompt, or stop Multihog and run `git pull --ff-only origin` before restarting. On Windows, `UpdateAndStart.bat` also pulls and starts the app.
 
-Pushes to `main` get a `multihog-vYEAR.MONTH.COUNT` tag on GitHub by default. The year and month come from the push date in UTC, and the count is the workflow run number. Include `[skip version]` in the head commit message to skip tagging that push. The app displays the version tag for its running commit. Untagged checkouts and source archives display the package baseline, `2026.12.4`.
+Pushes to `main` get a `multihog-vYEAR.MONTH.COUNT` tag on GitHub by default. The year and month come from the push date in UTC, and the count is the workflow run number. Include `[skip version]` in the head commit message to skip tagging that push. The app displays the version tag for its running commit. Untagged checkouts and source archives display the package baseline, `2026.12.5`.
 
 ### Memo and map history storage
 

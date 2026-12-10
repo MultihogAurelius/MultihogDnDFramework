@@ -1,21 +1,32 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../../../native-generation-profile.js', () => ({ resolveNativeUtilityProfile: vi.fn() }));
+import { resolveNativeUtilityProfile } from '../../../native-generation-profile.js';
 import { readFileSync } from 'node:fs';
 
-const state = vi.hoisted(() => ({ chatId: 'alpha', revision: 3, global: {}, campaigns: {}, commit: vi.fn(), clear: vi.fn() }));
+const state = vi.hoisted(() => ({ chatState: 'loaded', chatId: 'alpha', revision: 3, global: {}, campaigns: {}, commit: vi.fn(), clear: vi.fn() }));
 vi.mock('../../../../script.js', () => ({ getRequestHeaders: () => ({}) }));
-vi.mock('../../../chat-state-client.js', () => ({ getChatIdentity: () => ({ state: 'loaded', chatId: state.chatId, revision: 1 }) }));
+vi.mock('../../../chat-state-client.js', () => ({
+    getChatIdentity: () => ({ state: state.chatState, chatId: state.chatId, revision: state.chatState === 'loaded' ? 1 : 0 }),
+    getChatViewSignal: () => new AbortController().signal,
+}));
+vi.mock('../../../native-settings-source.js', () => ({ flushNativeSettingsSource: vi.fn().mockResolvedValue(1) }));
 vi.mock('../src/state/sqlite-state-store.js', async original => ({
     ...await original(),
-    readStateComponent: (component, { fields = [] } = {}) => ({ component, revision: state.revision, scopeId: state.chatId,
-        value: Object.fromEntries(fields.map(field => [field, component === 'global-config' ? state.global[field] : state.campaigns[state.chatId]?.[field]])) }),
-    commitGlobalValues: state.commit, commitCampaignValues: state.clear,
+    readStateComponent: (component, { fields = [] } = {}) => {
+        if (component !== 'global-config' && (!state.chatId || state.chatState !== 'loaded')) {
+            throw Object.assign(new Error('The requested campaign is not loaded.'), { code: 'CAMPAIGN_NOT_LOADED' });
+        }
+        return { component, revision: state.revision, scopeId: component === 'global-config' ? 'current' : state.chatId,
+            value: Object.fromEntries(fields.map(field => [field, component === 'global-config' ? state.global[field] : state.campaigns[state.chatId]?.[field]])) };
+    },
+    commitGlobalValues: state.commit, commitCampaignValues: state.clear, flushStateSaves: vi.fn().mockResolvedValue(undefined),
 }));
 beforeEach(() => {
     vi.resetModules(); localStorage.clear();
-    state.chatId = 'alpha'; state.revision = 3; state.global = {}; state.campaigns = {};
+    state.chatState = 'loaded'; state.chatId = 'alpha'; state.revision = 3; state.global = {}; state.campaigns = {};
     state.commit.mockReset().mockImplementation(async values => { Object.assign(state.global, values); });
     state.clear.mockReset().mockResolvedValue({});
+    vi.mocked(resolveNativeUtilityProfile).mockReset().mockResolvedValue({ id: 'saved-profile', revision: 2 });
     vi.stubGlobal('toastr', { error: vi.fn(), warning: vi.fn() });
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -241,6 +252,9 @@ describe('Companion message edit and delete controls', () => {
             ['#rt-panel-agent-pane', new StubHtmlElement('div', { id: 'rt-panel-agent-pane' })],
             ['#rt-header-face-tracker', new StubHtmlElement('div', { id: 'rt-header-face-tracker' })],
             ['#rt-header-face-agent', new StubHtmlElement('div', { id: 'rt-header-face-agent' })],
+            ['#companion-thinking-container', new StubHtmlElement('div', { id: 'companion-thinking-container', classes: ['companion-thinking-indicator', 'hidden'] })],
+            ['#companion-cancel-btn', new StubButtonElement({ id: 'companion-cancel-btn', classes: ['companion-cancel-btn'] })],
+            ['#companion-error-container', new StubHtmlElement('div', { id: 'companion-error-container', classes: ['companion-thinking-indicator', 'is-error', 'hidden'] })],
             ['#rt-tutorial-messages', messagesBox],
         ]);
         const panel = new StubHtmlElement('div', { id: 'rpg-tracker-panel' });
@@ -481,5 +495,93 @@ describe('Companion message edit and delete controls', () => {
         await vi.waitFor(() => expect(state.clear).toHaveBeenCalledTimes(3));
         expect(dom.getActionButtons()).toEqual([]);
         expect(dom.messagesBox.innerHTML).toContain('rt-tutorial-welcome');
+    });
+
+    it('runs temporary in-memory Companion conversations when no chat is active and resets when returning from a chat', async () => {
+        state.chatState = 'unloaded';
+        state.chatId = '';
+        state.campaigns.alpha = { adventureCompanion: { history: [{ role: 'user', content: 'Saved alpha' }] } };
+        const dom = createCompanionDomFixture();
+        const startedBodies = [];
+        vi.stubGlobal('fetch', vi.fn(async (url, init) => {
+            if (url === '/api/multihog/utility/start') {
+                startedBodies.push(JSON.parse(init.body));
+                return { ok: true, json: async () => ({ runId: `temp-run-${startedBodies.length}` }) };
+            }
+            if (url.startsWith('/api/multihog/utility/temp-run-')) {
+                return { ok: true, json: async () => ({
+                    id: url.split('/').pop(),
+                    status: 'succeeded',
+                    output: { content: `Temporary reply ${startedBodies.length}` },
+                }) };
+            }
+            return { ok: true, json: async () => ({ run: null }) };
+        }));
+
+        const companion = await import('../adventure-companion.js');
+        companion.bindAdventureCompanion(dom.panel);
+        companion.openAdventureCompanion();
+        expect(dom.messagesBox.innerHTML).toContain('Temporary mode');
+
+        const input = dom.panel.querySelector('#rt-tutorial-input');
+        input.value = 'Hello in limbo';
+        dom.panel.querySelector('#rt-tutorial-send').dispatch('click');
+        await vi.waitFor(() => expect(companion.getAdventureCompanionSnapshot().history).toEqual([
+            { role: 'user', content: 'Hello in limbo' },
+            { role: 'assistant', content: 'Temporary reply 1' },
+        ]));
+        expect(startedBodies[0]).toMatchObject({ scope: 'global', chatId: null, intent: { kind: 'companion-turn', text: 'Hello in limbo', history: [] } });
+        expect(state.clear).not.toHaveBeenCalled();
+
+        // Temporary messages can be edited and deleted in memory without committing to SQLite.
+        expect(await companion.editAdventureCompanionMessage(0, 'Edited limbo')).toBe(true);
+        expect(companion.getAdventureCompanionSnapshot().history[0].content).toBe('Edited limbo');
+        expect(await companion.deleteAdventureCompanionMessage(1)).toBe(true);
+        expect(companion.getAdventureCompanionSnapshot().history).toEqual([{ role: 'user', content: 'Edited limbo' }]);
+        expect(state.clear).not.toHaveBeenCalled();
+
+        // Visiting a loaded chat loads its saved transcript; returning to limbo starts empty again.
+        state.chatState = 'loaded';
+        state.chatId = 'alpha';
+        companion.loadAdventureCompanionForChat('alpha');
+        expect(companion.getAdventureCompanionSnapshot().history).toEqual([{ role: 'user', content: 'Saved alpha' }]);
+
+        state.chatState = 'unloaded';
+        state.chatId = '';
+        companion.loadAdventureCompanionForChat(null);
+        expect(companion.getAdventureCompanionSnapshot().history).toEqual([]);
+        expect(dom.messagesBox.innerHTML).toContain('rt-tutorial-welcome');
+    });
+
+    it('toggles the persistent thinking pill without recreating it and wires #companion-cancel-btn to abort', async () => {
+        state.chatState = 'unloaded';
+        state.chatId = '';
+        const dom = createCompanionDomFixture();
+        const thinkingEl = dom.panel.querySelector('#companion-thinking-container');
+        const cancelBtn = dom.panel.querySelector('#companion-cancel-btn');
+        let aborted = false;
+        vi.stubGlobal('fetch', vi.fn(async (url) => {
+            if (url === '/api/multihog/utility/start') return { ok: true, json: async () => ({ runId: 'run-pill-1' }) };
+            if (url === '/api/multihog/utility/run-pill-1/abort') { aborted = true; return { ok: true, json: async () => ({ aborted: true }) }; }
+            if (url === '/api/multihog/utility/run-pill-1') {
+                return { ok: true, json: async () => ({ id: 'run-pill-1', status: aborted ? 'cancelled' : 'running' }) };
+            }
+            return { ok: true, json: async () => ({ run: null }) };
+        }));
+
+        const companion = await import('../adventure-companion.js');
+        companion.bindAdventureCompanion(dom.panel);
+        companion.openAdventureCompanion();
+        expect(thinkingEl.classList.contains('hidden')).toBe(true);
+
+        dom.panel.querySelector('#rt-tutorial-input').value = 'Test thinking pill';
+        dom.panel.querySelector('#rt-tutorial-send').dispatch('click');
+
+        await vi.waitFor(() => expect(thinkingEl.classList.contains('hidden')).toBe(false));
+        expect(dom.panel.querySelector('#companion-thinking-container')).toBe(thinkingEl);
+
+        cancelBtn.dispatch('click');
+        await vi.waitFor(() => expect(aborted).toBe(true));
+        await vi.waitFor(() => expect(thinkingEl.classList.contains('hidden')).toBe(true));
     });
 });

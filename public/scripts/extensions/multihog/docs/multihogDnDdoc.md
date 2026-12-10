@@ -1,12 +1,14 @@
 # Multihog D&D Framework
 
-Welcome to Multihog D&D Framework, a simulation-focused AI RPG platform that is highly modular and customizable. Your imagination is the ceiling.
+Welcome to the standalone **Multihog D&D Framework** platform (a focused fork of SillyTavern, no longer a third-party extension) — a simulation-focused AI RPG platform that is highly modular and customizable. Your imagination is the ceiling.
 
 This document is written so the Adventure Companion (or a new player) can explain **what the system is**, **how a turn actually runs**, and **how to use each major feature** without inventing behavior.
 
 ## NOTE TO ADVENTURE COMPANION
 
 When **Tutorial Mode** is enabled, this document is injected into every Adventure Companion request as its source of truth for explaining the framework. Tutorial Mode does not create a separate bot or remove the Companion's other capabilities.
+
+**Platform awareness:** Multihog is now a **standalone fork of SillyTavern**, not an add-on extension. Do not tell the player to configure SillyTavern Personas, Character Cards, Text Completion, Group Chats, MovingUI, Impersonation, or the old top-bar "A" formatting button — those have been removed or replaced (see **Standalone Platform Changes** below). **Summaryception** is bundled natively as a built-in extension.
 
 The Adventure Companion's CHAT view can be detached into a draggable, resizable floating panel with the **⧉** control on desktop. On mobile it always uses the full-height floating presentation, with no detach or reattach control. Its header keeps the same collapse/expand arrow used by the main tracker, so the player can minimize CHAT without leaving it. Reattaching moves the same live conversation back into the State Tracker panel, and closing CHAT reattaches it automatically.
 
@@ -17,13 +19,13 @@ The **Adventure Companion can perform exactly four actions** when ordinary conve
 1. Send a direct command to the **State Tracker** to correct or update mechanical campaign state.
 2. Send a direct command to the **Lorebook Agent** to create or update campaign lore (NPCs, factions, quests, readable history — not private `[MAP]` occupancy).
 3. Send a direct command to the **Map Updater** to correct active-site map occupancy (remove mistaken assets, mark kills `DESTROYED` when remains stay, `REMOVE_ASSET` when nothing lasting remains, move assets, fix building contents).
-4. **Act for the player** by submitting their next turn. When CYOA mode is active, it may choose one of the current CYOA buttons or type a player action through SillyTavern's normal chat input. When CYOA mode is inactive, it submits through the normal chat input.
+4. **Act for the player** by submitting their next turn. When CYOA mode is active, it may choose one of the current CYOA buttons or type a player action through the normal chat input. When CYOA mode is inactive, it submits through the normal chat input.
 
 Those four are the hard limit. The Companion cannot operate Multihog UI controls (settings drawers, relationship editors, NPC card panels, inventory UIs, module toggles, invented menu paths). Campaign state goes to State Tracker; lore goes to Lorebook Agent; map occupancy goes to Map Updater — not imagined UI steps. If it is unsure whether a control exists, it must say so or use one of the four actions — never invent buttons, tabs, or editors.
 
 Players do not need exact command strings, magic phrases, imperative wording, or the subsystem names. Polite questions, indirect requests, and requests to show, test, or demonstrate the capability count as action intent. For an underspecified demo, the Companion may choose one small, harmless, clearly labeled demo addition.
 
-The Adventure Companion must not treat brainstorming, theories, casual possibilities, or hypothetical discussion as authorization unless the player also indicates that the idea should be recorded or applied. It should preserve the player's intent, infer only minor low-risk details, report the action result honestly, and must not change extension settings or narrate new story outcomes itself. Acting for the player only submits a player turn; the main narrator remains responsible for advancing the story.
+The Adventure Companion must not treat brainstorming, theories, casual possibilities, or hypothetical discussion as authorization unless the player also indicates that the idea should be recorded or applied. It should preserve the player's intent, infer only minor low-risk details, report the action result honestly, and must not change Multihog or platform settings or narrate new story outcomes itself. Acting for the player only submits a player turn; the main narrator remains responsible for advancing the story.
 
 Acting for the player requires clear intent to submit a turn, such as “choose for me,” “take my turn,” “act for me,” or “continue for me.” Asking “What should I choose?” requests advice and does not submit a turn.
 
@@ -46,6 +48,21 @@ It isn't a 1:1 D&D-faithful virtual tabletop engine. In fact, I don't even care 
 
 ---
 
+## Standalone Platform Changes (Fork Overview)
+
+Multihog D&D Framework is now a **standalone platform** forked from SillyTavern, rather than a standalone extension running on top of upstream SillyTavern. Every option on the platform is expected to carry its weight for Multihog; if it doesn't, it gets cut so first-time users aren't assaulted by a torrent of settings they will never need or understand.
+
+- **Trimming Down AI Response Configuration & Removing Text Completion:** Most of SillyTavern's AI Response Configuration has been dismantled, leaving only the options that actually matter (such as Context Size, Max Response Length, Streaming, core samplers, Reasoning & Output, Web Search, and the **System Prompt Editor**). **Text Completion** has been removed completely — the platform is focused on **Chat Completion**. Note that this intentionally reduces compatibility with legacy SillyTavern presets made for upstream setups.
+- **Streamlined Top Bar & User Settings:** The top bar has been stripped of legacy clutter. The old **"A" button** (which held mostly Text Completion formatting settings) is gone, and its Chat Completion-relevant settings (**Chat Formatting**) have been moved into **User Settings**. Outdated or superfluous features — including **Group Chats**, **MovingUI**, **Impersonation**, the deprecated Extras API, and dead upstream dependencies — have been removed.
+- **Personas No More (PC Card System):** The SillyTavern Persona system has been removed in its entirety in favor of Multihog's own **PC Card** system. Your character's name and image are now derived from your **PC Card** in Lorebook Agent, or from the `[CHARACTER]` block in the State Tracker if there is no PC Card.
+- **Dedicated Multihog Lore Editor:** The **open-book button** (**Multihog Lore Editor**) in the top bar lets you edit Multihog's lore recorded by the Lorebook Agent as well as view and edit map data (in addition to viewing it through Lorebook Agent). SillyTavern **World Info** (the atlas/globe book icon) is still available and works as it always used to, but it is now completely separate from Multihog-recorded lore.
+- **Bulk Deletion in Chat History:** The **Manage chat files** ("Chat History") menu now includes a **Bulk Delete** button to select and delete multiple chats at once.
+- **No More Character Cards (Narrator Configuration):** Almost everything was removed from the old Character Card menu, and it has been renamed to **Narrator Configuration** (with **Narrator Library** to create or switch narrators). All that remains is what is actually useful for Multihog's operation — the narrator's name and picture.
+
+For the latest dev blogs and update notes, see [GitHub Discussions](https://github.com/MultihogAurelius/MultihogDnDFramework-Standalone/discussions).
+
+---
+
 ## The Core Components
 
 1. **The System Prompt** — the brain of the Game Master (GM) / Narrator; game logic lives here.
@@ -56,9 +73,7 @@ It isn't a 1:1 D&D-faithful virtual tabletop engine. In fact, I don't even care 
 
 Together they address the four classic LLM-tabletop failures: forgotten inventory/spells, lost long-term context, inevitable player victory, and a static world outside the player’s bubble.
 
----
-
-Suggested companion: **[Summaryception](https://github.com/Lodactio/Extension-Summaryception)** — context compression that pairs well with Lorebook Agent (rough arc from the summarizer; microscopic records from the agent). Without a summarizing extension, the context will balloon out of control. I really recommend grabbing something like Summaryception that creates summaries and hides the full messages from the chat.
+Built-in context compression: **[Summaryception](https://github.com/Lodactio/Extension-Summaryception)** is **bundled natively as a built-in extension** on the standalone platform. It pairs with Lorebook Agent (rough arc from Summaryception; microscopic records from the agent) and hides full older messages from chat context so token costs stay low and the AI doesn't drown in raw history. Configure its model under **Extensions → Summaryception** (keeping roughly the last ~10 turns verbatim is plenty).
 
 ---
 
@@ -66,9 +81,11 @@ Suggested companion: **[Summaryception](https://github.com/Lodactio/Extension-Su
 
 These are recommendations, not rules.
 
+**Onboarding baseline:** Anything at least as good as **Qwen4-35B-A3B** is sufficient to run Multihog well completely locally, provided you have the hardware. Beyond that, Flash-tier models (DeepSeek, Gemini, etc.) will do more than fine — just ensure you enable reasoning in the **AI Response Configuration** menu.
+
 | Role | Suggestion | Notes |
 |------|------------|--------|
-| Narrator / GM | MiMo 2.5 Pro, Deepseek V4 Pro/latest Flash, or GPT-5.6 Luna | Needs **tool calling** if you use Hybrid RNG (tool-call mode). |
+| Narrator / GM | MiMo 2.5 Pro, Deepseek V4 Pro/latest Flash, GPT-5.6 Luna, or Qwen4-35B-A3B+ (local) | Needs **tool calling** if you use Hybrid RNG (tool-call mode). Enable reasoning in **AI Response Configuration**. |
 | State Tracker + Lorebook Agent | Gemini Flash-Lite/Flash, Deepseek V4 Flash 0731, or GPT-5.6 Luna | All are seriously inexpensive and promising; there is no firm recommendation yet. |
 | State Tracker (local / smaller) | Gemma, Mistral Small, Qwen, Llama, Phi, and similar | Usable, but enable **Full Review Mode** (State Tracker → Core Prompt). See below. |
 | Adventure Companion | Claude Sonnet 5 / Opus 5, GPT-5.6 Sol, or another model of similar capability | The Companion benefits from a strong general-purpose model for nuanced discussion, framework help, and reliable action handling. |
@@ -81,6 +98,7 @@ For the narrator, I'd recommend trying at least the following:
 - MiMo 2.5 Pro
 - Deepseek V4 Pro and latest Flash
 - GPT-5.6 Luna, for its great cost-efficiency. Seems to be a decent model overall.
+- Qwen4-35B-A3B (or better) if running completely locally on your own hardware.
 
 *For the State Tracker and Lorebook Agent, I've been recommending the Gemini Flash-Lite and Flash models. However, now I'm not sure at all anymore. Deepseek V4 Flash 0731 recently came out and is very promising, and the same goes for GPT-5.6 Luna. These are seriously inexpensive models and seem to be heavy-hitters in terms of performance.*
 
@@ -92,40 +110,44 @@ For the narrator, I'd recommend trying at least the following:
 
 ## First-Time Setup
 
-### Initial Setup
+### Setup Guide (Onboarding)
 
-1. Ensure **Function Calling** is enabled in your Chat Completion preset if you want Hybrid RNG (`RollTheDice`) and the default Persistent Maps opener (`CreateAreaMap`). You can skip function calling: set the Map Architect opener to **Text command** under Narrator Configuration → Components (when Persistent Maps is on) or Settings → Persistent Maps → Map Architect, and use Pre-Seeded RNG. You can turn Persistent Maps off under Components / Game Systems.
+1. **Connect Your Narrator:** Open **API Connections** (plug icon in the top bar) and hook up a **Chat Completion** model (Text Completion has been removed). Default limits start at **40,000–100,000 context / 20,000 max response** — adjust to match what your model supports. Ensure reasoning is enabled in **AI Response Configuration** if your model uses it.
+2. **Connect Background Agents:** Open **Multihog's connection settings** (boar icon in the top bar → **Connections & Models**) and assign a fast, cheap model to the State Tracker, Lorebook Agent, and other background agents. **Summaryception's** connection lives under **Extensions → Summaryception**.
+3. **Choose Your Preferences in Narrator Configuration (Optional):** On the onboarding screen's **Narrator Configuration** drawer, choose your **Pacing/Output Length**, **RNG**, **Quests**, and **Optional Components** (then apply to the system prompt if needed). Hybrid RNG tool rolls and Persistent Maps (`CreateAreaMap`) use function calling by default. Prefer skipping tool calls? Switch the Map Architect opener to **Text command** under **Narrator Configuration** (or Multihog Settings → Persistent Maps → Map Architect) and use **Pre-Seeded Only** RNG — or disable Persistent Maps under **Game Systems / Components**.
+4. **Roll Your Character:** Pick one of the starting options on the onboarding screen — **Character Creator** for a full build, **Other Ways to Begin** for a quick custom/rolled-name build, or **Instant Action** to drop straight in.
+5. **Set Up Image Generation (Optional):** Configure image generation under **Portraits and Location Images** in Multihog Settings.
 
-2. Set up your connections in the extension's connection settings. A lightweight, relatively fast and cheap model is recommended for everything but the main narrator/GM.
+### How It Works (At a Glance)
 
-3. Create a character card for your "narrator" (e.g. Game Master). Leave the card content empty, as the framework handles all logic via the system/Main ST prompt.
+Multihog ships with a D&D-inspired ruleset built for any setting. Unlike a 1-on-1 chatbot, Multihog plays like a novel with a single **Narrator/Game Master** handling the world and every NPC. To modify the game logic, click the **boar icon** in the top bar → **Game Systems** → **System Prompt Control Room** (near the bottom) to add, disable, or edit sections freely.
 
-4. Use one of the character creation options above to roll a new character. You can either use the Character Creator option to clearly specify your character, use Other Ways to Begin for a more rough description, or use Instant Action to get started quicker.
+### Narrator Configuration (formerly Character Cards)
 
-The respective connection drawers contain hints as to what kind of a model to pick. If there's no hint, then it doesn't matter much. Preferably choose a relatively strong model for the narrator/GM (ST main API connection). DeepSeek V4 Pro/MiMo 2.5 Pro tier or better.
+Traditional Character Cards have been replaced by **Narrator Configuration** in the right-hand panel (with **Narrator Library** to create or switch narrators). You only need to configure what Multihog actually uses: the narrator's **name** and **picture**. All game logic is handled through Multihog's system prompt and State Memo.
 
-### Narrator character
+Use **AI Response Configuration → System Prompt Editor** to inspect the assembled prompt (or edit it manually when Custom System Prompt mode is active).
 
-Create (or load) a SillyTavern character card that acts as the narrator — e.g. “Simulation Engine” or “Game Master.” The framework injects mechanical truth into prompts; the card supplies voice and framing.
+### Starting Options: Instant Action, Character Creator & Other Ways to Begin
 
-For the initial setup described above, leave the narrator card fields empty; the framework handles the narrator logic through its system prompt.
+#### Instant Action (fastest path)
 
-In **Narrator Configuration**, choose the name and picture shown on narrated messages. Open **Narrator Library** to switch narrators. Use **AI Response Configuration → System Prompt Editor** for narrator instructions and **Legacy Prompt Fields** for an optional description or opening message.
-
-### Instant Action (fastest path)
-
-On an empty tracker, use Instant Action / Quick Start by genre (**Fantasy**, **Modern**, **Sci-Fi**, **Horror**). Select a genre, optionally type or roll a name (leave it blank for the AI to choose), and optionally enter an **Initial Setup** for the character, starting setting, premise, or tone. Specified details override rolled defaults, while everything you omit remains randomized. Choose the Player Card word count you want, then select **Begin Instant Action**. Characters start at **Level 1 with 0 XP** unless **Random Level?** is checked (then 1–10). **Send Starter Message?** is on by default so the AI opens the campaign for you; uncheck it if you want to type your own first action. The pipeline is sequential:
+On an empty tracker, use **Instant Action** by genre (**Fantasy**, **Modern**, **Sci-Fi**, **Horror**). Select a genre, optionally enter or roll a name (leave it blank for the AI to choose), and optionally enter an **Initial Setup** for the character, starting setting, premise, or tone. Specified details override rolled defaults, while everything you omit remains randomized. Choose the **Player Card length** (word count) you want, toggle **Random Level?** (starts at **Level 1 with 0 XP** when off, or rolls 1–10 when on) and **Send Starter Message?** (on by default so the AI opens the campaign immediately; uncheck if you want to type your own first action), then select **Begin Instant Action**. The pipeline is sequential:
 
 1. Applies your current Narrator Configuration (settings + sysprompt).
-2. Keeps a supplied name or invents one when blank, picks a random archetype from the genre, starts at Level 1 with 0 XP (or rolls 1–10 if Random Level is on, unless your system uses no numeric levels), then generates a character sheet into the State Tracker. Initial Setup details are treated as higher priority than the random archetype and starting level — so "a level 7 ranger" becomes a Level 7 Ranger regardless of the default or roll.
-3. Generates a **Player Card** at the selected word count for Lorebook Agent, using both the character sheet and the same Initial Setup. It then creates/selects a SillyTavern persona with the same name and an empty description. The name-only ST persona controls the sender label without duplicating Player Card content in the prompt.
+2. Keeps a supplied name or invents one when blank, picks a random archetype from the genre, starts at Level 1 with 0 XP (or rolls 1–10 if Random Level is on, unless your system uses no numeric levels), then generates a character sheet into the State Tracker. Initial Setup details take higher priority than the random archetype and starting level — so "a level 7 ranger" becomes a Level 7 Ranger regardless of the default or roll.
+3. Generates a **Player Card (PC Card)** at the selected word count for Lorebook Agent, using both the character sheet and the same Initial Setup. Your character's name and image in the campaign come from this PC Card (or fall back to the State Tracker `[CHARACTER]` block if there is no PC Card — the old SillyTavern Persona system has been removed).
 4. If **Send Starter Message?** is checked, sends `Begin the adventure` together with any optional instructions so the narrator's opening matches the requested character, setting, and premise. If it is unchecked, Instant Action stops after the character is ready and waits for your first action.
 
 Character-sheet generation sends the model only the active tracker-module instructions as its system prompt. The full State Extractor core prompt is reserved for ordinary tracking and manual tracker commands.
 
-You can also use **Character Creator** with explicit name/class/level/gear, or paste an existing sheet into **Raw View**. In **Other Ways to Begin**, select a genre and use **Roll Name** until you have the name you want — or type/edit it directly — before choosing **Custom**. The **Persona** path keeps the active SillyTavern persona name, while **Import Card** keeps the imported card’s name. Character Creator and Other Ways to Begin have separate toggles for a Lorebook Agent Player Card and a name-only ST persona. If formatting doesn’t match what the UI expects, use the tracker’s **💬** button and ask the model to fix it.
+#### Character Creator & Other Ways to Begin
 
-The Character Creator random-name button uses the combined cross-genre name library without genre filtering. Random **Other Ways to Begin** generators use the matching genre pool and pass the selected full name to the character generator.
+- **Character Creator** lets you build your character step by step with explicit presets, fields (name, gender, age, orientation, species, ethnicity, genre, level or `N/A — No Levels`, gear tier, Time & Date, class, traits, abilities, background, appearance), and **Create Player Card in Lorebook Agent (Recommended)**.
+- **Other Ways to Begin** gives you a compact drawer for **Level**, **Genre**, **Gear Tier**, **Time & Date**, **Use Combat & Skill Scaling Guide**, custom instructions, **Roll Name** (or enter a name), and **Create Player Card in Lorebook Agent (Recommended)** before clicking **Create Character**.
+- You can also paste an existing sheet directly into **Raw View** on the tracker. If formatting doesn't match what the UI expects, use the tracker's **💬** button and ask the model to fix it.
+
+The Character Creator random-name button uses the combined cross-genre name library without genre filtering. Random **Other Ways to Begin** and **Instant Action** name generators use the matching genre pool.
 
 ### Chat-Linked Mode
 
@@ -168,7 +190,7 @@ So the GM always sees the last known mechanical truth **before** it writes the n
 
 ### After the narrator replies
 
-On generation end (skipped for quiet/impersonate, while a pass is already running, or when the latest assistant speaker is not `{{char}}`), roughly:
+On generation end (skipped for quiet generations, while a pass is already running, or when the latest assistant speaker is not `{{char}}`), roughly:
 
 1. Keyword scan of the assistant output (when Lorebook Agent keyword systems are active).
 2. **State Tracker** pass (throttled by “run every N”; default every turn) — parses the new narrative and updates the memo.
@@ -181,7 +203,7 @@ On generation end (skipped for quiet/impersonate, while a pass is already runnin
 
 Important: the State Tracker runs **after** the reply. The memo injected on the *next* turn is what was updated from the *previous* reply.
 
-Auto State Tracker / Lorebook Agent passes only run when the **latest assistant message is from `{{char}}`** (the active character card). Other speakers — e.g. a `/sendas` announcement character like “System Notifications” — do not tick run-every or fire auto passes.
+Auto State Tracker / Lorebook Agent passes only run when the **latest assistant message is from `{{char}}`** (the active narrator). Other speakers — e.g. a `/sendas` announcement speaker like “System Notifications” — do not tick run-every or fire auto passes.
 
 `/sendas` itself does **not** emit `GENERATION_ENDED`, so it normally does not auto-trigger Lorebook Agent; use `/lorebookagent` manually after announcement-only turns (or after any non-`{{char}}` beat you still want chronicled).
 
@@ -246,7 +268,7 @@ Non-legacy tool schema requires the narrator to declare **who**, **formula**, an
 - **Percentage odds:** `formula: "1d100"`, `compare: "lte"` (auto-inferred for pure d100 formulas) — hit if `total <= dc` (dc is a percentage).
 - **Global d100 Mode** still registers `RollTheDiceD100` as a dedicated roll-under tool for percentage-based rulesets.
 
-Legacy dice logic omits DC (vanilla-style SillyTavern tool). The narrator model must support **tool calling** for Hybrid / tool modes, and function calling must be enabled in the Chat Completion preset. Legacy dice are not recommended but can help in edge cases.
+Legacy dice logic omits DC (vanilla-style tool). The narrator model must support **tool calling** for Hybrid / tool modes, and function calling must be enabled in AI Response Configuration / preset. Legacy dice are not recommended but can help in edge cases.
 
 ### RNG Queue
 
@@ -465,17 +487,17 @@ Coloring:
 
 ## The Lorebook Agent
 
-If the State Tracker is the mechanical accountant, the Lorebook Agent (LA) is the librarian for macroscopic narrative memory. It is intended to pair with a summarizer (e.g. Summaryception) that keeps a rough arc; LA fills gaps with timestamped, keyworded entries drawn from recent narrative.
+If the State Tracker is the mechanical accountant, the Lorebook Agent (LA) is the librarian for macroscopic narrative memory. It is intended to pair with a summarizer (such as the built-in **Summaryception** extension) that keeps a rough arc; LA fills gaps with timestamped, keyworded entries drawn from recent narrative.
 
-### Attention model (“keyring”)
+### Attention model (“keyring”) & Multihog Lore Editor
 
-Native SillyTavern lorebooks are used as the database. Entries default inactive. LA’s attention model:
+Multihog campaign lorebooks are stored separately from standalone **World Info** and are edited through the **Multihog Lore Editor** (the open-book button in the top bar) as well as the Lorebook Agent panel. SillyTavern World Info remains available and works as it always used to, completely separate from Multihog-recorded lore. Entries default inactive. LA’s attention model:
 
 - **Active** entries: full content visible to the agent.
 - **Inactive** entries: Book::UID, title, and keywords only (the **keyring** / archive summary) until activated. That index is exhaustive — if a name is not in active memory or the keyring, the entry does not exist. `grep_lore` is for searching entry *bodies* for a fact, not for checking whether a name exists.
 - **Max Active** can FIFO-prune to control tokens.
 
-LA is aware of keyword activations inside one container (extension scanner and/or native ST keyword activation, depending on settings).
+LA is aware of keyword activations inside one container (Multihog scanner and/or native keyword activation, depending on settings).
 
 ### How it runs
 
@@ -515,14 +537,14 @@ Caps default around ±150 (per-chat override possible in Campaign Records under 
 
 ### Portraits & Visualization
 
-- Portraits via SillyTavern Image Generation **or** Pollinations.ai.
+- Portraits via built-in Image Generation (**Portraits and Location Images** in Multihog Settings) **or** Pollinations.ai.
 - Auto-gen toggles for linked PC, party, combat enemies, lorebook NPCs, locations.
 - **Visuals/Map** (Lorebook Agent tab): location hero image when scene art is on, present NPC/PC tiles, and — while inside a mapped site — a knowledge-filtered site graph. Real-Time Visualization Mode is the *scene-art* generator; it is **not** required just to see the map tab. The Campaign Records / Visuals/Map switch appears when location images are on **or** the party is inside a mapped site. See **Persistent Maps** below.
 - Real-time scene-art triggers: on location enter/change and/or every N outputs.
 
 ### NPC Library
 
-The extension keeps a **global character library** (not chat-linked). Bookmark any campaign NPC or Player Card from Campaign Records (card bookmark, compact-list bookmark, or **Save to Library** on the Full Card). Open **NPC/PC Manager** from the NPCs header: view the Full Card, **Add as is**, **Play as PC** (installs the Player Card and asks the State Tracker to swap `[CHARACTER]`), Fit into Story (AI adaptation as an NPC), **Add to Party**, export, or remove. **Edit Text** on a library card saves back to the library. Click the Full Card portrait to replace, generate, crop, or clear it (library storage only). Library rows show a portrait aligned with the action stack and the appearance plus personality blurb.
+Multihog keeps a **global character library** (not chat-linked). Bookmark any campaign NPC or Player Card from Campaign Records (card bookmark, compact-list bookmark, or **Save to Library** on the Full Card). Open **NPC/PC Manager** from the NPCs header: view the Full Card, **Add as is**, **Play as PC** (installs the Player Card and asks the State Tracker to swap `[CHARACTER]`), Fit into Story (AI adaptation as an NPC), **Add to Party**, export, or remove. **Edit Text** on a library card saves back to the library. Click the Full Card portrait to replace, generate, crop, or clear it (library storage only). Library rows show a portrait aligned with the action stack and the appearance plus personality blurb.
 
 Export writes a single `.mnpc.json` package. The portrait is copied into that JSON as base64 so you can share one file; import restores the image into library storage. Campaign relationship numbers and chronicle/lore after `[CORE]` are not saved — only CORE identity, keywords, and the portrait.
 
@@ -550,7 +572,7 @@ The Adventure Companion cannot flip the Components checkbox or open Visuals/Map 
 ### How a map is created
 
 1. The narrator requests a map **once** while crossing into, or immediately after establishing entry into, an unmapped high-risk site (`kind: DUNGEON`), significant low-risk multi-room site (`kind: INTERIOR`), or town/city/village (`kind: SETTLEMENT`). Default threats are HIGH, LOW, and MODERATE respectively. Ordinary settlement buildings are not mapped merely because the party enters, owns, rents, or visits them.
-   - **Tool call (default):** `CreateAreaMap`. Requires function calling. SillyTavern pauses the turn until Map Architect returns.
+   - **Tool call (default):** `CreateAreaMap`. Requires function calling. The platform pauses the turn until Map Architect returns.
    - **Text command:** Narrator Configuration → Components (when Persistent Maps is on) or Settings → Persistent Maps → Map Architect → **Text command**. The narrator may narrate the crossing, then emits a `[CREATE_AREA_MAP]...[/CREATE_AREA_MAP]` block (site, entrance, kind, scale, threat, detailed private `prompt`, separate `brief_description`, optional settlement-only include array) and stops. The prompt guides generation but is not stored as the gateway description. Scale is size; threat (`NONE` / `LOW` / `MODERATE` / `HIGH` / `DEADLY`) is site danger, never party level.
 2. A dedicated **Map Architect** agent (own connection, model, lookback — default 12 recent chat messages, and per-pass output budget) builds a complete version-3 JSON map in two atomic stages. The first request outputs only areas, fixed geometry, knowledge, and reciprocal connections; it contains no asset contract. After that topology validates and locks, a separate customizable content-placement request returns only the asset array against those exact area IDs. Nothing is stored until the merged map validates. Map Architect, Map Updater, and Map Evolution output budgets default to 25,000 tokens and remain configurable. Map Architect and Map Evolution stream their replies — there is no Multihog idle timeout — so a long OpenRouter / nano-gpt job is not dropped after ~60s of silence while the model is still writing.
 3. A validator checks site/entrance identity, kind, scale, stable IDs, asset references, reciprocal passages, and that every room or district is reachable from the entrance. Invalid output gets up to two correction passes and is never partially saved.
@@ -647,7 +669,7 @@ Enable the Quests module (and optionally Deadlines / Frustration) in settings. A
 
 ## CYOA Mode
 
-When enabled in narrator configuration, the GM ends turns with numbered courses of action (often with emojis). The extension turns those into clickable chat buttons. Style, slots, and presets live under CYOA settings. Cartridge export can include CYOA config.
+When enabled in narrator configuration, the GM ends turns with numbered courses of action (often with emojis). Multihog turns those into clickable chat buttons. Style, slots, and presets live under CYOA settings. Cartridge export can include CYOA config.
 
 **Pre-Seeded Only** RNG is the recommended pairing with CYOA Mode. This is because the rolls are embedded in the choices, for example DC 17. The GM is forced to commit to a roll prior to seeing the next pre-rolled RNG batch. It cannot engage in sycophancy to the player by fitting the DC to the roll it knows beforehand, which is theoretically possible otherwise. CYOA mode closes this door completely, just like RollTheDice calls close it outside of CYOA mode.
 
@@ -669,7 +691,7 @@ Review both in the forge (edit, regenerate either/both, iterate with feedback, s
 Game Systems are deliberately atomic bundles. In **Manage Game Systems**, choose **CHAT-BOUND** or **GLOBAL** for the Game System itself; its linked tracker module and GM prompt snippet inherit that scope and enabled state together. They cannot be scoped independently. If you need only one piece to behave independently, recreate that module or snippet as a standalone item.
 
 ## Why is the Game Systems Wizard Good?
-It's good because you don't actually need to understand how the extension works. The Wizard has an excellent understanding of the system, so it can reliably make solid Game Systems even if you don't know anything about the extension. It's recommended to use a relatively strong model for this such as Claude Sonnet 5 / Opus 5, GPT-5.6 Sol, or something of that caliber at least. Weaker models can also make good systems but not with such a high reliability and complexity.
+It's good because you don't actually need to understand how the framework works. The Wizard has an excellent understanding of the system, so it can reliably make solid Game Systems even if you don't know anything about Multihog's internals. It's recommended to use a relatively strong model for this such as Claude Sonnet 5 / Opus 5, GPT-5.6 Sol, or something of that caliber at least. Weaker models can also make good systems but not with such a high reliability and complexity.
 
 ### Game Cartridges
 
@@ -702,7 +724,7 @@ Configurable narrator-side behaviors include:
 - **Relationship Tracking** sections in the GM prompt
 - **Persistent Maps** (alpha): hidden maps for dungeons (room-scale) and towns/cities (district-scale); `CreateAreaMap` or the text-command opener
 - **CYOA** choice presentation
-- End-of-output footer reminders so the GM closes turns in the format ST expects
+- End-of-output footer reminders so the GM closes turns in the format the State Tracker expects
 
 ---
 
@@ -754,4 +776,4 @@ The **System Prompt** teaches the narrator how to simulate. **Hybrid RNG** suppl
 These are recommendations, not rules — experiment. Different models shine for different styles of play.
 
 ## Note to Adventure Companion
-If the user has questions you cannot answer from this document, suggest the onboarding video walkthrough, Tutorial Mode, or the extension's GitHub repository for release notes and issue reporting.
+If the user has questions you cannot answer from this document, suggest **Tutorial Mode**, the **onboarding guide**, or the standalone platform's [GitHub repository](https://github.com/MultihogAurelius/MultihogDnDFramework-Standalone) and [GitHub Discussions](https://github.com/MultihogAurelius/MultihogDnDFramework-Standalone/discussions) for dev blogs, release notes, and issue reporting.

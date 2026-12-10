@@ -43,14 +43,13 @@ describe('onboarding Player Card options', () => {
         expect(css).toMatch(/\.rt-random-char-btn\.is-busy:disabled\s*\{[^}]*cursor:\s*wait/);
     });
 
-    it('includes numbered onboarding help with embedded video and CHAT links', () => {
+    it('includes onboarding help with Adventure Companion link', () => {
         const html = renderMemoAsCards('', null, {});
 
-        expect(html).toContain('Need help? Try these:');
-        expect(html).toContain('this basic video walkthrough');
-        expect(html).toContain('href="https://www.youtube.com/watch?v=82Lt9pRYFS0"');
+        expect(html).toContain('<span>Need Help?</span>');
         expect(html).toContain('id="rt-onboarding-open-chat"');
         expect(html).toContain('Adventure Companion');
+        expect(html).toContain('Tutorial Mode');
         expect(html).not.toContain('SillyTavern Discord');
         expect(html).not.toContain('Hell, head there anyway!');
         expect(html).not.toContain('Need help? Open');
@@ -62,8 +61,9 @@ describe('onboarding Player Card options', () => {
         const noteIndex = html.indexOf('class="rt-onboarding-prompt-backup-note"');
         const howIndex = html.indexOf('class="rt-onboarding-how-it-works"');
         const autoIndex = html.indexOf('Auto-Tracking:');
-        const mapEvoIndex = html.indexOf('Makes maps/locations dynamic');
-        const helpHeadingIndex = html.indexOf('<span>Need Help</span>');
+        const mapEvoIndex = html.indexOf('Map Evolution');
+        const setupHeadingIndex = html.indexOf('<span>Setup Guide</span>');
+        const helpHeadingIndex = html.indexOf('<span>Need Help?</span>');
         const helpIndex = html.indexOf('class="rt-onboarding-chat-tip"');
 
         expect(headingIndex).toBeGreaterThanOrEqual(0);
@@ -71,48 +71,60 @@ describe('onboarding Player Card options', () => {
         expect(howIndex).toBeGreaterThan(noteIndex);
         expect(autoIndex).toBeGreaterThan(howIndex);
         expect(mapEvoIndex).toBeGreaterThan(autoIndex);
-        expect(helpHeadingIndex).toBeGreaterThan(mapEvoIndex);
+        expect(setupHeadingIndex).toBeGreaterThan(mapEvoIndex);
+        expect(helpHeadingIndex).toBeGreaterThan(setupHeadingIndex);
         expect(helpIndex).toBeGreaterThan(helpHeadingIndex);
-        expect(html).toContain('Persistent Maps section of the settings');
-        expect(html).toContain('Multihog ships with a D&amp;D-based system prompt that is suitable for all sorts of settings.');
-        expect(html).toContain('Add, disable, or modify sections freely.');
-        expect(html).toContain('<b>Summaryception</b> is included as a built-in extension');
+        expect(html).toContain('Multihog ships with a D&amp;D-inspired ruleset built for any setting.');
         expect(html).toContain('id="rt-onboarding-open-control-room"');
-        expect(html).toContain('id="rt-onboarding-open-summaryception"');
-        expect(html).toContain('Summarizer Connection');
-        expect(html).toContain('href="https://github.com/Lodactio/Extension-Summaryception"');
-        expect(html).toContain('hides verbatim messages');
+        expect(html).toContain('Built-In Context Compression (Summaryception):');
+        expect(html).toContain('rt-onboarding-open-summaryception');
+        expect(html).toContain('id="rt-onboarding-open-worldprog"');
+        expect(html).toContain('<span>Recommended Models</span>');
+        expect(html).toContain('Qwen4-35B-A3B');
+        expect(html).toContain('id="rt-onboarding-open-ai-config"');
+
+        // All documentation sections live in collapsed-by-default native <details> drawers
+        const drawers = html.match(/<details\b[^>]*class="rt-onboarding-info-drawer"[^>]*>/g) || [];
+        expect(drawers).toHaveLength(4);
+        for (const tag of drawers) {
+            expect(tag).not.toMatch(/\bopen\b/);
+        }
+
+        // Onboarding body typography should be upright rather than blanket-italic
+        const css = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+        expect(css).toMatch(/\.rt-onboarding-info-drawers\s*\{[^}]*font-style:\s*normal/);
     });
 
     it('lists Chat Completion API before Function Calling in the Setup Guide', () => {
         const html = renderMemoAsCards('', null, {});
         const setupIndex = html.indexOf('<span>Setup Guide</span>');
-        const apiIndex = html.indexOf('using <b>Chat Completion</b>');
-        const functionIndex = html.indexOf('Function Calling');
-        const narratorCardIndex = html.indexOf('Choose or create a narrator');
-        const instantIndex = html.indexOf('Instant Action to get started quicker');
+        const apiIndex = html.indexOf('Connect Your Narrator:');
+        const agentsIndex = html.indexOf('Connect Background Agents:');
+        const prefsIndex = html.indexOf('Choose Your Preferences in Narrator Configuration Above');
+        const rollIndex = html.indexOf('Roll Your Character:');
+        const imageIndex = html.indexOf('Set Up Image Generation (Optional):');
 
         expect(setupIndex).toBeGreaterThanOrEqual(0);
         expect(apiIndex).toBeGreaterThan(setupIndex);
-        expect(functionIndex).toBeGreaterThan(apiIndex);
-        expect(narratorCardIndex).toBeGreaterThan(functionIndex);
-        expect(instantIndex).toBeGreaterThan(narratorCardIndex);
-        expect(html).toContain('100,000 context tokens and a 20,000-token response limit');
+        expect(agentsIndex).toBeGreaterThan(apiIndex);
+        expect(prefsIndex).toBeGreaterThan(agentsIndex);
+        expect(rollIndex).toBeGreaterThan(prefsIndex);
+        expect(imageIndex).toBeGreaterThan(rollIndex);
+        expect(html).toContain('40,000–100,000 context / 20,000 max response');
         expect(html).toContain('Text command');
         expect(html).toContain('CreateAreaMap');
-        expect(html).toContain('connection settings');
+        expect(html).toContain('id="rt-onboarding-open-api-connections"');
+        expect(html).toContain('id="rt-onboarding-open-connections"');
+        expect(html).toContain('id="rt-onboarding-open-image-settings"');
         expect(html).not.toContain('Leave the card fields empty');
     });
 
-    it('offers a named narrator card creator in the Setup Guide', () => {
+    it('omits the inline narrator card creator from the Setup Guide', () => {
         const html = renderMemoAsCards('', null, {});
 
-        expect(html).toContain('id="rt-onboarding-create-gm"');
-        expect(html).toContain('id="rt-onboarding-gm-name"');
-        expect(html).toContain('value="Game Master"');
-        expect(html).toContain('Create narrator card');
-        expect(html).toContain('attributed to a narrator, not a single character');
-        expect(html).toContain('Choose or create a narrator in <b>Narrator Configuration</b>');
+        expect(html).not.toContain('id="rt-onboarding-create-gm"');
+        expect(html).not.toContain('id="rt-onboarding-gm-name"');
+        expect(html).toContain('plays like a novel with a single <b>Narrator/Game Master</b>');
     });
 
     it('links the startup welcome note to the dev blogs in GitHub Discussions', () => {

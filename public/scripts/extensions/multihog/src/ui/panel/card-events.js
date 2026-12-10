@@ -6,7 +6,6 @@ import { showLorebookAgentDocumentation, showNarrativePacingExplanation, showQue
 import { refreshRenderedView } from '../../../../../multihog/tracker-view.js';
 import { sectionPages } from '../../../../../multihog/tracker-render-state.js';
 import { bindQuickStartEvents } from '../../../quickstart.js';
-import { createOrSelectGameMasterCard } from '../game-master-card.js';
 import { handleCategorySettings } from '../../../ui-editors.js';
 import { handleCharacterCreatorGenerate, showCharacterRollPanel } from '../../../character-creator.js';
 import { openAdventureCompanion } from '../../../adventure-companion.js';
@@ -36,7 +35,7 @@ import { runOnboardingCharacter, createPlayerCardFromTracker } from '../../../..
 import { readCharacterCreationConfiguration, readCreatorPreferences } from '../../../../../multihog/character-creator-state.js';
 import { saveCharacterCreatorValues } from '../../../../../multihog/character-creator-editor.js';
 import { bindOnboardingPreferences } from '../../../../../multihog/onboarding-preferences.js';
-import { openConnectionsModelsSettings } from '../settings-overlay.js';
+import { openConnectionsModelsSettings, openSettingsOverlay, setSettingsDrawerOpen } from '../settings-overlay.js';
 
 // Card selection is UI-only and belongs to this controller, not the app entrypoint.
 let pillDeselectDocument = null;
@@ -97,10 +96,10 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
         });
     }
 
-    const openSummaryceptionBtn = el.querySelector('#rt-onboarding-open-summaryception');
-    if (openSummaryceptionBtn && !openSummaryceptionBtn._bound) {
-        openSummaryceptionBtn._bound = true;
-        openSummaryceptionBtn.addEventListener('click', (event) => {
+    el.querySelectorAll('.rt-onboarding-open-summaryception').forEach(btn => {
+        if (btn._bound) return;
+        btn._bound = true;
+        btn.addEventListener('click', (event) => {
             event.preventDefault();
             event.stopPropagation();
             const extensionsDrawer = document.getElementById('rm_extensions_block');
@@ -121,21 +120,63 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
                 connTarget.scrollIntoView({ behavior: 'smooth', block: 'center' });
             }
         });
-    }
+    });
 
-    const createGmBtn = el.querySelector('#rt-onboarding-create-gm');
-    if (createGmBtn && !createGmBtn._bound) {
-        createGmBtn._bound = true;
-        createGmBtn.addEventListener('click', async (event) => {
+    const openWorldProgBtn = el.querySelector('#rt-onboarding-open-worldprog');
+    if (openWorldProgBtn && !openWorldProgBtn._bound) {
+        openWorldProgBtn._bound = true;
+        openWorldProgBtn.addEventListener('click', (event) => {
             event.preventDefault();
             event.stopPropagation();
-            const nameInput = /** @type {HTMLInputElement|null} */ (el.querySelector('#rt-onboarding-gm-name'));
-            const name = nameInput?.value;
-            createGmBtn.disabled = true;
-            try {
-                await createOrSelectGameMasterCard({ name });
-            } finally {
-                createGmBtn.disabled = false;
+            openSettingsOverlay('worldprog');
+        });
+    }
+
+    const openApiConnectionsBtn = el.querySelector('#rt-onboarding-open-api-connections');
+    if (openApiConnectionsBtn && !openApiConnectionsBtn._bound) {
+        openApiConnectionsBtn._bound = true;
+        openApiConnectionsBtn.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            const apiDrawer = document.getElementById('rm_api_block');
+            if (apiDrawer && !apiDrawer.classList.contains('openDrawer')) {
+                document.querySelector('#sys-settings-button .drawer-toggle')?.click();
+            }
+        });
+    }
+
+    const openConnectionsBtn = el.querySelector('#rt-onboarding-open-connections');
+    if (openConnectionsBtn && !openConnectionsBtn._bound) {
+        openConnectionsBtn._bound = true;
+        openConnectionsBtn.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            openConnectionsModelsSettings();
+        });
+    }
+
+    const openImageSettingsBtn = el.querySelector('#rt-onboarding-open-image-settings');
+    if (openImageSettingsBtn && !openImageSettingsBtn._bound) {
+        openImageSettingsBtn._bound = true;
+        openImageSettingsBtn.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            openSettingsOverlay('general');
+            const portraitBlock = document.getElementById('rpg_portrait_config_block');
+            setSettingsDrawerOpen(portraitBlock?.closest('.inline-drawer'));
+            portraitBlock?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+        });
+    }
+
+    const openAiConfigBtn = el.querySelector('#rt-onboarding-open-ai-config');
+    if (openAiConfigBtn && !openAiConfigBtn._bound) {
+        openAiConfigBtn._bound = true;
+        openAiConfigBtn.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            const aiDrawer = document.querySelector('#ai-config-button .drawer-content');
+            if (aiDrawer && !aiDrawer.classList.contains('openDrawer')) {
+                document.querySelector('#ai-config-button .drawer-toggle')?.click();
             }
         });
     }

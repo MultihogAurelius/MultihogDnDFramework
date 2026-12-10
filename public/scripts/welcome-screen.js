@@ -24,14 +24,11 @@ import {
     system_avatar,
     system_message_types,
     this_chid,
-    unshallowCharacter,
     updateRemoteChatName,
 } from '../script.js';
-import { getRegexedString, regex_placement } from './extensions/regex/engine.js';
 import { is_group_generating } from './group-chats.js';
 import { t } from './i18n.js';
 import { callGenericPopup, POPUP_TYPE } from './popup.js';
-import { getMessageTimeStamp } from './RossAscends-mods.js';
 import { renderTemplateAsync } from './templates.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { clamp, flashHighlight, isElementInViewport, sortMoments, timestampToMoment } from './utils.js';
@@ -240,8 +237,6 @@ export async function openWelcomeScreen({ force = false, expand = false } = {}) 
     }
 
     await sendWelcomePanel(recentChats, expand);
-    await unshallowPermanentAssistant();
-    sendAssistantMessage();
     sendWelcomePrompt();
 }
 
@@ -254,59 +249,6 @@ export function showWelcomeChatFiles() {
     }
     panel.querySelector('.showMoreChats:not(.rotated)')?.click();
     panel.querySelector('.welcomeRecent')?.scrollIntoView({ block: 'nearest' });
-}
-
-/**
- * Makes sure the assistant character has all data loaded.
- * @returns {Promise<void>}
- */
-async function unshallowPermanentAssistant() {
-    const assistantAvatar = getPermanentAssistantAvatar();
-    const characterId = characters.findIndex(x => x.avatar === assistantAvatar);
-    if (characterId === -1) {
-        return;
-    }
-
-    await unshallowCharacter(String(characterId));
-}
-
-/**
- * Returns a greeting message for the assistant based on the character.
- * @param {Character} character Character data
- * @returns {string} Greeting message
-*/
-function getAssistantGreeting(character) {
-    const defaultGreeting = t`If you're connected to an API, try asking me something!` + '\n***\n' + t`**Hint:** Set any character as your welcome page assistant from their "More..." menu.`;
-
-    if (!character) {
-        return defaultGreeting;
-    }
-
-    return getRegexedString(character.first_mes || '', regex_placement.AI_OUTPUT, { depth: 0 }) || defaultGreeting;
-}
-
-function sendAssistantMessage() {
-    const currentAssistantAvatar = getPermanentAssistantAvatar();
-    const character = characters.find(x => x.avatar === currentAssistantAvatar);
-    const name = character ? character.name : neutralCharacterName;
-    const avatar = character ? getThumbnailUrl('avatar', character.avatar) : system_avatar;
-    const greeting = getAssistantGreeting(character);
-
-    const message = {
-        name: name,
-        force_avatar: avatar,
-        mes: greeting,
-        is_system: false,
-        is_user: false,
-        send_date: getMessageTimeStamp(),
-        extra: {
-            type: system_message_types.ASSISTANT_MESSAGE,
-            swipeable: false,
-        },
-    };
-
-    chat.push(message);
-    addOneMessage(message, { scroll: false });
 }
 
 function sendWelcomePrompt() {

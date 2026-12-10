@@ -9,6 +9,7 @@ vi.mock('../quickstart.js', () => ({ bindQuickStartEvents: portraits.quickStart 
 vi.mock('../src/ui/game-master-card.js', () => ({ createOrSelectGameMasterCard: vi.fn() }));
 vi.mock('../character-creator.js', () => ({ handleCharacterCreatorGenerate: vi.fn(), showCharacterRollPanel: vi.fn() }));
 vi.mock('../adventure-companion.js', () => ({ openAdventureCompanion: vi.fn() }));
+vi.mock('../game-systems.js', () => ({ openSystemPromptControlRoom: vi.fn() }));
 vi.mock('../ui-editors.js', () => ({ handleCategorySettings: vi.fn() }));
 vi.mock('../../../multihog/visual-settings-dialogs.js', () => ({ showPortraitSettingsMenu: vi.fn() }));
 vi.mock('../src/ui/panel/panel-scene-view.js', () => ({ resetSceneView: vi.fn(), syncAgentImmersionUi: vi.fn(), refreshImmersionView: vi.fn() }));

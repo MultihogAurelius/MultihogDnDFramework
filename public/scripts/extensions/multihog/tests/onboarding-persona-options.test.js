@@ -74,9 +74,12 @@ describe('onboarding Player Card options', () => {
         expect(helpHeadingIndex).toBeGreaterThan(mapEvoIndex);
         expect(helpIndex).toBeGreaterThan(helpHeadingIndex);
         expect(html).toContain('Persistent Maps section of the settings');
-        expect(html).toContain('Multihog generates the narrator prompt shown under <b>System Prompt Editor</b>');
-        expect(html).toContain('Enable Custom System Prompt mode to edit it yourself.');
-        expect(html).toContain('A summarizer is <b>mandatory</b> for this extension to compress the context.');
+        expect(html).toContain('Multihog ships with a D&amp;D-based system prompt that is suitable for all sorts of settings.');
+        expect(html).toContain('Add, disable, or modify sections freely.');
+        expect(html).toContain('<b>Summaryception</b> is included as a built-in extension');
+        expect(html).toContain('id="rt-onboarding-open-control-room"');
+        expect(html).toContain('id="rt-onboarding-open-summaryception"');
+        expect(html).toContain('Summarizer Connection');
         expect(html).toContain('href="https://github.com/Lodactio/Extension-Summaryception"');
         expect(html).toContain('hides verbatim messages');
     });

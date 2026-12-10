@@ -10,6 +10,7 @@ import { createOrSelectGameMasterCard } from '../game-master-card.js';
 import { handleCategorySettings } from '../../../ui-editors.js';
 import { handleCharacterCreatorGenerate, showCharacterRollPanel } from '../../../character-creator.js';
 import { openAdventureCompanion } from '../../../adventure-companion.js';
+import { openSystemPromptControlRoom } from '../../../game-systems.js';
 import { showPortraitSettingsMenu } from '../../../../../multihog/visual-settings-dialogs.js';
 import { buildCombatAndSkillScalingHint, buildOnboardingActiveBlocks, buildOnboardingTimeHint, buildOnboardingXpHint, buildStartingGearHint } from '../../../constants.js';
 import { blockToItems, getPageSize, loadBenchedExpanded, loadCollapsed, loadPartyCompact, parseMemoBlocks, saveActiveTab, saveBenchedExpanded, saveCollapsed, savePartyCompact } from '../../../renderer.js';
@@ -83,6 +84,42 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
             event.preventDefault();
             event.stopPropagation();
             openAdventureCompanion();
+        });
+    }
+
+    const openControlRoomBtn = el.querySelector('#rt-onboarding-open-control-room');
+    if (openControlRoomBtn && !openControlRoomBtn._bound) {
+        openControlRoomBtn._bound = true;
+        openControlRoomBtn.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            void openSystemPromptControlRoom();
+        });
+    }
+
+    const openSummaryceptionBtn = el.querySelector('#rt-onboarding-open-summaryception');
+    if (openSummaryceptionBtn && !openSummaryceptionBtn._bound) {
+        openSummaryceptionBtn._bound = true;
+        openSummaryceptionBtn.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            const extensionsDrawer = document.getElementById('rm_extensions_block');
+            if (extensionsDrawer && !extensionsDrawer.classList.contains('openDrawer')) {
+                document.querySelector('#extensions-settings-button .drawer-toggle')?.click();
+            }
+            const scRootToggle = document.querySelector('.sc-settings > .inline-drawer > .inline-drawer-toggle');
+            if (scRootToggle?.querySelector('.inline-drawer-icon.down')) {
+                scRootToggle.click();
+            }
+            const connDrawer = document.getElementById('summaryception_connection_settings')?.closest('.inline-drawer');
+            const connToggle = connDrawer?.querySelector(':scope > .inline-drawer-toggle');
+            if (connToggle?.querySelector('.inline-drawer-icon.down')) {
+                connToggle.click();
+            }
+            const connTarget = document.getElementById('summaryception_connection_settings');
+            if (connTarget) {
+                connTarget.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
         });
     }
 

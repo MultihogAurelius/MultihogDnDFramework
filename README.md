@@ -113,7 +113,7 @@ https://www.youtube.com/watch?v=82Lt9pRYFS0
 
 ## A Summarizer is Mandatory
 
-- 🧠 **[Summaryception](https://github.com/Lodactio/Extension-Summaryception):** Get this or an equivalent one that can summarize and hide verbatim messages. The extension is intended to be used with one.
+- 🧠 **[Summaryception](https://github.com/Lodactio/Extension-Summaryception):** Bundled natively as a built-in extension under [`public/scripts/extensions/summaryception/`](public/scripts/extensions/summaryception/) to summarize and hide verbatim messages as intended by the framework.
 
 ---
 
@@ -145,5 +145,7 @@ https://www.youtube.com/watch?v=82Lt9pRYFS0
 Copyright (c) 2026 MultihogAurelius for the Multihog contributions. SillyTavern and third-party components retain their existing copyright and license notices.
 
 The combined application is distributed under the [GNU Affero General Public License v3.0](LICENSE). The incorporated [Multihog D&D Framework](https://github.com/MultihogAurelius/SillyTavern-MultihogDnDFramework) retains its [GNU GPL notice and license](public/scripts/extensions/multihog/README.md#license). Section 13 of the AGPL permits combining code under these licenses.
+
+This repository also bundles **[Summaryception](https://github.com/Lodactio/Extension-Summaryception)** (`Lodactio/Extension-Summaryception`) under the [GNU Affero General Public License v3.0](public/scripts/extensions/summaryception/LICENSE); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for attribution and modification details.
 
 The app links to this repository from **Source code**. If you run a modified build for remote users, make the complete Corresponding Source for the version they use available to them at no charge and link to it from the app. The source includes the scripts needed to build, install, and run that version.

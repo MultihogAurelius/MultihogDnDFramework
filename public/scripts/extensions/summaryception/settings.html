@@ -1,0 +1,669 @@
+<div class="sc-settings">
+    <div class="inline-drawer">
+        <div class="inline-drawer-toggle inline-drawer-header">
+            <b>🧠 Summaryception</b>
+            <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
+        </div>
+        <div class="inline-drawer-content">
+
+            <!-- ═══════════════════════════════════════════════════════════
+                 Everyday controls — always visible
+                 ═══════════════════════════════════════════════════════════ -->
+
+            <div class="sc-row">
+                <label class="checkbox_label" for="sc_enabled">
+                    <input type="checkbox" id="sc_enabled" />
+                    <span>Enable Summaryception</span>
+                </label>
+            </div>
+
+            <div class="sc-row">
+                <label class="checkbox_label" for="sc_pause_summarization">
+                    <input type="checkbox" id="sc_pause_summarization" />
+                    <span>Pause Summarization</span>
+                </label>
+                <small class="sc-hint">Stop processing new turns while keeping existing summaries injected. Preserves prompt cache hits. Unpause or use Force Summarize to catch up.</small>
+            </div>
+
+            <div class="sc-row">
+                <label class="checkbox_label" for="sc_quiet_notifications">
+                    <input type="checkbox" id="sc_quiet_notifications" />
+                    <span>Quiet Notifications</span>
+                </label>
+                <small class="sc-hint">Hide the routine pop-ups from automatic summarization (summarizing, saved, layer promotions, retries). Errors and anything that needs your attention still show.</small>
+            </div>
+
+            <div class="sc-button-row">
+                <button id="sc_force_summarize" class="menu_button">
+                    <i class="fa-solid fa-bolt"></i> Force Summarize Now
+                </button>
+                <button id="sc_stop_summarize" class="menu_button menu_button_danger">
+                    <i class="fa-solid fa-stop"></i> Stop
+                </button>
+            </div>
+
+            <h4 class="sc-section-title sc-overview-title">📊 Layer Stats</h4>
+            <div id="sc_layer_stats" class="sc-stats-box"></div>
+
+            <!-- ═══════════════════════════════════════════════════════════
+                 🗂️ Memory — inspect, preview, import/export
+                 ═══════════════════════════════════════════════════════════ -->
+            <div class="inline-drawer sc-group">
+                <div class="inline-drawer-toggle inline-drawer-header">
+                    <b>🗂️ Memory</b>
+                    <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
+                </div>
+                <div class="inline-drawer-content">
+
+                    <h4 class="sc-section-title">Snippet Browser</h4>
+                    <small class="sc-hint sc-hint-block">Click a snippet to edit it. Snippets are grouped by layer.</small>
+                    <div id="sc_snippet_browser" class="sc-snippet-browser"></div>
+
+                    <hr class="sc-divider" />
+
+                    <h4 class="sc-section-title">Injection Preview</h4>
+                    <small class="sc-hint sc-hint-block">Exactly what gets injected into the prompt.</small>
+                    <textarea id="sc_preview" class="text_pole sc-textarea sc-preview" rows="6" readonly></textarea>
+                    <div class="sc-button-row">
+                        <button id="sc_refresh_preview" class="menu_button">
+                            <i class="fa-solid fa-rotate"></i> Refresh
+                        </button>
+                    </div>
+
+                    <hr class="sc-divider" />
+
+                    <h4 class="sc-section-title">Next Turn Summary Input</h4>
+                    <small class="sc-hint sc-hint-block">The turns the next Layer 0 summary will be fed (<code>{{story_txt}}</code>), after your regex scripts. Use it to check that your regex is working.</small>
+                    <small id="sc_passage_preview_info" class="sc-hint sc-hint-block"></small>
+                    <textarea id="sc_passage_preview" class="text_pole sc-textarea sc-preview" rows="6" readonly placeholder="(nothing waiting to be summarized)"></textarea>
+                    <div class="sc-button-row">
+                        <button id="sc_refresh_passage_preview" class="menu_button">
+                            <i class="fa-solid fa-rotate"></i> Refresh
+                        </button>
+                    </div>
+
+                    <hr class="sc-divider" />
+
+                    <h4 class="sc-section-title">Memory File</h4>
+                    <div class="sc-button-row">
+                        <button id="sc_import" class="menu_button">
+                            <i class="fa-solid fa-download"></i> Import Memory
+                        </button>
+                        <button id="sc_export" class="menu_button">
+                            <i class="fa-solid fa-upload"></i> Export Memory
+                        </button>
+                        <button id="sc_clear_memory" class="menu_button menu_button_danger">
+                            <i class="fa-solid fa-trash"></i> Clear Memory
+                        </button>
+                    </div>
+                    <small class="sc-hint">Import into a different chat to carry its memory over as earlier history.</small>
+
+                </div>
+            </div>
+
+            <!-- ═══════════════════════════════════════════════════════════
+                 🔌 Summarizer Connection
+                 ═══════════════════════════════════════════════════════════ -->
+            <div class="inline-drawer sc-group">
+                <div class="inline-drawer-toggle inline-drawer-header">
+                    <b>🔌 Summarizer Connection</b>
+                    <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
+                </div>
+                <div class="inline-drawer-content">
+                    <div id="summaryception_connection_settings" class="sc-connection-section">
+                        <small class="sc-help-text">
+                            Choose which LLM connection to use for summarization. Use a cheaper/faster model
+                            to save costs while keeping your main API for RP.
+                        </small>
+
+                        <!-- Connection Source Selector -->
+                        <div class="sc-setting-row">
+                            <label for="summaryception_connection_source">
+                                <span>Connection Source</span>
+                            </label>
+                            <select id="summaryception_connection_source" class="text_pole">
+                                <option value="default">Default (Main API)</option>
+                                <option value="profile">Connection Profile</option>
+                                <option value="ollama">Ollama (Local)</option>
+                                <option value="openai">OpenAI Compatible</option>
+                            </select>
+                        </div>
+
+                        <!-- ── Connection Profile Sub-panel ── -->
+                        <div id="summaryception_profile_settings" class="sc-sub-panel" style="display: none;">
+                            <div class="sc-setting-row">
+                                <label for="summaryception_connection_profile">
+                                    <span>Connection Profile</span>
+                                </label>
+                                <select id="summaryception_connection_profile" class="text_pole">
+                                    <option value="">-- Select a Profile --</option>
+                                </select>
+                            </div>
+                            <div class="sc-note">
+                                <span class="fa-solid fa-info-circle"></span>
+                                <small>
+                                    Uses a saved SillyTavern Connection Profile. Includes endpoint, API key, model, and presets.
+                                    Requires ST 1.12.4+. For full API key support, use staging (March 2026+).
+                                    ⚠️ Connection Profiles inject preset formatting into summary requests, which may degrade summary quality.
+                                    ⚠️ Consider using Default or OpenAI Compatible instead.
+                                </small>
+                            </div>
+                        </div>
+
+                        <!-- ── Ollama Sub-panel ── -->
+                        <div id="summaryception_ollama_settings" class="sc-sub-panel" style="display: none;">
+                            <div class="sc-setting-row">
+                                <label for="summaryception_ollama_url">
+                                    <span>Ollama URL</span>
+                                </label>
+                                <input id="summaryception_ollama_url" type="text" class="text_pole"
+                                       placeholder="http://localhost:11434" />
+                            </div>
+                            <div class="sc-setting-row">
+                                <label for="summaryception_ollama_model">
+                                    <span>Model</span>
+                                </label>
+                                <div class="sc-input-group">
+                                    <select id="summaryception_ollama_model" class="text_pole">
+                                        <option value="">-- Select Model --</option>
+                                    </select>
+                                    <div id="summaryception_ollama_refresh"
+                                         class="menu_button menu_button_icon"
+                                         title="Refresh model list from Ollama">
+                                        <span class="fa-solid fa-arrows-rotate"></span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="sc-note">
+                                <span class="fa-solid fa-info-circle"></span>
+                                <small>
+                                    Connects to a local Ollama instance. Requires <code>enableCorsProxy: true</code> in
+                                    your SillyTavern <code>config.yaml</code>, OR set the <code>OLLAMA_ORIGINS=*</code>
+                                    environment variable on your Ollama instance.
+                                </small>
+                            </div>
+                        </div>
+
+                        <!-- ── OpenAI Compatible Sub-panel ── -->
+                        <div id="summaryception_openai_settings" class="sc-sub-panel" style="display: none;">
+                            <div class="sc-setting-row">
+                                <label for="summaryception_openai_url">
+                                    <span>Endpoint URL</span>
+                                </label>
+                                <input id="summaryception_openai_url" type="text" class="text_pole"
+                                       placeholder="http://localhost:1234/v1 or https://openrouter.ai/api/v1" />
+                            </div>
+                            <div class="sc-setting-row">
+                                <label for="summaryception_openai_key">
+                                    <span>API Key</span>
+                                </label>
+                                <input id="summaryception_openai_key" type="password" class="text_pole"
+                                       placeholder="(optional, for cloud services)" autocomplete="off" />
+                            </div>
+                            <div class="sc-setting-row">
+                                <label for="summaryception_openai_model">
+                                    <span>Model Name</span>
+                                </label>
+                                <input id="summaryception_openai_model" type="text" class="text_pole"
+                                       placeholder="e.g. gpt-4o-mini, llama-3.1-8b" />
+                            </div>
+                            <div class="sc-setting-row">
+                                <label for="summaryception_openai_max_tokens">
+                                    <span>Max Tokens</span>
+                                </label>
+                                <input id="summaryception_openai_max_tokens" type="number" class="text_pole"
+                                       min="0" step="100" placeholder="0 = no limit (provider default)" />
+                            </div>
+                            <div class="sc-setting-row">
+                                <div id="summaryception_openai_test"
+                                     class="menu_button menu_button_icon"
+                                     title="Test the OpenAI-compatible connection">
+                                    <span class="fa-solid fa-plug-circle-check"></span>
+                                    <span>Test Connection</span>
+                                </div>
+                            </div>
+                            <div class="sc-note">
+                                <span class="fa-solid fa-info-circle"></span>
+                                <small>
+                                    Works with LM Studio, KoboldCPP, vLLM, text-generation-webui, OpenRouter, or any
+                                    OpenAI-compatible endpoint. Enter the base URL up to <code>/v1</code>
+                                    (e.g. <code>http://localhost:1234/v1</code>).
+                                    Local endpoints require <code>enableCorsProxy: true</code> in <code>config.yaml</code>.
+                                    Cloud APIs (OpenRouter, etc.) work without the proxy.
+                                </small>
+                            </div>
+                        </div>
+
+                        <!-- Response length: applies to the Default and Connection Profile sources -->
+                        <div id="sc_response_length_row" class="sc-setting-row">
+                            <label for="sc_summarizer_response_length">
+                                <span>Summarizer Response Length</span>
+                                <small>Max response tokens for summarizer calls. 0 = your preset's value (Default) or 4096 (Connection Profile). If you get "max_tokens > 4096 must have stream=true" errors, set to 4096. For reasoning models, ensure this is high enough for thinking + output.</small>
+                            </label>
+                            <input id="sc_summarizer_response_length" type="number" class="text_pole" min="0" step="100" value="0" placeholder="0 = use preset default" />
+                        </div>
+
+                        <!-- Request timeout (#50) -->
+                        <div class="sc-setting-row">
+                            <label for="sc_request_timeout">
+                                <span>Request Timeout</span>
+                                <small>How long to wait for the summarizer before giving up and retrying. With OpenAI Compatible the wait restarts whenever the model sends anything, reasoning included, so only a stalled request (or a very long prompt read) times out. Other sources must finish within this time. Raise it for slow local models; Off waits indefinitely (Stop still works).</small>
+                            </label>
+                            <div class="sc-slider-row">
+                                <input type="range" id="sc_request_timeout" min="0" max="1800" step="30" />
+                                <span id="sc_request_timeout_val" class="sc-val">2m</span>
+                            </div>
+                        </div>
+
+                        <!-- Connection Status Indicator -->
+                        <div id="summaryception_connection_status" class="sc-connection-status" style="display: none;">
+                            <span id="summaryception_connection_status_icon" class="fa-solid fa-circle"></span>
+                            <span id="summaryception_connection_status_text"></span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ═══════════════════════════════════════════════════════════
+                 🔄 Summarization Pacing
+                 ═══════════════════════════════════════════════════════════ -->
+            <div class="inline-drawer sc-group">
+                <div class="inline-drawer-toggle inline-drawer-header">
+                    <b>🔄 Summarization Pacing</b>
+                    <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
+                </div>
+                <div class="inline-drawer-content">
+
+                    <h4 class="sc-section-title">When to Summarize</h4>
+
+                    <div class="sc-row">
+                        <label for="sc_trigger_mode">
+                            <span>Summarize When</span>
+                            <small class="sc-hint">
+                                <b>Every N turns</b>: a few turns at a time once you're past your verbatim turns.<br />
+                                <b>Cache Maximizer (keep turns)</b>: waits until SillyTavern would start dropping turns from the prompt, then summarizes down to your verbatim turns in one go. The prompt's start only changes then, so prompt caching keeps working between. Follows your Context Size and Response Length in SillyTavern.<br />
+                                <b>Cache Maximizer (keep tokens)</b>: the same, but summarizes down to a number of verbatim tokens.<br />
+                                <b>Token limits</b>: summarizes down to your verbatim tokens once unsummarized history grows past them by the allowed amount.
+                            </small>
+                        </label>
+                        <select id="sc_trigger_mode" class="text_pole">
+                            <option value="turns">Every N turns</option>
+                            <option value="contextFull">Cache Maximizer (keep turns)</option>
+                            <option value="contextFullTokens">Cache Maximizer (keep tokens)</option>
+                            <option value="tokens">Token limits</option>
+                        </select>
+                        <small id="sc_context_readout" class="sc-hint sc-context-readout"></small>
+                    </div>
+
+                    <div class="sc-row" id="sc_row_verbatim_tokens">
+                        <label for="sc_verbatim_tokens">
+                            <span>Verbatim Tokens to Keep</span>
+                            <small class="sc-hint">Recent history kept word-for-word after summarizing, in tokens (whole turns; at least one). Pinned messages don't count.</small>
+                        </label>
+                        <div class="sc-slider-row">
+                            <input type="range" id="sc_verbatim_tokens" min="500" max="64000" step="500" />
+                            <span id="sc_verbatim_tokens_val" class="sc-val">8,000</span>
+                        </div>
+                    </div>
+
+                    <div class="sc-row" id="sc_row_token_allowance">
+                        <label for="sc_token_allowance">
+                            <span>Allowed Growth Before Summarizing</span>
+                            <small class="sc-hint">How far unsummarized history may grow past your verbatim tokens before it's summarized back down. Bigger means fewer, larger summarizing runs.</small>
+                        </label>
+                        <div class="sc-slider-row">
+                            <input type="range" id="sc_token_allowance" min="500" max="32000" step="500" />
+                            <span id="sc_token_allowance_val" class="sc-val">4,000</span>
+                        </div>
+                    </div>
+
+                    <div class="sc-row" id="sc_row_verbatim_turns">
+                        <label for="sc_verbatim_turns">
+                            <span>Verbatim Assistant Turns to Keep</span>
+                            <small class="sc-hint">Recent assistant turns sent word-for-word. Older ones are summarized.</small>
+                        </label>
+                        <div class="sc-slider-row">
+                            <input type="range" id="sc_verbatim_turns" min="1" max="50" step="1" />
+                            <span id="sc_verbatim_turns_val" class="sc-val">10</span>
+                        </div>
+                    </div>
+
+                    <div class="sc-row">
+                        <label for="sc_turns_per_summary">
+                            <span>Turns per Summary Batch</span>
+                            <small class="sc-hint">This many oldest turns are summarized together into one snippet (in every mode).</small>
+                        </label>
+                        <div class="sc-slider-row">
+                            <input type="range" id="sc_turns_per_summary" min="1" max="20" step="1" />
+                            <span id="sc_turns_per_summary_val" class="sc-val">3</span>
+                        </div>
+                    </div>
+
+                    <div class="sc-row">
+                        <label for="sc_summarize_delay">
+                            <span>Delay After Reply</span>
+                            <small class="sc-hint">Wait this long after a reply before summarizing, e.g. so it runs while you write your next message. Summarizing always waits until SillyTavern has finished generating (continues, group replies and tool calls included); a new reply restarts the wait.</small>
+                        </label>
+                        <div class="sc-slider-row">
+                            <input type="range" id="sc_summarize_delay" min="0" max="300" step="5" />
+                            <span id="sc_summarize_delay_val" class="sc-val">Off</span>
+                        </div>
+                    </div>
+
+                    <hr class="sc-divider" />
+
+                    <h4 class="sc-section-title">Layers (the "ception")</h4>
+
+                    <div class="sc-row">
+                        <label for="sc_snippets_per_layer">
+                            <span>Max Snippets per Layer</span>
+                            <small class="sc-hint">When exceeded, oldest snippets are promoted (re-summarized) into a deeper layer.</small>
+                        </label>
+                        <div class="sc-slider-row">
+                            <input type="range" id="sc_snippets_per_layer" min="3" max="100" step="1" />
+                            <span id="sc_snippets_per_layer_val" class="sc-val">20</span>
+                        </div>
+                    </div>
+
+                    <div class="sc-row">
+                        <label for="sc_snippets_per_promotion">
+                            <span>Snippets per Promotion</span>
+                            <small class="sc-hint">How many oldest snippets merge together when promoting to the next layer.</small>
+                        </label>
+                        <div class="sc-slider-row">
+                            <input type="range" id="sc_snippets_per_promotion" min="2" max="20" step="1" />
+                            <span id="sc_snippets_per_promotion_val" class="sc-val">3</span>
+                        </div>
+                    </div>
+
+                    <div class="sc-row">
+                        <label for="sc_max_layers">
+                            <span>Maximum Layer Depth</span>
+                            <small class="sc-hint">How many recursive layers of summarization are allowed.</small>
+                        </label>
+                        <div class="sc-slider-row">
+                            <input type="range" id="sc_max_layers" min="1" max="10" step="1" />
+                            <span id="sc_max_layers_val" class="sc-val">5</span>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+
+            <!-- ═══════════════════════════════════════════════════════════
+                 📍 Injection — where and how the summary enters the prompt
+                 ═══════════════════════════════════════════════════════════ -->
+            <div class="inline-drawer sc-group">
+                <div class="inline-drawer-toggle inline-drawer-header">
+                    <b>📍 Injection</b>
+                    <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
+                </div>
+                <div class="inline-drawer-content">
+
+                    <div class="sc-note">
+                        <span class="fa-solid fa-info-circle"></span>
+                        <small>
+                            The default (<b>In-chat, depth 12, User</b>) keeps the summary close to the latest turns, where small
+                            models reliably use it. It costs prompt caching: the block moves with every new turn, so the summary and the
+                            ~12 messages after it are processed again on most turns.
+                            <b>Top of chat history</b> and the main-prompt positions leave the prompt unchanged between summary updates,
+                            which suits large models and paid APIs with prompt caching. In every position, a summary update re-processes
+                            the whole history, because the oldest turns are hidden at the same time.
+                        </small>
+                    </div>
+
+                    <div class="sc-row">
+                        <label for="sc_injection_position">
+                            <span>Position</span>
+                        </label>
+                        <select id="sc_injection_position" class="text_pole">
+                            <option value="in_chat">In-chat @ depth (recommended)</option>
+                            <option value="chat_top">Top of chat history (best caching)</option>
+                            <option value="after_main">After main prompt / story string</option>
+                            <option value="before_main">Before main prompt / story string</option>
+                        </select>
+                        <small class="sc-hint">
+                            Top of chat history goes before the oldest message still sent; if the context fills up, the oldest
+                            messages are dropped first, and this block with them. Main-prompt positions keep the summary out of the
+                            conversation; in Text Completion they need <code>{{anchorBefore}}</code> / <code>{{anchorAfter}}</code>
+                            in your context template.
+                        </small>
+                    </div>
+
+                    <div id="sc_injection_in_chat_options" class="sc-sub-panel">
+                        <div id="sc_injection_depth_row" class="sc-row">
+                            <label for="sc_injection_depth">
+                                <span>Depth</span>
+                                <small class="sc-hint">
+                                    Messages back from the newest one. 0 = after the last message.
+                                    Lower = closer to the model's focus and fewer messages re-processed each turn, but more intrusive for small models.
+                                    Higher = further from the model's focus. Deeper than the chat puts it at the top of the history.
+                                </small>
+                            </label>
+                            <input id="sc_injection_depth" type="number" class="text_pole" min="0" max="100" step="1" />
+                        </div>
+
+                        <div class="sc-row">
+                            <label for="sc_injection_role">
+                                <span>Role</span>
+                                <small class="sc-hint">Which speaker the block is sent as. Some APIs merge or reject extra system messages mid-chat.</small>
+                            </label>
+                            <select id="sc_injection_role" class="text_pole">
+                                <option value="user">User (recommended)</option>
+                                <option value="system">System</option>
+                                <option value="assistant">Assistant</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="sc-row">
+                        <label class="checkbox_label" for="sc_injection_scan">
+                            <input type="checkbox" id="sc_injection_scan" />
+                            <span>Let World Info scan the summary</span>
+                        </label>
+                        <small class="sc-hint">Lorebook keywords that appear in the summary can trigger entries.</small>
+                    </div>
+
+                    <div class="sc-button-row">
+                        <button id="sc_injection_restore" class="menu_button" title="In-chat, depth 12, User, no World Info scan">
+                            <i class="fa-solid fa-arrow-rotate-left"></i> Restore Recommended Placement
+                        </button>
+                    </div>
+
+                    <hr class="sc-divider" />
+
+                    <div class="sc-row">
+                        <label for="sc_injection_template">
+                            <span>Injection Wrapper Template</span>
+                            <small class="sc-hint">Wraps the assembled block. Use <code>{{summary}}</code> for the combined text.</small>
+                        </label>
+                        <textarea id="sc_injection_template" class="text_pole sc-textarea" rows="3"></textarea>
+                    </div>
+
+                </div>
+            </div>
+
+            <!-- ═══════════════════════════════════════════════════════════
+                 ✏️ Prompts
+                 ═══════════════════════════════════════════════════════════ -->
+            <div class="inline-drawer sc-group">
+                <div class="inline-drawer-toggle inline-drawer-header">
+                    <b>✏️ Prompts</b>
+                    <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
+                </div>
+                <div class="inline-drawer-content">
+
+                    <div class="sc-row">
+                        <label for="sc_summarizer_system_prompt">
+                            <span>System Prompt</span>
+                        </label>
+                        <textarea id="sc_summarizer_system_prompt" class="text_pole sc-textarea" rows="3"></textarea>
+                    </div>
+
+                    <div class="sc-row">
+                        <label for="sc_prompt_preset">
+                            <span>Prompt Preset</span>
+                            <small class="sc-hint">Fills the User Prompt below. Editing it switches the preset to Custom.</small>
+                        </label>
+                        <select id="sc_prompt_preset" class="text_pole">
+                            <option value="narrative">Narrative State (Default)</option>
+                            <option value="gamestate">Game State</option>
+                            <option value="custom">Custom</option>
+                        </select>
+                    </div>
+
+                    <!-- Custom Prompt Management -->
+                    <div id="sc_custom_prompt_manager" class="sc-custom-prompt-manager" style="display: none;">
+                        <div class="sc-custom-prompt-row">
+                            <div class="sc-custom-prompt-slots">
+                                <label for="sc_custom_prompt_slot">
+                                    <small>Saved Custom Prompts</small>
+                                </label>
+                                <div class="sc-custom-prompt-slot-row">
+                                    <select id="sc_custom_prompt_slot" class="text_pole">
+                                        <option value="">-- Load a saved prompt --</option>
+                                    </select>
+                                    <button id="sc_custom_prompt_load" class="menu_button" title="Load selected prompt">
+                                        <i class="fa-solid fa-folder-open"></i>
+                                    </button>
+                                    <button id="sc_custom_prompt_delete_slot" class="menu_button menu_button_danger" title="Delete selected prompt">
+                                        <i class="fa-solid fa-trash"></i>
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="sc-custom-prompt-actions">
+                                <div class="sc-custom-prompt-save-row">
+                                    <input id="sc_custom_prompt_name" type="text" class="text_pole" placeholder="Prompt name..." />
+                                    <button id="sc_custom_prompt_save" class="menu_button" title="Save current prompt">
+                                        <i class="fa-solid fa-floppy-disk"></i> Save
+                                    </button>
+                                </div>
+                                <div class="sc-custom-prompt-io-row">
+                                    <button id="sc_custom_prompt_export" class="menu_button" title="Export current prompt as .txt">
+                                        <i class="fa-solid fa-file-export"></i> Export
+                                    </button>
+                                    <button id="sc_custom_prompt_import" class="menu_button" title="Import prompt from .txt">
+                                        <i class="fa-solid fa-file-import"></i> Import
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="sc-row">
+                        <label for="sc_summarizer_user_prompt">
+                            <span>User Prompt (Turn → Snippet & Layer Promotion)</span>
+                            <small class="sc-hint">
+                                Variables: <code>{{player_name}}</code> <code>{{context_str}}</code> (snippets already recorded) <code>{{story_txt}}</code> (passage to summarize)
+                            </small>
+                        </label>
+                        <textarea id="sc_summarizer_user_prompt" class="text_pole sc-textarea sc-textarea-tall" rows="10"></textarea>
+                    </div>
+
+                    <div class="sc-row">
+                        <label class="checkbox_label" for="sc_use_speaker_names">
+                            <input type="checkbox" id="sc_use_speaker_names" />
+                            <span>Label speakers by name</span>
+                        </label>
+                        <small class="sc-hint">Lines in <code>{{story_txt}}</code> start with the character or persona name (e.g. <code>Seraphina:</code>). Turn off for generic <code>Player:</code> / <code>Assistant:</code> labels. On by default for new installs; off for installs updated from before 5.6, to keep their previous behaviour.</small>
+                    </div>
+
+                    <div class="sc-row">
+                        <label class="checkbox_label" for="sc_apply_regex">
+                            <input type="checkbox" id="sc_apply_regex" />
+                            <span>Apply regex scripts to summarizer input</span>
+                        </label>
+                        <small class="sc-hint">Runs your Regex extension scripts marked <b>Alter Outgoing Prompt</b> on the turns sent to the summarizer, the same way SillyTavern does for the main prompt (min/max depth included). Check the result in Memory → Next Turn Summary Input.</small>
+                    </div>
+
+                    <hr class="sc-divider" />
+
+                    <h4 class="sc-section-title">Merge Prompts by Layer</h4>
+
+                    <div class="sc-row">
+                        <label for="sc_layer_prompt_layer">
+                            <span>Prompt for merging into a deeper layer</span>
+                            <small class="sc-hint">When snippets are merged into the next layer down, use a different prompt, e.g. to keep deeper layers to major events only. Same variables as the User Prompt; <code>{{story_txt}}</code> is the snippets being merged. Leave empty to use the User Prompt.</small>
+                        </label>
+                        <select id="sc_layer_prompt_layer" class="text_pole"></select>
+                        <textarea id="sc_layer_prompt" class="text_pole sc-textarea" rows="6" placeholder="(empty: use the User Prompt)"></textarea>
+                        <div class="sc-button-row">
+                            <div id="sc_layer_prompt_copy" class="menu_button" title="Start from a copy of the User Prompt">
+                                <i class="fa-solid fa-copy"></i> Copy
+                            </div>
+                            <div id="sc_layer_prompt_clear" class="menu_button" title="Use the User Prompt for this layer">
+                                <i class="fa-solid fa-eraser"></i> Clear
+                            </div>
+                        </div>
+                        <small id="sc_layer_prompt_status" class="sc-hint"></small>
+                    </div>
+
+                    <hr class="sc-divider" />
+
+                    <h4 class="sc-section-title">Output Cleanup</h4>
+
+                    <div class="sc-row">
+                        <label for="sc_strip_patterns">
+                            <span>Strip Patterns (one per line)</span>
+                            <small class="sc-hint">Tags and prefixes to remove from summarizer output. Handles reasoning model artifacts.</small>
+                        </label>
+                        <textarea id="sc_strip_patterns" class="text_pole sc-textarea" rows="4"></textarea>
+                    </div>
+
+                </div>
+            </div>
+
+            <!-- ═══════════════════════════════════════════════════════════
+                 🧰 Compatibility & Maintenance
+                 ═══════════════════════════════════════════════════════════ -->
+            <div class="inline-drawer sc-group">
+                <div class="inline-drawer-toggle inline-drawer-header">
+                    <b>🧰 Compatibility &amp; Maintenance</b>
+                    <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
+                </div>
+                <div class="inline-drawer-content">
+
+                    <div class="sc-row">
+                        <label class="checkbox_label" for="sc_disable_ghosting">
+                            <input type="checkbox" id="sc_disable_ghosting" />
+                            <span>Disable Message Hiding</span>
+                        </label>
+                        <small class="sc-hint">Messages will still be summarized and excluded from LLM context, but won't be visually hidden. Useful for compatibility with other extensions (QVink, MemoryBooks, etc.).</small>
+                    </div>
+
+                    <hr class="sc-divider" />
+
+                    <h4 class="sc-section-title">Maintenance</h4>
+                    <div class="sc-button-row">
+                        <button id="sc_repair" class="menu_button" title="Unhide assistant messages left hidden without a Summaryception marker">
+                            <i class="fa-solid fa-wrench"></i> Repair Orphans
+                        </button>
+                        <button id="sc_reset_defaults" class="menu_button" title="Reset pacing, injection, prompts and output settings. Memory and connection are kept.">
+                            <i class="fa-solid fa-arrow-rotate-left"></i> Reset to Defaults
+                        </button>
+                    </div>
+
+                    <hr class="sc-divider" />
+
+                    <h4 class="sc-section-title">Diagnostics</h4>
+                    <div class="sc-row">
+                        <label class="checkbox_label" for="sc_debug_mode">
+                            <input type="checkbox" id="sc_debug_mode" />
+                            <span>Debug Mode (verbose console logs)</span>
+                        </label>
+                    </div>
+
+                    <div id="sc_trace_row" class="sc-row sc-indent">
+                        <label class="checkbox_label" for="sc_trace_mode">
+                            <input type="checkbox" id="sc_trace_mode" />
+                            <span>Trace Mode (detailed flow logs)</span>
+                        </label>
+                        <small class="sc-hint">Requires Debug Mode to be enabled.</small>
+                    </div>
+
+                </div>
+            </div>
+
+        </div>
+    </div>
+</div>

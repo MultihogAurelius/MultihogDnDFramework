@@ -73,6 +73,8 @@ module.exports = {
         'public/scripts/extensions/third-party/**',
         // Multihog keeps its original standalone style and its own test suite.
         'public/scripts/extensions/multihog/**',
+        // Summaryception is vendored upstream code kept in its original formatting.
+        'public/scripts/extensions/summaryception/**',
         'backups/**',
         'data/**',
         'cache/**',

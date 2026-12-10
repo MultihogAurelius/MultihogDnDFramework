@@ -511,10 +511,22 @@ router.get('/discover', function (request, response) {
         .filter(f => hasManifest(PUBLIC_DIRECTORIES.extensions, f))
         .map(f => ({ type: 'system', name: f }));
 
+    const hasBuiltInSummaryception = builtInExtensions.some(ext => ext.name === 'summaryception');
+    const isSupersededThirdPartySummaryception = (folder) => {
+        if (!hasBuiltInSummaryception) return false;
+        const normalized = folder.toLowerCase();
+        if (normalized === 'extension-summaryception' || normalized === 'summaryception') {
+            console.debug(`Skipping third-party extension "${folder}" because built-in "summaryception" supersedes it.`);
+            return true;
+        }
+        return false;
+    };
+
     // Get all folders in local extensions folder
     const userExtensions = fs
         .readdirSync(path.join(request.user.directories.extensions))
         .filter(f => fs.statSync(path.join(request.user.directories.extensions, f)).isDirectory())
+        .filter(f => !isSupersededThirdPartySummaryception(f))
         .filter(f => hasManifest(request.user.directories.extensions, f))
         .map(f => ({ type: 'local', name: `third-party/${f}` }));
 
@@ -523,6 +535,7 @@ router.get('/discover', function (request, response) {
     const globalExtensions = fs
         .readdirSync(PUBLIC_DIRECTORIES.globalExtensions)
         .filter(f => fs.statSync(path.join(PUBLIC_DIRECTORIES.globalExtensions, f)).isDirectory())
+        .filter(f => !isSupersededThirdPartySummaryception(f))
         .filter(f => hasManifest(PUBLIC_DIRECTORIES.globalExtensions, f))
         .map(f => ({ type: 'global', name: `third-party/${f}` }))
         .filter(f => !userExtensions.some(e => e.name === f.name));

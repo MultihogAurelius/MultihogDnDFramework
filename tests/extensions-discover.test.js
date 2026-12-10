@@ -28,6 +28,8 @@ describe('extensions discover', () => {
         fs.writeFileSync(path.join(userExtensionsDir, 'Valid-Extension', 'manifest.json'), JSON.stringify({ display_name: 'Valid' }));
         fs.mkdirSync(path.join(userExtensionsDir, 'multihog'));
         fs.writeFileSync(path.join(userExtensionsDir, 'multihog', 'manifest.json'), JSON.stringify({ display_name: 'Trusted third-party extension' }));
+        fs.mkdirSync(path.join(userExtensionsDir, 'Extension-Summaryception'));
+        fs.writeFileSync(path.join(userExtensionsDir, 'Extension-Summaryception', 'manifest.json'), JSON.stringify({ display_name: 'Summaryception' }));
 
         // A leftover folder without a manifest (e.g. locked .git remnant after manual deletion)
         fs.mkdirSync(path.join(userExtensionsDir, 'Deleted-Husk'));
@@ -63,5 +65,7 @@ describe('extensions discover', () => {
         expect(names).not.toContain('third-party/Deleted-Husk');
         expect(names).not.toContain('multihog');
         expect(names).toContain('third-party/multihog');
+        expect(names).toContain('summaryception');
+        expect(names).not.toContain('third-party/Extension-Summaryception');
     });
 });

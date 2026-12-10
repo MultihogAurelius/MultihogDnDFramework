@@ -48,6 +48,39 @@ afterEach(() => {
     clearChatIdentity();
 });
 
+test('closing a loaded chat hands an unloaded identity to the welcome screen', async () => {
+    setLoadedChatIdentity({ chatId: 'campaign', name: 'Empty chat', revision: 3, loadToken: 'revision-three' });
+    const previousSignal = getChatViewSignal();
+    const clearChat = jest.fn();
+    const openChatView = jest.fn();
+    const emit = jest.fn();
+    const appStateClient = { guardChatChange: jest.fn(), completeChatChange: jest.fn() };
+    const menuHeading = { text: jest.fn() };
+    const external = {
+        waitUntilCondition: jest.fn(), debounce_timeout: { extended: 0 }, appStateClient, clearChat, clearChatIdentity,
+        resetSelectedGroup: jest.fn(), setCharacterId: jest.fn(), setCharacterName: jest.fn(),
+        setActiveCharacter: jest.fn(), setActiveGroup: jest.fn(), select_rm_characters: jest.fn(),
+        $: () => ({ children: () => menuHeading }), openChatView, getChatIdentity,
+        getCurrentChatId: () => getChatIdentity().chatId || undefined,
+        eventSource: { emit }, event_types: { CHAT_CHANGED: 'chat-changed' },
+    };
+    const first = source.indexOf('export async function closeCurrentChat()');
+    const body = source.slice(first, source.indexOf('\n}', first) + 2).replace('export ', '');
+    const close = new Function(...Object.keys(external), `
+        let is_send_press = false, isChatSaving = false, this_edit_mes_id, chat_metadata, selected_button;
+        ${body}
+        return closeCurrentChat;
+    `)(...Object.values(external));
+
+    await expect(close()).resolves.toBe(true);
+    expect(appStateClient.guardChatChange).toHaveBeenCalledWith('');
+    expect(clearChat).toHaveBeenCalledWith({ clearData: true });
+    expect(previousSignal.aborted).toBe(true);
+    expect(openChatView).toHaveBeenCalledWith(expect.objectContaining({ state: 'unloaded', chatId: '', loadToken: '' }));
+    expect(emit).toHaveBeenCalledWith('chat-changed', undefined);
+    expect(appStateClient.completeChatChange).toHaveBeenCalledWith(undefined);
+});
+
 function tailDeletionFixture() {
     const identity = setLoadedChatIdentity({ chatId: 'campaign', revision: 3, loadToken: 'revision-three' });
     const signal = getChatViewSignal();

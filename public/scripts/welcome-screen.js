@@ -245,6 +245,17 @@ export async function openWelcomeScreen({ force = false, expand = false } = {}) 
     sendWelcomePrompt();
 }
 
+/** Reveals the saved chat actions on the welcome screen. */
+export function showWelcomeChatFiles() {
+    const panel = document.querySelector('#chat > .welcomePanel');
+    if (!panel) return;
+    if (panel.classList.contains('recentHidden')) {
+        panel.querySelector('.showRecentChats')?.click();
+    }
+    panel.querySelector('.showMoreChats:not(.rotated)')?.click();
+    panel.querySelector('.welcomeRecent')?.scrollIntoView({ block: 'nearest' });
+}
+
 /**
  * Makes sure the assistant character has all data loaded.
  * @returns {Promise<void>}

@@ -177,6 +177,7 @@ import { RevisionedSaveQueue } from './scripts/revisioned-save-queue.js';
 import { createNativeSettingsSaveScheduler, registerNativeSettingsFlusher } from './scripts/native-settings-source.js';
 import {
     beginChatLoad,
+    clearChatIdentity,
     createSqliteChat,
     deleteSqliteMessageSwipe,
     deleteSqliteChat,
@@ -271,7 +272,7 @@ import { initBulkEdit } from './scripts/bulk-edit.js';
 import { getContext } from './scripts/st-context.js';
 import { initReasoning, parseReasoningInSwipes, PromptReasoning, removeReasoningFromString, updateReasoningUI } from './scripts/reasoning.js';
 import { accountStorage } from './scripts/util/AccountStorage.js';
-import { initWelcomeScreen, openPermanentAssistantChat, openPermanentAssistantCard, getPermanentAssistantAvatar } from './scripts/welcome-screen.js';
+import { initWelcomeScreen, openPermanentAssistantChat, openPermanentAssistantCard, getPermanentAssistantAvatar, showWelcomeChatFiles } from './scripts/welcome-screen.js';
 import { initDataMaid } from './scripts/data-maid.js';
 import { bindPromptInspectionControl, showPromptInspection } from './scripts/itemized-prompts.js';
 import { getSystemMessageByType, initSystemMessages, SAFETY_CHAT, sendSystemMessage, system_message_types, system_messages } from './scripts/system-messages.js';
@@ -9821,6 +9822,7 @@ export async function closeCurrentChat() {
         await waitUntilCondition(() => !isChatSaving, debounce_timeout.extended, 10);
         await appStateClient.guardChatChange('');
         await clearChat({ clearData: true });
+        clearChatIdentity();
         resetSelectedGroup();
         setCharacterId(undefined);
         setCharacterName('');
@@ -10703,7 +10705,11 @@ jQuery(async function () {
 
         if (id == 'option_select_chat') {
             if (this_chid === undefined && !is_send_press && !selected_group) {
-                await openPermanentAssistantCard();
+                if (name2 === neutralCharacterName) {
+                    await openPermanentAssistantCard();
+                } else {
+                    showWelcomeChatFiles();
+                }
             }
             if ((selected_group && !is_group_generating) || (this_chid !== undefined && !is_send_press) || fromSlashCommand) {
                 await displayPastChats();

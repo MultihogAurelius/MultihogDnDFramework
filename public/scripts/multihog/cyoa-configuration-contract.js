@@ -46,12 +46,13 @@ export function parseCyoaPresetExport(text) {
     validateCyoaIntent(operation); return operation;
 }
 export function validCyoaAcknowledgement(result, operation, context) {
-    return result?.ok === true && result.chatId === context.chat?.chatId && result.chatRevision === context.chat.revision
+    const revisions = { 'global-config': context.globalView.revision,
+        ...(context.chat ? { 'campaign-config': context.campaignView.revision } : {}) };
+    return result?.ok === true && result.chatId === (context.chat?.chatId || '') && result.chatRevision === (context.chat?.revision ?? 0)
         && result.type === operation.type
-        && ['global-config', 'campaign-config'].every(component => {
-            const before = component === 'global-config' ? context.globalView.revision : context.campaignView.revision;
-            return Number.isSafeInteger(result.revisions?.[component]) && result.revisions[component] >= before && result.revisions[component] <= before + 1;
-        }) && (operation.type === 'settings' || (nameValid(result.name) && (operation.type === 'preset-import' || result.name === operation.name)));
+        && Object.entries(revisions).every(([component, before]) => Number.isSafeInteger(result.revisions?.[component])
+            && result.revisions[component] >= before && result.revisions[component] <= before + 1)
+        && (operation.type === 'settings' || (nameValid(result.name) && (operation.type === 'preset-import' || result.name === operation.name)));
 }
 export function invalidCyoaConfiguration(value, changed) {
     try {

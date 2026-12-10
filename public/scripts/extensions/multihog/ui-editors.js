@@ -983,6 +983,16 @@ async function renderModuleOrderList(list, version) {
     const panel = await createTrackerModulePanel();
     if (version !== modulePanelRefresh || !list.isConnected || !panel.isCurrent()) return;
     const s = panel.settings, order = s.blockOrder;
+    const edit = async (button, open) => {
+        if (button.disabled) return;
+        button.disabled = true;
+        try {
+            await panel.openEditor(open);
+        } catch (error) {
+            console.error('[Multihog] Could not open module editor:', error);
+            toastr.error(error.message, 'Could not open module editor');
+        } finally { button.disabled = false; }
+    };
     const submit = async (operation, label = 'Module') => {
         list.inert = true;
         try {
@@ -1143,32 +1153,32 @@ async function renderModuleOrderList(list, version) {
         const btnGroup = document.createElement('div');
         btnGroup.className = 'flex-container gap-1';
 
-        const editBtn = document.createElement('button');
-        editBtn.className = 'menu_button interactable rt-order-btn';
-        editBtn.style.padding = '2px 6px';
-        editBtn.title = isStock ? 'Edit Prompt' : 'Edit Custom Field';
-        editBtn.innerHTML = '<i class="fa-solid fa-pen-to-square"></i>';
-        editBtn.onclick = () => {
-            if (!panel.isCurrent()) { reportEditorSaveError('Module editor', new Error('The inspected module panel changed. Reopen it.')); return; }
-            if (isStock) {
-                let mod = tag.toLowerCase();
-                let displayTag = tag;
-                if (tag === 'TIME') {
-                    mod = resolveTimePromptKey(s);
-                    displayTag = resolveTimePromptDisplayTag(mod);
-                }
+            const editBtn = document.createElement('button');
+            editBtn.className = 'menu_button interactable rt-order-btn';
+            editBtn.style.padding = '2px 6px';
+            editBtn.title = isStock ? 'Edit Prompt' : 'Edit Custom Field';
+            editBtn.innerHTML = '<i class="fa-solid fa-pen-to-square"></i>';
+            editBtn.onclick = () => edit(editBtn, () => {
+                if (isStock) {
+                    let mod = tag.toLowerCase();
+                    let displayTag = tag;
+                    if (tag === 'TIME') {
+                        const calendar = readStateComponent('scheduler', { fields: ['use24hTime', 'useDdMmYyFormat'] }).value;
+                        mod = resolveTimePromptKey(calendar);
+                        displayTag = resolveTimePromptDisplayTag(mod);
+                    }
 
-                openPromptEditor(
-                    tag,
-                    `Edit Default [${displayTag}] Prompt`,
-                    DEFAULT_STOCK_PROMPTS[mod],
-                    DEFAULT_STOCK_PROMPTS[mod],
-                    mod
-                );
-            } else {
-                openCustomFieldEditor(field.id);
-            }
-        };
+                    openPromptEditor(
+                        tag,
+                        `Edit Default [${displayTag}] Prompt`,
+                        DEFAULT_STOCK_PROMPTS[mod],
+                        DEFAULT_STOCK_PROMPTS[mod],
+                        mod,
+                    );
+                } else {
+                    openCustomFieldEditor(field.id);
+                }
+            });
 
         let resetBtn = null;
         if (isStock) {
@@ -1248,13 +1258,10 @@ async function renderModuleOrderList(list, version) {
         item.appendChild(btnGroup);
         list.appendChild(item);
 
-        // [BENCHED PARTY] is a sub-module of PARTY — it gets its own enable toggle +
-        // editable prompt, but is rendered nested directly under PARTY's row (indented,
-        // muted, no up/down/reorder controls) rather than as a normal flat peer entry,
-        // since it's never independently positioned or rendered as its own module.
-        if (tag === 'PARTY') {
-            list.appendChild(buildBenchedPartySubRow(s, submit));
-        }
+            // Benched Party controls sit under PARTY because it has no independent position.
+            if (tag === 'PARTY') {
+                list.appendChild(buildBenchedPartySubRow(s, submit, edit));
+            }
         });
     });
 }
@@ -1307,7 +1314,7 @@ function buildDisplayGroupOrderRow(settings, order, group, submit) {
 }
 
 /** Builds the nested "⛺ Benched Party" sub-row shown directly under PARTY in the module list. */
-function buildBenchedPartySubRow(s, submit) {
+function buildBenchedPartySubRow(s, submit, edit) {
     const modKey = 'benched party';
     const isEnabled = s.modules[modKey] ?? true;
 
@@ -1349,7 +1356,7 @@ function buildBenchedPartySubRow(s, submit) {
     editBtn.style.padding = '2px 6px';
     editBtn.title = 'Edit Prompt';
     editBtn.innerHTML = '<i class="fa-solid fa-pen-to-square"></i>';
-    editBtn.onclick = () => {
+    editBtn.onclick = () => edit(editBtn, () => {
         openPromptEditor(
             'BENCHED PARTY',
             'Edit Default [BENCHED PARTY] Prompt',
@@ -1357,7 +1364,7 @@ function buildBenchedPartySubRow(s, submit) {
             DEFAULT_STOCK_PROMPTS[modKey],
             modKey
         );
-    };
+    });
 
     const resetBtn = document.createElement('button');
     resetBtn.className = 'menu_button interactable rt-order-btn';

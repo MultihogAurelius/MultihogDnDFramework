@@ -552,6 +552,8 @@ You may be asked to use Markers: ((PLS)), ((B)), ((XB)), ((BDG)), ((HGT)). These
         /** Narrator <narrative> pacing mode: normal | shorter_outputs | high_agency | downtime. */
         narrativePacing: 'normal',
 
+        narratorDefaults: {},
+
         syspromptModules: {
 
             loot: true,

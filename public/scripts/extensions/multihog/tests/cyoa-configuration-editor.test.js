@@ -20,6 +20,21 @@ it('opening the editor only reads captured authorities; presets are absent from 
     expect(f.write.mock.calls[0][0]).toEqual({ type: 'settings', values: { useXmlTag: false } });
     expect(editor.read().useXmlTag).toBe(false);
 });
+it('the no-chat editor acknowledges saved CYOA defaults using only the global revision', async () => {
+    let revision = 2, useXmlTag = true;
+    const write = vi.fn(async operation => {
+        useXmlTag = operation.values.useXmlTag;
+        return { ok: true, type: operation.type, chatId: '', chatRevision: 0, revisions: { 'global-config': ++revision } };
+    });
+    const editor = await createCyoaConfigurationEditor({
+        identity: () => ({ state: 'unloaded', chatId: '' }), signal: () => new AbortController().signal,
+        flush: async () => {}, capture: () => ({ chat: null, campaignView: null, globalView: { revision } }),
+        assert: vi.fn(), read: () => ({ useXmlTag }), write, mutationId: () => 'default-cyoa-change',
+    });
+    await editor.commit({ type: 'settings', values: { useXmlTag: false } });
+    expect(write.mock.calls[0][1].context.chat).toBeNull();
+    expect(editor.read().useXmlTag).toBe(false);
+});
 it('an uncertain save retries the immutable intent and nonce rather than capturing newer revisions', async () => {
     const f = fixture(), editor = await createCyoaConfigurationEditor(f.options), intent = { type: 'settings', values: { useXmlTag: false } };
     f.write.mockRejectedValueOnce(new Error('lost acknowledgement'));
@@ -30,7 +45,7 @@ it('an uncertain save retries the immutable intent and nonce rather than capturi
 });
 it('navigation during startup flushing dispatches nothing, and a late result cannot publish', async () => {
     const f = fixture(); f.options.flush.mockImplementation(async () => f.fence.abort());
-    await expect(createCyoaConfigurationEditor(f.options)).rejects.toThrow('Load a campaign'); expect(f.write).not.toHaveBeenCalled();
+    await expect(createCyoaConfigurationEditor(f.options)).rejects.toThrow('configuration view changed'); expect(f.write).not.toHaveBeenCalled();
     const g = fixture(), editor = await createCyoaConfigurationEditor(g.options);
     g.write.mockImplementation(async () => { g.fence.abort(); return {}; });
     expect(await editor.commit({ type: 'settings', values: { useXmlTag: false } })).toEqual({ detached: true });
@@ -47,12 +62,13 @@ it('overlap, stale contexts and invalid acknowledgement fail closed', async () =
     await expect(other.commit({ type: 'settings', values: { useXmlTag: false } })).rejects.toThrow('revision changed'); expect(g.write).not.toHaveBeenCalled();
 });
 it('visual reads never need campaign state, and full reads combine defaults with their actual owners', () => {
-    const read = vi.fn(component => component === 'global-config' ? { value: { cyoaVisualConfig: { buttonColor: '#112233' } } }
+    const read = vi.fn(component => component === 'global-config' ? { scopeId: 'current',
+        value: { cyoaVisualConfig: { buttonColor: '#112233' }, narratorDefaults: { cyoaConfig: { useEmojis: false } } } }
         : { scopeId: 'original', value: { cyoaConfig: { useXmlTag: false, buttonColor: '#ffffff' } } });
     expect(readCyoaVisualConfiguration({ read }).buttonColor).toBe('#112233'); expect(read).toHaveBeenCalledOnce();
     const config = readCyoaConfiguration({ read, identity: () => ({ state: 'loaded', chatId: 'original' }) });
     expect(config).toMatchObject({ useXmlTag: false, useEmojis: true, buttonColor: '#112233' });
-    expect(readCyoaConfiguration({ read, identity: () => ({ state: 'unloaded' }) }).useXmlTag).toBe(true);
+    expect(readCyoaConfiguration({ read, identity: () => ({ state: 'unloaded' }) })).toMatchObject({ useXmlTag: true, useEmojis: false });
 });
 it('preset imports preserve extension metadata and resolve collisions without rewriting the catalog', () => {
     const operation = parseCyoaPresetExport(JSON.stringify({ format: 'multihog-cyoa-preset', version: 1, name: 'Mage.1', slots: [{ type: 'roll', extra: { retained: true } }] }));

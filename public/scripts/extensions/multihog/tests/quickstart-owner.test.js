@@ -3,7 +3,8 @@ const f = vi.hoisted(() => ({ chatId: 'original', changeAt: '', calls: [], prefe
     save: vi.fn(), read: vi.fn(), flush: vi.fn(), configuration: vi.fn(), character: vi.fn(), bio: vi.fn(), card: vi.fn(), send: vi.fn() }));
 vi.mock('../../../multihog/character-creator-state.js', () => ({ readCreatorPreferences: f.read }));
 vi.mock('../../../multihog/character-creator-editor.js', () => ({ saveCharacterCreatorValues: f.save }));
-vi.mock('../../../multihog/character-setup-client.js', () => ({ captureCharacterSetupSession: () => {
+vi.mock('../../../multihog/character-setup-client.js', () => ({ CHARACTER_CREATION_GENRES: { fantasy: 'Fantasy' }, ensureCharacterSetupSession: async ({ prepare }) => {
+    await prepare?.();
     const chatId = f.chatId; return { chatId, assertCurrent: () => { if (f.chatId !== chatId) throw new Error('Original campaign changed'); } };
 } }));
 vi.mock('../src/state/sqlite-state-store.js', () => ({ flushStateSaves: f.flush }));

@@ -63,6 +63,12 @@ describe('General & Visuals settings', () => {
         expect(general).toBeGreaterThanOrEqual(0);
         expect(connections).toBeGreaterThan(general);
         expect(gameSystems).toBeGreaterThan(connections);
+        const connectionsMarkup = settingsMarkup.slice(connections, gameSystems);
+        const modelGuidance = 'A cheap, lightweight model such as DeepSeek Flash (or even Qwen 4 35B A3B locally) should do fine for all of these, though some benefit from more horsepower. Experiment.';
+        const introMarkup = connectionsMarkup.match(/<div class="rt-connections-models-intro">([\s\S]*?)<\/div>/)?.[1];
+        expect(introMarkup).toContain('Configure the model connection used by each Multihog feature.');
+        expect(introMarkup).toContain('Agents use Main API or a saved SQLite generation profile.');
+        expect(introMarkup).toContain(modelGuidance);
     });
 
     it('provides one central slot for every feature connection', () => {
@@ -93,10 +99,7 @@ describe('General & Visuals settings', () => {
         expect(indexSource).toContain("control: '#rpg_map_evolution_connection_source'");
         expect(indexSource).toContain("control: '#rpg_world_connection_source'");
         expect(indexSource).toContain("control: '#rpg_portrait_connection_source'");
-        expect(indexSource).toContain('I recommend a cheap mid-tier model such as GPT-5.6 Luna, Gemini Flash/Flash-Lite series, or Deepseek V4 Flash latest.');
-        expect(indexSource).toContain('Same models work fine here as with the State Tracker.');
-        expect(indexSource).toContain('I recommend using a somewhat better model here such as Sonnet 5 or above for more robust and complex systems. Your mileage varies a lot here. Experiment.');
-        expect(indexSource).toContain('A lightweight model should do fine.');
+        expect(indexSource).not.toContain('rt-connection-recommendation');
         expect(indexSource).toMatch(/key: 'map_evolution'[^\n]+label: 'Map Evolution' \}/);
         expect(indexSource).toContain("chevron.className = 'inline-drawer-icon fa-solid fa-circle-chevron-down rt-central-connection-chevron'");
         expect(settingsMarkup).toContain('id="rpg_connection_apply_all_box"');

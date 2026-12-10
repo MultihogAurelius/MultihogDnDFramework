@@ -20,6 +20,7 @@ import { IMAGE_PREFERENCE_CONTROLS, IMAGE_PREFERENCE_FIELDS, imagePreferenceChan
 import { syncLocationImageControls } from './location-image-controls.js';
 import { NPC_CARD_CONTROLS, NPC_CARD_FIELDS, validNpcCardValue } from './npc-card-preferences.js';
 import { RELATIONSHIP_PREFERENCE_FIELDS, validRelationshipPreference } from './relationship-preferences.js';
+import { narratorConfigurationComponent, readNarratorConfiguration, resolveNarratorDefaults, validNarratorDefaults } from './narrator-defaults.js';
 
 const controls = [
     ...GENERAL_CONFIGURATION_CONTROLS,
@@ -85,10 +86,12 @@ const resets = [
     ['rpg_map_evolution_reset_compress_prompt', 'mapEvolutionCompressSystemPrompt', DEFAULT_MAP_EVOLUTION_COMPRESS_SYSTEM_PROMPT, 'Map Evolution compression'],
 ];
 const authority = stateAuthorityForKey;
-const keys = [...new Set([...controls.map(([, key]) => key), ...Object.values(AGENT_POSITION_ROLES), ...AGENT_LOOKBACK_FIELDS, ...PORTRAIT_PROMPT_READ_FIELDS, ...IMAGE_PREFERENCE_FIELDS, ...RELATIONSHIP_PREFERENCE_FIELDS, 'enabled'])];
+const narratorFields = ['narrativePacing', 'npcRelationshipBars', ...RNG_FIELDS];
+const keys = [...new Set([...controls.map(([, key]) => key), ...Object.values(AGENT_POSITION_ROLES), ...AGENT_LOOKBACK_FIELDS, ...PORTRAIT_PROMPT_READ_FIELDS, ...IMAGE_PREFERENCE_FIELDS, ...RELATIONSHIP_PREFERENCE_FIELDS, 'enabled', 'narratorDefaults'])];
 const fields = Object.fromEntries([...new Set(keys.map(authority))].map(component => [component,
     keys.filter(key => authority(key) === component)]));
 const valid = (key, value) => {
+    if (key === 'narratorDefaults') return validNarratorDefaults(value);
     if (RELATIONSHIP_PREFERENCE_FIELDS.includes(key)) return validRelationshipPreference(key, value);
     if (PORTRAIT_PROMPT_FIELDS.includes(key)) return validPortraitPromptValue(key, value);
     if (IMAGE_PREFERENCE_FIELDS.includes(key)) return validImagePreferenceValue(key, value);
@@ -109,7 +112,7 @@ const valid = (key, value) => {
 };
 export function createAgentConfigurationEditor(component, options = {}) {
     return createOwnedPreferenceEditor(component, { label: 'Native configuration', fields, valid,
-        matches: (a, b, key) => key === 'savedPortraitPromptPresets' ? JSON.stringify(a) === JSON.stringify(b) : Object.is(a, b),
+        matches: (a, b, key) => ['savedPortraitPromptPresets', 'narratorDefaults'].includes(key) ? JSON.stringify(a) === JSON.stringify(b) : Object.is(a, b),
         validGroup: (_component, selected, values) => [...Object.entries(AGENT_POSITION_ROLES), AGENT_LOOKBACK_FIELDS]
             .every(pair => !pair.some(key => selected.includes(key)) || (pair.every(key => selected.includes(key)) && !invalidAgentPolicy(values, pair))),
     }, options);
@@ -130,11 +133,31 @@ export function commitNativeConfigurationValues(component, values, { chatId, sig
 
 export function commitNativeRngIntent(intent, { chatId, signal, root = globalThis.document } = {}) {
     const target = getChatIdentity();
-    if (signal?.aborted || !chatId || target.state !== 'loaded' || target.chatId !== chatId) throw new Error('The RNG view campaign changed.');
+    const component = narratorConfigurationComponent(target);
+    if (signal?.aborted || !component || (target.chatId || '') !== chatId) throw new Error('The RNG view campaign changed.');
+    const captured = structuredClone(intent);
+    if (component === 'global-config') return commitNarratorDefaults(defaults => ({
+        ...defaults, ...rngConfigurationChange(defaults, captured),
+    }), { chatId, signal, root });
     const binding = bindings.get(root);
     if (!binding) throw new Error('The configuration owner is not ready.');
-    const captured = structuredClone(intent);
     return binding.transform('campaign-config', RNG_FIELDS, values => rngConfigurationChange(values, captured));
+}
+
+export function commitNarratorDefaults(derive, { chatId, signal, root = globalThis.document } = {}) {
+    if (signal?.aborted || chatId !== '' || narratorConfigurationComponent(getChatIdentity()) !== 'global-config') {
+        throw new Error('The narrator defaults view changed.');
+    }
+    const binding = bindings.get(root);
+    if (!binding) throw new Error('The configuration owner is not ready.');
+    return binding.transform('global-config', ['narratorDefaults'], values => ({
+        narratorDefaults: derive(values.narratorDefaults || {}),
+    }));
+}
+
+export function commitNarratorConfigurationValues(component, values, options) {
+    return component === 'global-config' ? commitNarratorDefaults(defaults => ({ ...defaults, ...values }), options)
+        : commitNativeConfigurationValues(component, values, options);
 }
 
 export function commitNativePortraitPromptIntent(intent, { chatId = '', signal, root = globalThis.document } = {}) {
@@ -158,15 +181,17 @@ export function commitNativeImagePreferenceIntent(intent, { chatId = '', signal,
 const relationshipBindings = new WeakMap();
 export function bindNpcRelationshipBars(input) {
     if (!input || relationshipBindings.has(input)) return;
-    const target = getChatIdentity(); input.disabled = target.state !== 'loaded';
-    if (!input.disabled) input.checked = Boolean(readStateComponent('campaign-config', { chatId: target.chatId, fields: ['npcRelationshipBars'] }).value.npcRelationshipBars);
+    const target = getChatIdentity(); input.disabled = !narratorConfigurationComponent(target);
+    if (!input.disabled) input.checked = Boolean(readNarratorConfiguration(readStateComponent, target, ['npcRelationshipBars']).npcRelationshipBars);
     const change = async () => {
         if (input.disabled) return;
         const target = getChatIdentity(), fence = getChatViewSignal(), value = input.checked;
+        const component = narratorConfigurationComponent(target);
+        if (!component) return;
         const release = holdScheduleControl(input, fence);
         try {
-            input.checked = Boolean(readStateComponent('campaign-config', { chatId: target.chatId, fields: ['npcRelationshipBars'] }).value.npcRelationshipBars);
-            await commitNativeConfigurationValues('campaign-config', { npcRelationshipBars: value }, { chatId: target.chatId, signal: fence });
+            input.checked = Boolean(readNarratorConfiguration(readStateComponent, target, ['npcRelationshipBars']).npcRelationshipBars);
+            await commitNarratorConfigurationValues(component, { npcRelationshipBars: value }, { chatId: target.chatId || '', signal: fence });
         } catch (error) { if (!fence.aborted) globalThis.toastr?.error(error.message, 'Relationship settings were not saved'); }
         finally { release(); refreshNativeAgentConfiguration(); }
     };
@@ -228,19 +253,23 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
         report(error);
     };
     const listen = (node, event, action) => { node.addEventListener(event, action); listeners.push(() => node.removeEventListener(event, action)); };
+    const controlAuthority = (key, target) => narratorFields.includes(key) ? narratorConfigurationComponent(target) : authority(key);
     const refresh = () => {
         const target = identity(), values = {};
+        const narratorComponent = narratorConfigurationComponent(target);
         for (const [component, selected] of Object.entries(fields)) {
             if (component !== 'global-config' && (target.state !== 'loaded' || !target.chatId)) continue;
             const view = read(component, { fields: selected, ...(component === 'global-config' ? {} : { chatId: target.chatId }) });
             if (view.scopeId !== (component === 'global-config' ? 'current' : target.chatId)) throw new Error('Agent configuration authority is not loaded.');
             Object.assign(values, view.value);
         }
+        if (narratorComponent === 'global-config') Object.assign(values, resolveNarratorDefaults(values.narratorDefaults, narratorFields));
         const lookbackMode = values.routerLookbackSinceLastRun !== false ? 'since_last_run' : values.routerLookbackSinceLastUser ? 'since_last_user' : 'fixed';
         for (const [index, [, key, kind, mode]] of controls.entries()) {
             const node = nodes[index]; if (!node) continue;
             const reviewText = ['systemPromptTemplate', 'userPromptSuffix'].includes(key);
-            node.disabled = isScheduleControlBusy(node) || (authority(key) !== 'global-config' && target.state !== 'loaded') || (reviewText && Boolean(values.fullReviewStateMode));
+            const component = controlAuthority(key, target);
+            node.disabled = isScheduleControlBusy(node) || !component || (component !== 'global-config' && target.state !== 'loaded') || (reviewText && Boolean(values.fullReviewStateMode));
             if (kind === 'portrait-npcs') node.disabled ||= Boolean(values.portraitAutoGenerateSceneView);
             if (reviewText) node.style.opacity = values.fullReviewStateMode ? '0.4' : '1';
             if (['text', 'number'].includes(kind) && [...editors.values()].some(editor => editor.isCurrent() && editor.hasPending(key))) continue;
@@ -274,7 +303,7 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
         renderGeneralConfiguration(root, values);
         renderOnboardingRng(root, values);
         const relationship = root?.querySelector?.('#rt_onboarding_mod_npc_rel_bars');
-        if (relationship) { relationship.checked = Boolean(values.npcRelationshipBars); relationship.disabled = target.state !== 'loaded' || isScheduleControlBusy(relationship); }
+        if (relationship) { relationship.checked = Boolean(values.npcRelationshipBars); relationship.disabled = !narratorComponent || isScheduleControlBusy(relationship); }
         syncLocationImageControls(values, { root, isBusy: isScheduleControlBusy,
             isPending: key => [...editors.values()].some(editor => editor.isCurrent() && editor.hasPending(key)) });
         const autoNpc = root?.querySelector?.('#rpg_tracker_portrait_auto_npcs');
@@ -330,7 +359,10 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
                     await flush();
                     if (fence.aborted || identity().chatId !== target.chatId) return;
                 }
-                editor = owner(authority(key));
+                const component = controlAuthority(key, target);
+                if (!component) return;
+                editor = owner(component);
+                const editDefaults = component === 'global-config' && narratorFields.includes(key);
                 if (kind.startsWith('image-')) {
                     const value = kind === 'image-toggle' ? checked : node.value;
                     refresh();
@@ -346,7 +378,10 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
                     const intent = kind === 'rng-mode' ? { type: 'mode', value: min }
                         : kind === 'rng-d100' ? { type: 'd100', enabled: checked } : { type: 'flag', key, enabled: checked };
                     refresh();
-                    await editor.transform(RNG_FIELDS, values => rngConfigurationChange(values, intent));
+                    if (editDefaults) await editor.transform(['narratorDefaults'], ({ narratorDefaults }) => ({
+                        narratorDefaults: { ...narratorDefaults, ...rngConfigurationChange(narratorDefaults || {}, intent) },
+                    }));
+                    else await editor.transform(RNG_FIELDS, values => rngConfigurationChange(values, intent));
                     return;
                 }
                 const selected = node.selectedOptions?.[0];
@@ -356,7 +391,10 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
                         : { [key]: ['choice-button', 'choice-radio'].includes(kind) ? min
                             : kind === 'force-off' ? false : kind === 'toggle' ? !read('global-config', { fields: [key] }).value[key] : kind === 'checkbox' ? checked : node.value };
                 refresh();
-                await editor.save(changes);
+                if (editDefaults) await editor.transform(['narratorDefaults'], ({ narratorDefaults }) => ({
+                    narratorDefaults: { ...narratorDefaults, ...changes },
+                }));
+                else await editor.save(changes);
             }
             catch (error) { if (!editor || editor.isCurrent()) fail(error); }
             finally { release(); }

@@ -54,6 +54,7 @@ import { inspectSkeletonSources, validateSkeletonSourceIntent, prepareSkeletonSo
 import { pruneVariantEffectData } from './effect-retention.js';
 import { invalidAgentPolicy } from '../../public/scripts/multihog/agent-policy-contract.js';
 import { invalidRngConfiguration } from '../../public/scripts/multihog/rng-configuration-contract.js';
+import { validNarratorDefaults } from '../../public/scripts/multihog/narrator-defaults.js';
 import { invalidPortraitPromptConfiguration } from '../../public/scripts/multihog/portrait-prompt-contract.js';
 import { invalidImagePreferences } from '../../public/scripts/multihog/image-preferences-contract.js';
 import { invalidSectionPreferences } from '../../public/scripts/multihog/section-preferences.js';
@@ -823,11 +824,27 @@ export class MultihogRepository {
         if (!input || Object.keys(input).some(key => !allowed.includes(key))) throw new MultihogStateError('An explicit CYOA intent is required.', 'INVALID_CYOA_CONFIGURATION', 400);
         const { chatId, expectedChatRevision, expectedGlobalRevision, expectedCampaignRevision, mutationId, operation } = input;
         validateCyoaIntent(operation);
-        if (typeof chatId !== 'string' || !/^[0-9a-f-]{36}$/i.test(chatId) || !mutationId
-            || [expectedChatRevision, expectedGlobalRevision, expectedCampaignRevision].some(value => !Number.isSafeInteger(value) || value < 0)) {
+        const expected = chatId ? [expectedChatRevision, expectedGlobalRevision, expectedCampaignRevision] : [expectedGlobalRevision];
+        if (typeof chatId !== 'string' || (chatId && !/^[0-9a-f-]{36}$/i.test(chatId)) || !mutationId
+            || (!chatId && (expectedChatRevision !== undefined || expectedCampaignRevision !== undefined))
+            || expected.some(value => !Number.isSafeInteger(value) || value < 0)) {
             throw new MultihogStateError('Reviewed chat/global/campaign revisions and mutationId are required.', 'REVISION_CONTRACT_REQUIRED', 428);
         }
         return commitGenerationMutation(this, { mutationId, request: { action: 'cyoa-configuration', ...input }, apply: () => {
+            if (!chatId) {
+                const global = this.getComponent(GLOBAL_SCOPE, GLOBAL_SCOPE_ID, MULTIHOG_COMPONENTS.GLOBAL_CONFIG);
+                if (global.revision !== expectedGlobalRevision) throw new MultihogRevisionConflictError(expectedGlobalRevision, global.revision);
+                const prepared = prepareCyoaIntent(global.value, global.value.narratorDefaults || {}, operation);
+                const operations = [...prepared.globalOperations, ...prepared.campaignOperations.map(op => ({
+                    ...op, path: ['narratorDefaults', ...op.path],
+                }))];
+                const revision = operations.length ? this.#applyComponentWrite({
+                    scope: GLOBAL_SCOPE, scopeId: GLOBAL_SCOPE_ID, component: MULTIHOG_COMPONENTS.GLOBAL_CONFIG,
+                    expectedRevision: global.revision, mutationId, operations,
+                }, Date.now()).revision : global.revision;
+                return { ok: true, chatId, chatRevision: 0, revisions: { 'global-config': revision },
+                    type: operation.type, ...(prepared.name ? { name: prepared.name } : {}) };
+            }
             const chat = this.database.prepare('SELECT revision FROM chats WHERE id = ? AND deleted_at IS NULL').get(chatId);
             if (!chat) throw new MultihogStateError('The campaign no longer exists.', 'CHAT_NOT_FOUND', 404);
             if (Number(chat.revision) !== expectedChatRevision) throw new MultihogRevisionConflictError(expectedChatRevision, Number(chat.revision));
@@ -1263,6 +1280,10 @@ export class MultihogRepository {
         if (policyError) throw new MultihogStateError(policyError, 'INVALID_AGENT_POLICY', 400);
         const rngError = invalidRngConfiguration(value, operations.map(operation => pathParts(operation.path)[0]));
         if (rngError) throw new MultihogStateError(rngError, 'INVALID_RNG_CONFIGURATION', 400);
+        if (operations.some(operation => pathParts(operation.path)[0] === 'narratorDefaults')
+            && value.narratorDefaults !== undefined && !validNarratorDefaults(value.narratorDefaults)) {
+            throw new MultihogStateError('The configured narrator defaults are invalid.', 'INVALID_NARRATOR_DEFAULTS', 400);
+        }
         const portraitError = invalidPortraitPromptConfiguration(value, operations.map(operation => pathParts(operation.path)[0]));
         if (portraitError) throw new MultihogStateError(portraitError, 'INVALID_PORTRAIT_PROMPTS', 400);
         const imageError = invalidImagePreferences(value, operations.map(operation => pathParts(operation.path)[0]));

@@ -101,7 +101,7 @@ export function bindImageProviderSettings(root) {
                     saveSettingsDebounced();
                     if (key === 'source') render();
                 } catch (error) {
-                    toastr.error(error.message, 'Image provider');
+                    toastr.error(error.message, 'Image Generation extension');
                 }
             });
             label.append(caption, input);

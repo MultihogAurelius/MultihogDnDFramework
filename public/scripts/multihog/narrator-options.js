@@ -5,6 +5,8 @@ import { KNOWN_TOGGLE_DEFAULTS, QUEST_POLICY_DEFAULTS } from './control-room-con
 import { isEffectiveSectionEnabled } from '../extensions/multihog/src/state/section-enabled.js';
 import { buildDefaultSettings } from '../extensions/multihog/src/state/defaults.js';
 import { onManagedMainChanged } from './main-prompt-slot.js';
+import { commitNarratorDefaults } from './native-agent-configuration.js';
+import { changeNarratorSectionDefault, narratorConfigurationComponent, readNarratorConfiguration } from './narrator-defaults.js';
 const { syspromptModules: factoryOptions } = buildDefaultSettings();
 
 const definitions = [
@@ -20,17 +22,17 @@ const nativeDefinitions = [
 const mappingTag = 'dungeon_reality_and_hidden_mapping';
 const mappingTitle = 'Builds persistent district-scale settlements and room-scale dungeons or significant interiors. Settlement buildings remain assets unless CreateAreaMap explicitly promotes them.';
 export function readNarratorOptions({ read = readStateComponent, identity = getChatIdentity } = {}) {
-    const chat = identity(); if (chat.state !== 'loaded' || !chat.chatId) return { available: false, values: {} };
-    const campaign = read('campaign-config', { chatId: chat.chatId, fields: ['syspromptModules', 'setup', 'npcRelationshipBars'] });
-    if (campaign.scopeId !== chat.chatId) throw new Error('The narrator options campaign changed.');
-    const catalog = read('global-config', { fields: ['syspromptSnippetDatabase'] }).value.syspromptSnippetDatabase || [];
-    const states = campaign.value.setup?.syspromptSnippetStates || {};
+    const chat = identity(), component = narratorConfigurationComponent(chat);
+    if (!component) return { available: false, values: {} };
+    const campaign = readNarratorConfiguration(read, chat, ['syspromptModules', 'setup', 'npcRelationshipBars']);
+    const catalog = chat.chatId ? read('global-config', { fields: ['syspromptSnippetDatabase'] }).value.syspromptSnippetDatabase || [] : [];
+    const states = campaign.setup?.syspromptSnippetStates || {};
     const library = catalog.filter(row => row.origin === 'unlocked_base').map(row => ({ origin: row.origin, baseTag: row.baseTag,
         enabled: row.scope === 'global' ? row.globalEnabled === true : states[row.id] === true,
         _chatSetupMember: row.scope === 'global' || Object.hasOwn(states, row.id) }));
-    const settings = { syspromptModules: { ...factoryOptions, ...campaign.value.syspromptModules }, customSyspromptLibrary: library,
-        npcRelationshipBars: campaign.value.npcRelationshipBars };
-    return { available: true, chatId: chat.chatId,
+    const settings = { syspromptModules: { ...factoryOptions, ...campaign.syspromptModules }, customSyspromptLibrary: library,
+        npcRelationshipBars: campaign.npcRelationshipBars };
+    return { available: true, chatId: chat.chatId || '',
         locked: Object.fromEntries([...Object.keys(KNOWN_TOGGLE_DEFAULTS), 'relationship_tracking'].map(key => [key, library.some(row => row.baseTag === key && row._chatSetupMember)])),
         values: Object.fromEntries([
         ...Object.keys(KNOWN_TOGGLE_DEFAULTS).map(key => [key, isEffectiveSectionEnabled(key, settings)]),
@@ -39,14 +41,20 @@ export function readNarratorOptions({ read = readStateComponent, identity = getC
     ]) };
 }
 export function createNarratorOptionControl({ identity = getChatIdentity, signal = getChatViewSignal, flush = flushStateSaves,
-    capture = captureUtilityEditorContext, assert = assertUtilityEditorContext, write = commitControlRoomValues, mutationId = () => crypto.randomUUID() } = {}) {
+    capture = captureUtilityEditorContext, assert = assertUtilityEditorContext, write = commitControlRoomValues,
+    writeDefaults = commitNarratorDefaults, mutationId = () => crypto.randomUUID() } = {}) {
     const target = identity(), fence = signal(); let pending, running = false;
-    const current = () => !fence.aborted && identity().state === 'loaded' && identity().chatId === target.chatId;
+    const component = narratorConfigurationComponent(target);
+    const current = () => !!component && !fence.aborted && identity().state === target.state && identity().chatId === target.chatId;
     return { isCurrent: current, isBusy: () => running, async set(key, enabled) {
         if (!current() || running || typeof enabled !== 'boolean' || !Object.hasOwn({ ...KNOWN_TOGGLE_DEFAULTS, ...QUEST_POLICY_DEFAULTS }, key)) throw new Error('A loaded, non-overlapping narrator option is required.');
         if (pending && (pending.key !== key || pending.enabled !== enabled)) throw new Error('Retry the pending narrator change or reload.');
         running = true;
         try {
+            if (component === 'global-config') {
+                await writeDefaults(defaults => changeNarratorSectionDefault(defaults, key, enabled), { chatId: '', signal: fence });
+                return { chatId: '', detached: !current() };
+            }
             if (!pending) {
                 await flush(); if (!current()) throw new Error('The narrator options campaign changed.');
                 const context = capture({ globalFields: [] }); context.viewSignal = fence;
@@ -99,7 +107,11 @@ export function createNarratorOptionViews({ read = readNarratorOptions, create =
         previous?.dispose(); if (!rows.length) return null;
         let view;
         try { view = read(); }
-        catch (error) { rows.forEach(({ node }) => { node.disabled = true; }); report(error, false, 'read'); return null; }
+        catch (error) {
+            rows.forEach(({ node }) => { node.disabled = true; });
+            if (error.code !== 'STATE_NOT_READY') report(error, false, 'read');
+            return null;
+        }
         if (!view.available) { rows.forEach(({ node }) => { node.disabled = true; }); return null; }
         if (!owner?.isCurrent()) owner = create();
         const capturedOwner = owner, listeners = []; let disposed = false;
@@ -108,6 +120,8 @@ export function createNarratorOptionViews({ read = readNarratorOptions, create =
             if (!current()) return;
             const state = read(); if (!state.available || state.chatId !== view.chatId) throw new Error('The narrator options view changed.');
             const busy = capturedOwner.isBusy?.() === true;
+            const scope = root.querySelector(surface === 'native' ? '#rpg_narrator_config_scope' : '#rt_onboarding_narrator_config_scope');
+            if (scope) scope.textContent = state.chatId ? 'This chat' : 'Defaults for new chats';
             rows.forEach(({ node, key }) => {
                 const locked = surface === 'native' && key !== mappingTag && state.locked?.[key] === true;
                 node.checked = state.values[key] === true; node.disabled = busy || locked;

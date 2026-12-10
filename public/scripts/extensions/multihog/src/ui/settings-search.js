@@ -23,7 +23,7 @@ const ATOMIC_SELECTOR = [
     '.rt-seg-toggle',
     '.rt-so-appearance-bar',
     '.rt-so-appearance-seg',
-    '.rt-connection-recommendation',
+    '.rt-connections-models-intro',
     '.rt-loc-settings-intro',
     '.rt-loc-realtime-feature-title',
     '.rt-help-article',

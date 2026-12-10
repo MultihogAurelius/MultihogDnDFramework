@@ -3,6 +3,7 @@ import { readStateComponent, flushStateSaves, commitCyoaConfigurationValue } fro
 import { captureUtilityEditorContext, assertUtilityEditorContext } from './utility-editor-context.js';
 import { CYOA_DEFAULTS, validateCyoaIntent, validCyoaAcknowledgement } from './cyoa-configuration-contract.js';
 import { CYOA_VISUAL_CONFIG_KEYS } from '../extensions/multihog/src/state/chat-setup.js';
+import { narratorConfigurationComponent, readNarratorConfiguration } from './narrator-defaults.js';
 
 export function readCyoaVisualConfiguration({ read = readStateComponent } = {}) {
     const global = read('global-config', { fields: ['cyoaVisualConfig'] });
@@ -10,9 +11,8 @@ export function readCyoaVisualConfiguration({ read = readStateComponent } = {}) 
 }
 export function readCyoaConfiguration({ read = readStateComponent, identity = getChatIdentity } = {}) {
     const target = identity();
-    const campaign = target.state === 'loaded' && target.chatId ? read('campaign-config', { chatId: target.chatId, fields: ['cyoaConfig'] }) : null;
-    if (campaign && campaign.scopeId !== target.chatId) throw new Error('The CYOA campaign changed.');
-    const config = { ...structuredClone(CYOA_DEFAULTS), ...campaign?.value.cyoaConfig };
+    const narrator = narratorConfigurationComponent(target) ? readNarratorConfiguration(read, target, ['cyoaConfig']) : {};
+    const config = { ...structuredClone(CYOA_DEFAULTS), ...narrator.cyoaConfig };
     Object.assign(config, readCyoaVisualConfiguration({ read }));
     return config;
 }
@@ -20,10 +20,12 @@ export async function createCyoaConfigurationEditor({ flush = flushStateSaves, i
     capture = captureUtilityEditorContext, assert = assertUtilityEditorContext, read = readCyoaConfiguration,
     write = commitCyoaConfigurationValue, mutationId = () => crypto.randomUUID() } = {}) {
     const target = identity(), fence = signal();
-    const current = () => !fence.aborted && target.state === 'loaded' && !!target.chatId && identity().state === 'loaded' && identity().chatId === target.chatId;
-    await flush(); if (!current()) throw new Error('Load a campaign before editing CYOA.');
+    const component = narratorConfigurationComponent(target);
+    const current = () => !!component && !fence.aborted && identity().state === target.state && identity().chatId === target.chatId;
+    await flush(); if (!current()) throw new Error('The CYOA configuration view changed. Reopen it before editing.');
+    const chatId = target.chatId || '';
     let context = { ...capture({ globalFields: [] }), viewSignal: fence }, config = read(), pending, running = false;
-    if (context.chat?.chatId !== target.chatId) throw new Error('The CYOA campaign changed.');
+    if ((context.chat?.chatId || '') !== chatId) throw new Error('The CYOA campaign changed.');
     return { isCurrent: current, read: () => structuredClone(config), async commit(operation) {
         validateCyoaIntent(operation);
         if (!current() || running) throw new Error('A current, non-overlapping CYOA editor is required.');
@@ -36,8 +38,8 @@ export async function createCyoaConfigurationEditor({ flush = flushStateSaves, i
             if (!current() || result.detached) return { ...result, detached: true };
             if (!validCyoaAcknowledgement(result, pending.operation, pending.context)) throw new Error('Invalid CYOA acknowledgement. Reload before editing.');
             const next = { ...capture({ globalFields: [] }), viewSignal: fence };
-            if (next.chat?.chatId !== target.chatId || next.chat.revision !== result.chatRevision
-                || next.globalView.revision !== result.revisions['global-config'] || next.campaignView.revision !== result.revisions['campaign-config']) {
+            if ((next.chat?.chatId || '') !== chatId || (next.chat?.revision ?? 0) !== result.chatRevision
+                || next.globalView.revision !== result.revisions['global-config'] || next.campaignView?.revision !== result.revisions['campaign-config']) {
                 throw new Error('CYOA changed after acknowledgement. Reopen the editor.');
             }
             context = next; config = read(); pending = null;

@@ -42,6 +42,7 @@ import { readScopedNpcEntry } from '../multihog/npc-edit-generation.js';
 import { inspectNpcDestination, resolveCampaignNpcTarget } from '../multihog/npc-creation.js';
 import { registerVisualSubject } from '../multihog/visual-subjects.js';
 import { NPC_CARD_DEFAULTS, validNpcCardValue } from '../../public/scripts/multihog/npc-card-preferences.js';
+import { narratorDefaultsForCampaign, validNarratorDefaults } from '../../public/scripts/multihog/narrator-defaults.js';
 
 const RECEIPT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const RECEIPT_LIMIT = 1000;
@@ -736,14 +737,27 @@ export class ChatStateRepository {
         if (!validNpcCardValue('npcRelationshipMaxDefault', scale)) {
             throw new ChatStateError('The configured new-chat relationship scale is invalid.', 'INVALID_RELATIONSHIP_DEFAULT', 503);
         }
-        if (scale === NPC_CARD_DEFAULTS.npcRelationshipMax) return {};
-        const payload = json({ npcRelationshipMax: scale });
-        this.database.prepare(`INSERT INTO multihog_components(scope_type, scope_id, component_name,
-            revision, payload, checksum, mutation_id, updated_at) VALUES ('campaign', ?, 'tracker', 1, ?, ?, ?, ?)`)
-            .run(chatId, payload, checksum(payload), mutationId, now);
+        const narrator = config.narratorDefaults === undefined ? {} : config.narratorDefaults;
+        if (!validNarratorDefaults(narrator)) {
+            throw new ChatStateError('The configured narrator defaults are invalid.', 'INVALID_NARRATOR_DEFAULTS', 503);
+        }
+        const components = {
+            tracker: scale === NPC_CARD_DEFAULTS.npcRelationshipMax ? {} : { npcRelationshipMax: scale },
+            'campaign-config': narratorDefaultsForCampaign(narrator),
+        };
+        const componentRevisions = {};
+        const insert = this.database.prepare(`INSERT INTO multihog_components(scope_type, scope_id, component_name,
+            revision, payload, checksum, mutation_id, updated_at) VALUES ('campaign', ?, ?, 1, ?, ?, ?, ?)`);
+        for (const [component, value] of Object.entries(components)) {
+            if (!Object.keys(value).length) continue;
+            const payload = json(value);
+            insert.run(chatId, component, payload, checksum(payload), mutationId, now);
+            componentRevisions[component] = 1;
+        }
+        if (!Object.keys(componentRevisions).length) return componentRevisions;
         recordLifecycleEvent(this.database, { type: 'campaign:changed', chatId, chatRevision: 1,
-            componentRevisions: { tracker: 1 }, mutationId, payload: { components: ['tracker'], reason: 'chat-created' }, now });
-        return { tracker: 1 };
+            componentRevisions, mutationId, payload: { components: Object.keys(componentRevisions), reason: 'chat-created' }, now });
+        return componentRevisions;
     }
 
     #loadResponseIdentity(chatId, revision) {

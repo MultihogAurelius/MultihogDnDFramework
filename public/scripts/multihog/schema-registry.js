@@ -112,7 +112,7 @@ export const GLOBAL_CONFIG_KEYS = Object.freeze([
     'mapRuntimeConnectionSource', 'mapTheme', 'mapUpdaterEnabled', 'mapUpdaterMaxTokens',
     'mapUpdaterRunEvery', 'mapUpdaterSystemPrompt', 'maxTokens', 'npcAddAsIsMode',
     'npcCoreSections', 'npcLibrary', 'npcMajorWords', 'npcMinorWords',
-    'npcPortraits', 'npcRelationshipMaxDefault', 'npcRelationshipStateTrackerPrompt', 'npcRelationshipToast',
+    'narratorDefaults', 'npcPortraits', 'npcRelationshipMaxDefault', 'npcRelationshipStateTrackerPrompt', 'npcRelationshipToast',
     'npcRelationshipUpdateMode', 'npcSectionPresets', 'onboardingCreatePersona', 'onboardingCreateSillyTavernPersona',
     'onboardingCustomInstructions', 'onboardingGearTier', 'onboardingGenre', 'onboardingInstantActionRandomLevel',
     'onboardingLevel', 'onboardingPersonaWords', 'onboardingPersonaWordsCustom', 'onboardingSendStarterMessage',

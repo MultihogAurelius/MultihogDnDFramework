@@ -23,6 +23,11 @@ function setDefault(value) {
         expectedRevision: state.getComponent('global', 'current', 'global-config').revision,
         mutationId: crypto.randomUUID(), operations: [{ type: 'set', path: 'npcRelationshipMaxDefault', value }] });
 }
+function setNarratorDefaults(value) {
+    return state.commitComponent({ scope: 'global', scopeId: 'current', component: 'global-config',
+        expectedRevision: state.getComponent('global', 'current', 'global-config').revision,
+        mutationId: crypto.randomUUID(), operations: [{ type: 'set', path: 'narratorDefaults', value }] });
+}
 function request(overrides = {}) {
     return { chatId: crypto.randomUUID(), kind: 'character', ownerKey: 'fixture', name: crypto.randomUUID(),
         mutationId: crypto.randomUUID(), messages: [{ is_user: false, mes: 'A first scene.' }], ...overrides };
@@ -60,6 +65,29 @@ test('factory scales remain sparse and existing campaigns never inherit later de
     const factory = chats.createChat(request());
     expect(factory).not.toHaveProperty('componentRevisions');
     expect(state.getComponent('campaign', factory.chatId, 'tracker').revision).toBe(0);
+});
+
+test('new character and group chats capture narrator defaults while existing chats and branches keep their own choices', () => {
+    const original = chats.createChat(request());
+    setDefault(300);
+    setNarratorDefaults({ narrativePacing: 'shorter_outputs', rngEnabled: false, npcRelationshipBars: true,
+        syspromptModules: { quests: false, party_bench: false } });
+    const first = chats.createChat(request());
+    expect(first.componentRevisions).toEqual({ tracker: 1, 'campaign-config': 1 });
+    setNarratorDefaults({ narrativePacing: 'downtime' });
+    close(); open();
+    const next = chats.createChat(request({ kind: 'group' }));
+    const branch = chats.branchChat({ sourceChatId: first.chatId, throughMessageId: first.createdMessageIds[0],
+        targetChatId: crypto.randomUUID(), name: 'Narrator branch', expectedRevision: first.revision,
+        loadToken: first.loadToken, mutationId: crypto.randomUUID() });
+    const campaign = chatId => state.getStoredComponent('campaign', chatId, 'campaign-config');
+    expect(campaign(original.chatId).revision).toBe(0);
+    expect(campaign(next.chatId).value).toEqual({ narrativePacing: 'downtime' });
+    for (const id of [first.chatId, branch.chatId]) expect(campaign(id).value).toMatchObject({
+        narrativePacing: 'shorter_outputs', rngEnabled: false, npcRelationshipBars: true,
+        modules: { party: true, 'benched party': false },
+        syspromptModules: { quests: false, party_bench: false, CYOA_mode: true },
+    });
 });
 
 test.each([150, 300])('branches inherit source scale %s instead of the current new-chat default', initial => {

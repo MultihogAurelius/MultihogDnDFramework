@@ -1,5 +1,5 @@
 import { appStateClient } from '../app-state-client.js';
-import { getChatViewSignal } from '../chat-state-client.js';
+import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { readStateComponent, flushStateSaves, commitTrackerModuleValue } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { captureUtilityEditorContext, assertUtilityEditorContext } from './utility-editor-context.js';
 import { validateTrackerModuleOperation } from './tracker-module-panel-contract.js';
@@ -7,17 +7,21 @@ import { validateTrackerModuleOperation } from './tracker-module-panel-contract.
 function freeze(value) { if (value && typeof value === 'object') { Object.values(value).forEach(freeze); Object.freeze(value); } return value; }
 export async function createTrackerModulePanel({ read = readStateComponent, flush = flushStateSaves,
     capture = captureUtilityEditorContext, assert = assertUtilityEditorContext, write = commitTrackerModuleValue,
-    signal = getChatViewSignal(), mutationId = () => crypto.randomUUID(), inspect = async chatId => {
+    identity = getChatIdentity, signal = getChatViewSignal(), mutationId = () => crypto.randomUUID(), inspect = async chatId => {
         const response = await appStateClient.post('/api/multihog/tracker/modules/inspect', { chatId });
         const result = await response.json(); if (!response.ok) throw new Error(result.error || 'Modules could not be inspected.'); return result;
     } } = {}) {
     await flush(); if (signal.aborted) throw new Error('The module panel campaign changed.');
-    const context = capture({ read, globalFields: [] }); context.viewSignal = signal;
+    const context = capture({ read, identity, globalFields: [] }); context.viewSignal = signal;
     if (!context.chat) throw new Error('Load a campaign before editing its modules.');
     context.schedulerView = read('scheduler', { chatId: context.chat.chatId, fields: [] });
+    const isCampaignCurrent = () => {
+        const chat = identity();
+        return !signal.aborted && chat.state === 'loaded' && chat.chatId === context.chat.chatId;
+    };
     const assertCurrent = () => {
-        if (signal.aborted) throw new Error('The module panel campaign changed.');
-        assert(context, { read }); const scheduler = read('scheduler', { chatId: context.chat.chatId, fields: [] });
+        if (!isCampaignCurrent()) throw new Error('The module panel campaign changed.');
+        assert(context, { read, identity }); const scheduler = read('scheduler', { chatId: context.chat.chatId, fields: [] });
         if (scheduler.scopeId !== context.chat.chatId || scheduler.revision !== context.schedulerView.revision) throw new Error('The module panel calendar changed. Reopen it.');
     };
     const view = await inspect(context.chat.chatId); assertCurrent();
@@ -29,6 +33,12 @@ export async function createTrackerModulePanel({ read = readStateComponent, flus
     }
     let pending, running = false, completed = false;
     return { settings: freeze(structuredClone(view.settings)), isCurrent() { try { assertCurrent(); return true; } catch { return false; } },
+        async openEditor(open) {
+            if (!isCampaignCurrent()) return;
+            await flush();
+            // Opening a fresh editor only requires the originating chat view. The editor captures its own save revisions.
+            if (isCampaignCurrent()) open();
+        },
         async submit(operation) {
             assertCurrent(); if (running || completed) throw new Error('The module panel action is no longer writable.');
             validateTrackerModuleOperation(operation); const fingerprint = JSON.stringify(operation);

@@ -25,6 +25,18 @@ function input(operation, extra = {}) {
 }
 const globalView = () => state.getComponent('global', 'current', 'global-config');
 const campaignView = () => state.getComponent('campaign', chat.chatId, 'campaign-config');
+test('no-chat CYOA behavior seeds new chats and appearance remains shared', () => {
+    const operation = { type: 'settings', values: { buttonColor: '#112233', useXmlTag: false } };
+    const request = { chatId: '', expectedGlobalRevision: globalView().revision, mutationId: crypto.randomUUID(), operation };
+    const saved = state.commitCyoaConfiguration(request);
+    expect(saved).toMatchObject({ chatId: '', chatRevision: 0, revisions: { 'global-config': request.expectedGlobalRevision + 1 } });
+    expect(state.commitCyoaConfiguration(request)).toEqual(saved);
+    expect(globalView().value).toMatchObject({ cyoaVisualConfig: { buttonColor: '#112233' }, narratorDefaults: { cyoaConfig: { useXmlTag: false } } });
+    expect(campaignView().revision).toBe(0);
+    const next = chats.createChat({ kind: 'character', ownerKey: 'fixture', name: 'New CYOA', mutationId: 'new-cyoa' });
+    expect(state.getStoredComponent('campaign', next.chatId, 'campaign-config').value).toEqual({ cyoaConfig: { useXmlTag: false } });
+});
+
 test('CYOA settings update only owning leaves and reset to sparse defaults without changing presets', () => {
     state.commitCyoaConfiguration(input({ type: 'preset-save', name: 'Arcane.1', slots: [{ type: 'trait', label: 'Mage', extensions: { source: 'custom' } }], overwrite: false }));
     const prior = campaignView();

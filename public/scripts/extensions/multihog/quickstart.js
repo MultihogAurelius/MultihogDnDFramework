@@ -1,7 +1,7 @@
 import { refreshManagedMain } from '../../multihog/main-prompt-runtime.js';
 import { readCreatorPreferences } from '../../multihog/character-creator-state.js';
 import { saveCharacterCreatorValues } from '../../multihog/character-creator-editor.js';
-import { captureCharacterSetupSession } from '../../multihog/character-setup-client.js';
+import { CHARACTER_CREATION_GENRES, ensureCharacterSetupSession } from '../../multihog/character-setup-client.js';
 import {
     getArchetypesForGenre,
     generateQuickStartCharacter,
@@ -23,13 +23,6 @@ import {
 
 /** @type {boolean} */
 let _quickStartRunning = false;
-
-const GENRE_LABELS = {
-    fantasy: 'Fantasy',
-    realistic: 'Modern',
-    scifi: 'Sci-Fi',
-    horror: 'Horror',
-};
 
 /**
  * @param {Uint32Array} [buf]
@@ -111,28 +104,33 @@ async function sendOutgoingChatMessage(text) {
  * @param {HTMLElement|null} [rootEl]
  * @param {string} [selectedName]
  * @param {string} [instructionText]
+ * @param {() => Promise<void>} [prepare]
  */
-export async function runQuickStart(genre, rootEl = null, selectedName = '', instructionText = '') {
+export async function runQuickStart(genre, rootEl = null, selectedName = '', instructionText = '', prepare) {
     if (_quickStartRunning) {
         toastr['info']('Quick Start is already running. Please wait.', 'Quick Start');
         return;
     }
 
     const validGenre = ['fantasy', 'realistic', 'scifi', 'horror'].includes(genre) ? genre : 'fantasy';
-    const root = rootEl || /** @type {HTMLElement|null} */ (document.querySelector('.rt-empty'));
+    let root = rootEl || /** @type {HTMLElement|null} */ (document.querySelector('.rt-empty'));
     const nameVal = String(selectedName || '').trim();
     const instantActionInstructions = normalizeInstantActionInstructions(instructionText);
 
     _quickStartRunning = true;
     setQuickStartBusy(root, true);
 
-    const [portraits, view] = await Promise.all([
-        import('./portraits.js').catch(() => null),
-        import('../../multihog/tracker-view.js').catch(() => null),
-    ]);
-    portraits?.beginAutoGenerationHold?.();
+    let portraits, view;
     try {
-        const session = captureCharacterSetupSession();
+        const session = await ensureCharacterSetupSession({ genre: validGenre, prepare });
+        if (root?.isConnected === false) root = document.querySelector('.rt-empty');
+        setQuickStartBusy(root, true);
+        [portraits, view] = await Promise.all([
+            import('./portraits.js').catch(() => null),
+            import('../../multihog/tracker-view.js').catch(() => null),
+        ]);
+        portraits?.beginAutoGenerationHold?.();
+        session.assertCurrent();
         await flushStateSaves(); session.assertCurrent();
         setQuickStartStatus(root, 'Enabling systems…');
         await applyQuickStartConfiguration();
@@ -157,7 +155,7 @@ export async function runQuickStart(genre, rootEl = null, selectedName = '', ins
             s.onboardingPersonaWords || '150',
             s.onboardingPersonaWordsCustom,
         );
-        const genreLabel = GENRE_LABELS[validGenre] || validGenre;
+        const genreLabel = CHARACTER_CREATION_GENRES[validGenre];
         const setupLevel = extractInstantActionLevel(instantActionInstructions);
         const levelDetail = setupLevel != null
             ? `Lv ${setupLevel} (Initial Setup)`
@@ -262,7 +260,7 @@ export function bindQuickStartEvents(rootEl) {
             });
             if (rollButton) rollButton.disabled = false;
             if (startButton) startButton.disabled = false;
-            setQuickStartStatus(rootEl, `${GENRE_LABELS[selectedGenre] || selectedGenre} selected — name optional`);
+            setQuickStartStatus(rootEl, `${CHARACTER_CREATION_GENRES[selectedGenre] || selectedGenre} selected — name optional`);
         });
     });
 
@@ -290,14 +288,10 @@ export function bindQuickStartEvents(rootEl) {
     sendStarterCheckbox?.addEventListener('change', () => void persistQuickStartOptions().catch(reportSaveFailure));
     randomLevelCheckbox?.addEventListener('change', () => void persistQuickStartOptions().catch(reportSaveFailure));
 
-    startButton?.addEventListener('click', async (e) => {
+    startButton?.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
         if (!selectedGenre) return;
-        try {
-            const session = captureCharacterSetupSession();
-            await persistQuickStartOptions(); session.assertCurrent();
-            void runQuickStart(selectedGenre, rootEl, selectedName, instructionsInput?.value || '');
-        } catch (error) { reportSaveFailure(error); }
+        void runQuickStart(selectedGenre, rootEl, selectedName, instructionsInput?.value || '', persistQuickStartOptions);
     });
 }

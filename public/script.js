@@ -6902,6 +6902,74 @@ export async function getChat() {
     }
 }
 
+let pendingNarratorCampaign;
+
+/** Create a blank campaign for character setup and open the exact committed chat. */
+export async function createNarratorCampaign(avatar, signal, title) {
+    const assertAvailable = () => {
+        signal.throwIfAborted();
+        if (getChatIdentity().state !== 'unloaded' || isChatSaving || is_send_press || is_group_generating) {
+            throw new Error('The chat view is busy or has changed.');
+        }
+    };
+    assertAvailable();
+    const index = characters.findIndex(character => character.avatar === avatar);
+    if (index < 0) throw new Error('The narrator card could not be loaded.');
+    await unshallowCharacter(String(index));
+    assertAvailable();
+    const narrator = characters.find(character => character.avatar === avatar);
+    if (!narrator || narrator.shallow) throw new Error('The narrator card could not be loaded.');
+
+    // Keep an uncertain create on the same mutation and UUID when the action is retried.
+    if (pendingNarratorCampaign?.signal !== signal || pendingNarratorCampaign.avatar !== avatar) {
+        pendingNarratorCampaign = { signal, avatar, chatId: crypto.randomUUID(), mutationId: crypto.randomUUID(),
+            name: `${title || narrator.name} - ${humanizedDateTime()}` };
+    }
+    const { chatId, mutationId, name } = pendingNarratorCampaign;
+    const created = await createSqliteChat({ kind: 'character', ownerKey: avatar.replace(/\.png$/i, ''),
+        name, messages: [], metadata: {}, activate: false, headers: getRequestHeaders(), chatId, mutationId, signal });
+    pendingNarratorCampaign = null;
+    assertAvailable();
+
+    preserveNeutralChat();
+    const clearing = clearChat({ clearData: true });
+    const clearedView = getChatViewSignal();
+    await clearing;
+    clearedView.throwIfAborted();
+    const narratorIndex = characters.findIndex(character => character.avatar === avatar);
+    if (narratorIndex < 0) throw new Error('The narrator card could not be loaded.');
+    resetSelectedGroup();
+    cancelTtsPlay();
+    this_edit_mes_id = undefined;
+    selected_button = 'character_edit';
+    setCharacterId(narratorIndex);
+    characters[narratorIndex].chat = created.name;
+    chat_metadata = {};
+    setLoadedChatIdentity(created);
+    const openedView = getChatViewSignal();
+    await getChatResult();
+    openedView.throwIfAborted();
+    await eventSource.emit(event_types.CHAT_CREATED, { chatId, name: created.name });
+    openedView.throwIfAborted();
+    return { chatId, name: created.name };
+}
+
+/** Rename the newly created campaign only if it still has its original title. */
+export async function nameNarratorCampaign(title, original, signal) {
+    const identity = getChatIdentity();
+    signal.throwIfAborted();
+    if (identity.state !== 'loaded' || identity.chatId !== original.chatId || identity.name !== original.name) return;
+    const rename = newFileName => renameGroupOrCharacterChat({ characterId: this_chid, oldFileName: identity.name,
+        newFileName, chatId: identity.chatId, revision: identity.revision, loadToken: identity.loadToken, throwOnError: true, saveNarrator: false });
+    try {
+        await rename(title);
+    } catch (error) {
+        if (error.code !== 'CHAT_NAME_CONFLICT') throw error;
+        signal.throwIfAborted();
+        await rename(`${title} - ${humanizedDateTime()}`);
+    }
+}
+
 async function loadOrCreateCharacterChat() {
     const character = characters[this_chid];
     const response = await fetch('/api/characters/chats', {
@@ -6940,14 +7008,18 @@ async function loadOrCreateCharacterChat() {
 }
 
 async function getChatResult() {
+    const identity = getChatIdentity(), view = getChatViewSignal();
     name2 = characters[this_chid].name;
     await printMessages();
+    if (view.aborted) return;
     select_selected_character(this_chid);
 
-    await openChatView(getChatIdentity());
-    await eventSource.emit(event_types.CHAT_CHANGED, { chatId: getCurrentChatId(), name: getCurrentChatName(),
-        revision: getChatIdentity().revision });
-    await appStateClient.completeChatChange(getCurrentChatId());
+    await openChatView(identity);
+    if (view.aborted) return;
+    await eventSource.emit(event_types.CHAT_CHANGED, { chatId: identity.chatId, name: identity.name, revision: getChatIdentity().revision });
+    if (view.aborted) return;
+    await appStateClient.completeChatChange(identity.chatId);
+    if (view.aborted) return;
 
     if (chat.length === 1) {
         const chat_id = (chat.length - 1);
@@ -9668,8 +9740,9 @@ export async function doNewChat({ deleteCurrentChat = false } = {}) {
  * @param {boolean} [param.loader=true] Whether to show loader during the operation
  */
 export async function renameGroupOrCharacterChat({ characterId, groupId, oldFileName, newFileName,
-    loader: showLoader, chatId = '', revision = 0, loadToken = '' }) {
+    loader: showLoader, chatId = '', revision = 0, loadToken = '', throwOnError = false, saveNarrator = true }) {
     const currentIdentity = getChatIdentity();
+    const view = getChatViewSignal();
     const targetIdentity = chatId ? { chatId, name: oldFileName, revision: Number(revision), loadToken }
         : currentIdentity;
     const body = { original_file: `${oldFileName}.jsonl`, renamed_file: `${newFileName.trim()}.jsonl` };
@@ -9697,14 +9770,14 @@ export async function renameGroupOrCharacterChat({ characterId, groupId, oldFile
         const data = await renameSqliteChat({ name: newFileName.trim(), headers: getRequestHeaders(), identity: targetIdentity });
         newFileName = data.name;
 
-        if (groupId && currentIdentity.chatId === targetIdentity.chatId) {
+        if (groupId && !view.aborted && getChatIdentity().chatId === targetIdentity.chatId) {
             const group = groups.find(item => item.id === groupId);
             if (group) group.chat_name = newFileName;
         } else if (characterId !== undefined && String(characterId) === String(this_chid)
-            && currentIdentity.chatId === targetIdentity.chatId) {
+            && !view.aborted && getChatIdentity().chatId === targetIdentity.chatId) {
             characters[characterId].chat = newFileName;
             $('#selected_chat_pole').val(characters[characterId].chat);
-            await createOrEditCharacter();
+            if (saveNarrator) await createOrEditCharacter();
         }
 
         const eventData = { chatId: targetIdentity.chatId, revision: data.revision,
@@ -9713,6 +9786,7 @@ export async function renameGroupOrCharacterChat({ characterId, groupId, oldFile
             oldFileName: body.original_file, newFileName: `${newFileName}.jsonl` };
         await eventSource.emit(event_types.CHAT_RENAMED, eventData);
     } catch (error) {
+        if (throwOnError) throw error;
         console.error('Chat rename failed:', error);
         await delay(500);
         await callGenericPopup('An error has occurred. Chat was not renamed.', POPUP_TYPE.TEXT);

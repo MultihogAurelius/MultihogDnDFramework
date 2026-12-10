@@ -1,3 +1,5 @@
+import { NARRATIVE_PACING_MODES } from './narrator-defaults.js';
+
 export const PANEL_CONFIGURATION_CONTROLS = Object.freeze([
     ['rt-cleanup-threshold-inp', 'routerCleanupTokenThreshold', 'number', 50, 5000, 300],
     ['rt-cleanup-every-inp', 'routerCleanupEvery', 'number', 0, 100, 0],
@@ -22,7 +24,7 @@ export const GENERAL_CONFIGURATION_CONTROLS = [
     ['rpg_agent_font_size', 'agentFontSize', 'number', 8, 32, 13],
     ...PANEL_CONFIGURATION_CONTROLS,
     ...['stack', 'tabs'].map(value => [`#rpg_tracker_layout_mode_seg button[data-value="${value}"]`, 'panelLayoutMode', 'choice-button', value]),
-    ...['normal', 'shorter_outputs', 'high_agency', 'downtime'].map(value =>
+    ...NARRATIVE_PACING_MODES.map(value =>
         [`input[name="rpg_narrative_pacing"][value="${value}"]`, 'narrativePacing', 'choice-radio', value]),
 ];
 

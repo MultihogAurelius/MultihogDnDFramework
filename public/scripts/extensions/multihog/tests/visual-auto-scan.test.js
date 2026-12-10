@@ -5,7 +5,12 @@ vi.mock('../../../popup.js', () => ({ callGenericPopup: services.popup, POPUP_TY
 vi.mock('../state-manager.js', () => ({ getSettings: () => services.settings, getActiveChatId: () => services.chatId }));
 vi.mock('../../../multihog/visual-state.js', () => ({ readVisualState: () => services.settings, readVisualChatId: () => services.chatId }));
 vi.mock('../../../chat-state-client.js', () => ({ getChatIdentity: () => ({ state: 'loaded', chatId: services.chatId, revision: 1 }) }));
-vi.mock('../../../multihog/visual-catalog.js', () => ({ captureVisualScan: () => () => {}, readScopedVisualCatalog: services.read }));
+vi.mock('../../../multihog/visual-catalog.js', () => ({ captureVisualScan: () => {
+    const chatId = services.chatId;
+    return () => {
+        if (services.chatId !== chatId) throw Object.assign(new Error('Campaign changed'), { code: 'CAMPAIGN_CHANGED' });
+    };
+}, readScopedVisualCatalog: services.read }));
 vi.mock('../../../multihog/visual-subject-client.js', () => ({ resolveImageSubjectContext: services.resolve }));
 vi.mock('../renderer.js', () => ({ parseMemoBlocks: () => services.blocks }));
 vi.mock('../src/state/sqlite-state-store.js', () => ({ readStateComponent: vi.fn(), refreshDatabaseCampaign: services.refresh, commitCampaignValues: vi.fn() }));
@@ -164,6 +169,39 @@ describe('automatic art scheduling from scoped catalog identities', () => {
         endAutoGenerationHold();
         await new Promise(resolve => setTimeout(resolve, 0));
         expect(services.resolve).toHaveBeenCalledWith({ kind: 'npc', entryId: 'NPC:5' });
+    });
+    it('generates one player portrait with the selected Image Generation extension after a deferred first scan', async () => {
+        const refresh = vi.fn();
+        Object.assign(services.settings, { portraitAutoGeneratePlayer: true, portraitGeneratorSource: 'native' });
+        const target = { subjectId: '11111111-1111-4111-8111-111111111111', subjectChecksum: 'a'.repeat(64) };
+        services.resolve.mockResolvedValue({ chatId: services.chatId, expectedChatRevision: 1, expectedVisualRevision: 0,
+            target, source: services.settings.portraitGeneratorSource, model: '' });
+        generateVisualPrompt.mockResolvedValue('Sera, a warrior with dark hair');
+        services.image.mockResolvedValue({ output: { reference: 'managed-portrait' } });
+
+        beginAutoGenerationHold();
+        services.settings.currentMemo = '[CHARACTER]\nCharacter Name: Sera\n[/CHARACTER]';
+        await checkAndTriggerAutoGenerations(refresh);
+        expect(services.resolve).not.toHaveBeenCalled();
+        endAutoGenerationHold();
+
+        await vi.waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+        expect(services.resolve).toHaveBeenCalledExactlyOnceWith({ kind: 'player' });
+        expect(services.image).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ source: 'native', target }));
+        await checkAndTriggerAutoGenerations(refresh);
+        expect(services.image).toHaveBeenCalledOnce();
+    });
+    it.each(['existing player', 'navigation', 'auto-generation off'])('does not queue a fresh portrait on hold release after %s', async scenario => {
+        const refresh = vi.fn();
+        const memo = '[CHARACTER]\nName: Sera\n[/CHARACTER]';
+        services.settings.portraitAutoGeneratePlayer = scenario !== 'auto-generation off';
+        if (scenario === 'existing player') services.settings.currentMemo = memo;
+        beginAutoGenerationHold();
+        if (scenario === 'navigation') services.chatId = 'different-campaign';
+        services.settings.currentMemo = memo;
+        endAutoGenerationHold(refresh);
+        await checkAndTriggerAutoGenerations(refresh);
+        expect(services.resolve).not.toHaveBeenCalled();
     });
     it('retries background portrait generation on REVISION_CONFLICT and succeeds with fresh subject context', async () => {
         vi.useFakeTimers();

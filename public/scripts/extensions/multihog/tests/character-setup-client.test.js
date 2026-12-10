@@ -1,8 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-const state = vi.hoisted(() => ({ identity: { state: 'loaded', chatId: 'original' }, signal: { aborted: false }, run: vi.fn() }));
+const state = vi.hoisted(() => ({ identity: { state: 'loaded', chatId: 'original' }, signal: { aborted: false },
+    run: vi.fn(), open: vi.fn(), flush: vi.fn(), memo: vi.fn(), name: vi.fn() }));
 vi.mock('../../../chat-state-client.js', () => ({ getChatIdentity: () => state.identity, getChatViewSignal: () => state.signal }));
 vi.mock('../../../multihog/tracker-actions.js', () => ({ runManualTracker: state.run }));
-import { captureCharacterSetupSession, runCharacterSetupInstruction } from '../../../multihog/character-setup-client.js';
+vi.mock('../src/state/sqlite-state-store.js', () => ({ flushStateSaves: state.flush }));
+vi.mock('../../../multihog/character-creator-state.js', () => ({ readCharacterCreationMemo: state.memo }));
+vi.mock('../src/ui/game-master-card.js', () => ({ openGameMasterCampaign: state.open }));
+vi.mock('../../../../script.js', () => ({ nameNarratorCampaign: state.name }));
+import { captureCharacterSetupSession, ensureCharacterSetupSession, runCharacterSetupInstruction } from '../../../multihog/character-setup-client.js';
 describe('campaign-bound character setup', () => {
     beforeEach(() => { vi.resetAllMocks(); state.identity = { state: 'loaded', chatId: 'original' }; state.signal = { aborted: false }; state.run.mockResolvedValue({ success: true, changed: true }); });
     afterEach(() => vi.clearAllMocks());
@@ -26,6 +31,45 @@ describe('campaign-bound character setup', () => {
         state.identity.state = 'failed';
         await expect(runCharacterSetupInstruction('Create')).rejects.toThrow('Load a campaign');
         expect(state.run).not.toHaveBeenCalled();
+        expect(state.open).not.toHaveBeenCalled();
+    });
+    it('opens a new campaign before Tracker work and names it from the committed character and genre', async () => {
+        state.identity = { state: 'unloaded', chatId: '' };
+        const oldSignal = state.signal;
+        const created = { chatId: 'new-campaign', name: 'Sci-Fi Campaign' };
+        const order = [];
+        state.flush.mockImplementation(async () => { order.push('flush'); });
+        state.open.mockImplementation(async () => {
+            order.push('open');
+            oldSignal.aborted = true;
+            state.identity = { state: 'loaded', ...created };
+            state.signal = { aborted: false };
+            return created;
+        });
+        state.run.mockImplementation(async () => { order.push('tracker'); return { success: true }; });
+        state.memo.mockReturnValue('[CHARACTER]\nName: Sera\n[/CHARACTER]');
+        state.name.mockImplementation(async () => { order.push('name'); });
+        const session = await ensureCharacterSetupSession({ genre: 'scifi', prepare: async () => { order.push('prepare'); } });
+        expect(await runCharacterSetupInstruction('Create', { session, genre: 'scifi' })).toMatchObject({ chatId: 'new-campaign' });
+        expect(order).toEqual(['flush', 'prepare', 'open', 'tracker', 'name']);
+        expect(state.open).toHaveBeenCalledWith(oldSignal, 'Sci-Fi Campaign');
+        expect(state.name).toHaveBeenCalledWith('Sera — Sci-Fi', created, state.signal);
+    });
+    it('never sends character generation after a failed or superseded campaign open', async () => {
+        state.identity = { state: 'unloaded', chatId: '' };
+        state.open.mockRejectedValueOnce(new Error('Creation failed'));
+        await expect(runCharacterSetupInstruction('Create')).rejects.toThrow('Creation failed');
+        state.open.mockImplementation(async () => {
+            state.identity = { state: 'loaded', chatId: 'another-campaign' };
+            return { chatId: 'new-campaign' };
+        });
+        await expect(runCharacterSetupInstruction('Create')).rejects.toThrow(expect.objectContaining({ code: 'CHARACTER_SETUP_DETACHED' }));
+        expect(state.run).not.toHaveBeenCalled();
+    });
+    it('reuses an open campaign and leaves its title alone', async () => {
+        await runCharacterSetupInstruction('Create', { genre: 'fantasy', characterName: 'Sera' });
+        expect(state.open).not.toHaveBeenCalled();
+        expect(state.name).not.toHaveBeenCalled();
     });
     it('a session captured before a settings save cannot submit into the next chat', async () => {
         const session = captureCharacterSetupSession();

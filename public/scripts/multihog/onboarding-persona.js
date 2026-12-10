@@ -31,12 +31,12 @@ export function createOnboardingPersonaActions({ read = readCreatorPreferences, 
             show(bio, name, count, hints);
         },
     };
-    return { ...controller, async run(root, instruction, hints, { session, connectionSettings }) {
+    return { ...controller, async run(root, instruction, hints, { session, connectionSettings, ...character }) {
         session.assertCurrent();
         await flush(); session.assertCurrent();
         await controller.savePreferences(root); session.assertCurrent();
         const preferences = structuredClone(read(fields));
-        await tracker(instruction, { session, connectionSettings, systemPromptMode: 'modules_only' });
+        await tracker(instruction, { ...character, session, connectionSettings, systemPromptMode: 'modules_only' });
         session.assertCurrent();
         await controller.finish(hints, { session }, preferences);
     } };

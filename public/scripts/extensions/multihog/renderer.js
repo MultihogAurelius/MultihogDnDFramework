@@ -2270,7 +2270,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                 <!-- Narrator Configuration (Salad Bar) -->
                 <div class="rt-onboarding-secondary rt-onboarding-drawer rt-onboarding-narrator-drawer">
                     <button type="button" class="rt-onboarding-drawer-toggle" id="rt-onboarding-narrator-drawer-toggle" aria-expanded="false" aria-controls="rt-onboarding-narrator-drawer-body">
-                        <span class="rt-onboarding-drawer-toggle-label"><span class="rt-onboarding-drawer-icon" aria-hidden="true">&#10022;</span><span>Narrator Configuration<small>Set pacing, RNG, quests, and optional systems</small></span></span>
+                        <span class="rt-onboarding-drawer-toggle-label"><span class="rt-onboarding-drawer-icon" aria-hidden="true">&#10022;</span><span>Narrator Configuration<small id="rt_onboarding_narrator_config_scope"></small></span></span>
                         <span class="rt-onboarding-drawer-chevron" aria-hidden="true">&#9656;</span>
                     </button>
                     <div class="rt-onboarding-drawer-body" id="rt-onboarding-narrator-drawer-body">

@@ -6846,6 +6846,14 @@ textarea.rt-cr-input {
     opacity: 0.82;
 }
 
+.rt-connections-models-intro > p {
+    margin: 0;
+}
+
+.rt-connections-models-intro > p + p {
+    margin-top: 4px;
+}
+
 #multihog_generation_profiles {
     width: fit-content;
     white-space: nowrap;
@@ -6925,17 +6933,6 @@ textarea.rt-cr-input {
 
 .rpg-tracker-settings .rt-central-connection-drawer.open > .rt-central-connection-header .rt-central-connection-chevron {
     transform: rotate(0deg) !important;
-}
-
-.rt-connection-recommendation {
-    margin: 0 0 7px;
-    padding: 7px 9px;
-    border-left: 3px solid rgba(100, 180, 255, 0.55);
-    border-radius: 4px;
-    background: rgba(100, 180, 255, 0.07);
-    font-size: 0.76em;
-    line-height: 1.4;
-    opacity: 0.82;
 }
 
 .rt-connection-shortcut {
@@ -7511,8 +7508,12 @@ textarea.rt-cr-input {
 }
 
 
-.rpg-tracker-settings .inline-drawer .inline-drawer {
+.rpg-tracker-settings .inline-drawer .inline-drawer,
+#rpg_connections_models_drawer #multihog_generation_profiles {
     margin-left: 12px;
+}
+
+.rpg-tracker-settings .inline-drawer .inline-drawer {
     border-left: 2px solid rgba(255, 255, 255, 0.08);
     margin-top: 6px;
     margin-bottom: 6px;

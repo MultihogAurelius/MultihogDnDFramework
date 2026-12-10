@@ -11,6 +11,7 @@ import { resolveImageSubjectContext } from '../../multihog/visual-subject-client
 import { createVisualReferenceEditor } from '../../multihog/visual-reference-editor.js';
 import { createVisualPreferencesEditor } from '../../multihog/visual-preferences.js';
 import { generateVisualPrompt } from '../../multihog/portrait-generation-client.js';
+import { resolveCampaignPlayer } from './src/state/player-identity.js';
 import { parseMemoBlocks } from './renderer.js';
 import { escapeHtml } from './memo-processor.js';
 import {
@@ -460,29 +461,23 @@ export function getPartyMembers() {
     return partyMembers;
 }
 
-/**
- * Queue background portrait auto-generation for the [CHARACTER] block name when enabled.
- * @param {object} settings
- * @param {function} refresh
- * @param {{ seedKnownOnly?: boolean }} [opts]
- */
-function seedPlayerCharacterKnownEntities(settings) {
-    const charName = getPrimaryCharacterBlockName(settings);
-    if (charName) knownEntities.add('player');
-    const pc = getLinkedPlayerCharacter(settings);
-    if (pc) knownEntities.add('player');
+function getPlayerNameForPortrait(settings) {
+    return resolveCampaignPlayer(settings).name || getPrimaryCharacterBlockName(settings);
 }
 
-function triggerPlayerPortraitAutoGenIfNeeded(settings, refresh, opts = {}) {
-    if (!settings.portraitAutoGeneratePlayer || settings.enablePortraits === false) return;
-    const charName = getPrimaryCharacterBlockName(settings);
-    if (!charName) return;
-    if (opts.seedKnownOnly) {
-        seedPlayerCharacterKnownEntities(settings);
-        return;
+/**
+ * Queue a portrait for the campaign player when auto-generation is enabled.
+ * @param {object} settings
+ * @param {function} refresh
+ * @param {{ seedKnownOnly?: boolean, newOnly?: boolean }} [opts]
+ */
+function triggerPlayerPortraitAutoGenIfNeeded(settings, refresh, { seedKnownOnly = false, newOnly = false } = {}) {
+    const name = getPlayerNameForPortrait(settings);
+    if (!name || (newOnly && knownEntities.has('player'))) return;
+    knownEntities.add('player');
+    if (!seedKnownOnly && settings.portraitAutoGeneratePlayer && settings.enablePortraits !== false) {
+        triggerBackgroundPortraitGeneration(name, refresh, { kind: 'player' });
     }
-    seedPlayerCharacterKnownEntities(settings);
-    triggerBackgroundPortraitGeneration(charName, refresh, { kind: 'player' });
 }
 
 /**
@@ -758,6 +753,7 @@ const knownEntities = new Set();
 let isFirstCheck = true;
 let autoGenHoldDepth = 0;
 let deferredAutoGenRefresh = null;
+let playerSetupView = null;
 
 /**
  * Resets the session-known tracking state.
@@ -768,6 +764,7 @@ export function resetAutoGenerationTracking() {
     knownEntities.clear();
     isFirstCheck = true;
     deferredAutoGenRefresh = null;
+    playerSetupView = null;
 }
 
 /**
@@ -776,13 +773,33 @@ export function resetAutoGenerationTracking() {
  */
 export function beginAutoGenerationHold() {
     autoGenHoldDepth++;
+    // The first automatic scan may run only after setup has filled the tracker.
+    // Capture an empty player slot now so that scan cannot mistake the new player for an older one.
+    if (!playerSetupView) {
+        try {
+            const assertCurrent = captureVisualScan();
+            if (assertCurrent && !getPlayerNameForPortrait(readVisualState())) playerSetupView = assertCurrent;
+        } catch (error) {
+            console.warn('[RPG Tracker] Could not inspect the player before character setup:', error);
+        }
+    }
 }
 
 export function endAutoGenerationHold(refresh = null) {
     if (autoGenHoldDepth > 0) autoGenHoldDepth--;
     if (autoGenHoldDepth === 0) {
         const pendingRefresh = deferredAutoGenRefresh || refresh;
+        const assertPlayerSetupCurrent = playerSetupView;
         deferredAutoGenRefresh = null;
+        playerSetupView = null;
+        if (assertPlayerSetupCurrent) {
+            try {
+                assertPlayerSetupCurrent();
+                triggerPlayerPortraitAutoGenIfNeeded(readVisualState(), pendingRefresh);
+            } catch (error) {
+                if (error.code !== 'CAMPAIGN_CHANGED') console.warn('[RPG Tracker] Could not schedule the new player portrait:', error);
+            }
+        }
         if (typeof pendingRefresh === 'function') {
             void checkAndTriggerAutoGenerations(pendingRefresh).catch(err => {
                 console.warn('[RPG Tracker] Deferred auto-generation check failed:', err);
@@ -913,19 +930,7 @@ export async function checkAndTriggerAutoGenerations(refresh) {
         }
     }
 
-    if (s.portraitAutoGeneratePlayer) {
-        const charName = getPrimaryCharacterBlockName(s);
-        if (charName) {
-            const key = 'player';
-            if (!knownEntities.has(key)) {
-                console.log('[RPG Tracker] checkAndTriggerAutoGenerations: [CHARACTER] block name detected:', charName);
-                seedPlayerCharacterKnownEntities(s);
-                triggerBackgroundPortraitGeneration(charName, refresh, { kind: 'player' });
-            }
-        }
-    } else {
-        seedPlayerCharacterKnownEntities(s);
-    }
+    triggerPlayerPortraitAutoGenIfNeeded(s, refresh, { newOnly: true });
 
     if (s.portraitAutoGenerateEnemies) {
         for (const name of currentEnemies) {

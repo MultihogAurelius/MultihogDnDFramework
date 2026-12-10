@@ -1,3 +1,5 @@
+import { flushStateSaves } from './extensions/multihog/src/state/sqlite-state-store.js';
+
 const OUTBOX_DATABASE = 'sillytavern-chat-outbox';
 const OUTBOX_STORE = 'pending-mutations';
 
@@ -146,14 +148,17 @@ export function omitStreamingPlaceholders(messages) {
     });
 }
 
-export async function createSqliteChat({ kind, ownerKey, name, metadata, messages, headers, activate = true }) {
-    const mutationId = crypto.randomUUID();
-    const chatId = crypto.randomUUID();
+export async function createSqliteChat({ kind, ownerKey, name, metadata, messages, headers, activate = true,
+    chatId = crypto.randomUUID(), mutationId = crypto.randomUUID(), signal }) {
+    await flushStateSaves();
+    signal?.throwIfAborted();
     const body = { chatId, kind, ownerKey, name, metadata, messages: ensureStableMessageIds(messages), mutationId };
     await outboxWrite({ mutationId, url: '/api/chats/create', body, chatId, createdAt: Date.now() });
     const result = await post('/api/chats/create', body, headers);
+    if (result.chatId !== chatId || typeof result.name !== 'string' || !Number.isSafeInteger(result.revision) || result.revision < 1
+        || typeof result.loadToken !== 'string' || !result.loadToken) throw new Error('Chat creation could not be verified.');
     await outboxDelete(mutationId);
-    if (activate) setLoadedChatIdentity(result);
+    if (activate && !signal?.aborted) setLoadedChatIdentity(result);
     return result;
 }
 
@@ -401,9 +406,15 @@ export async function renameSqliteChat({ name, headers, identity = getChatIdenti
     const body = { chatId: identity.chatId, name, expectedRevision: identity.revision,
         loadToken: identity.loadToken, mutationId };
     await outboxWrite({ mutationId, url: '/api/chats/rename', body, chatId: identity.chatId, createdAt: Date.now() });
-    const result = await post('/api/chats/rename', body, headers);
+    let result;
+    try {
+        result = await post('/api/chats/rename', body, headers);
+    } catch (error) {
+        if (error.code === 'CHAT_NAME_CONFLICT') await outboxDelete(mutationId);
+        throw error;
+    }
     await outboxDelete(mutationId);
-    if (current.chatId === identity.chatId) setLoadedChatIdentity({ ...identity, ...result });
+    if (current.chatId === identity.chatId && current.revision === identity.revision) setLoadedChatIdentity({ ...identity, ...result });
     return result;
 }
 

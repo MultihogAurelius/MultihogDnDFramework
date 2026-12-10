@@ -13,8 +13,8 @@ import { NPC_CARD_CONTROLS } from '../../../multihog/npc-card-preferences.js';
 
 afterEach(() => vi.useRealTimers());
 class Control extends EventTarget { value = ''; checked = false; disabled = false; }
-function fixture() {
-    let target = { state: 'loaded', chatId: 'a' };
+function fixture(initialTarget = { state: 'loaded', chatId: 'a' }) {
+    let target = initialTarget;
     const fence = new AbortController(), drains = new Set();
     const values = { 'global-config': { mapEvolutionOnSitePreset: 'dynamic', mapEvolutionLookback: 20,
         mapEvolutionMaxTokens: 25000, mapEvolutionCompressEnabled: true, mapEvolutionCompressThreshold: 10000,
@@ -106,6 +106,23 @@ function fixture() {
         async flush() { for (const drain of [...drains]) await drain(); },
         navigate() { target = { state: 'loaded', chatId: 'b' }; fence.abort(); } };
 }
+
+it('edits pacing, advanced RNG and relationship defaults with no chat open', async () => {
+    const f = fixture({ state: 'unloaded', chatId: '' });
+    const pacing = f.nodes.get('input[name="rpg_narrative_pacing"][value="shorter_outputs"]');
+    const dice = f.nodes.get('#rpg_tracker_dice_d100_mode');
+    const relationship = f.nodes.get('#rpg_sysprompt_mod_npc_rel_bars');
+    for (const node of [pacing, dice, relationship]) {
+        expect(node.disabled).toBe(false);
+        node.checked = true;
+        node.dispatchEvent(new Event('change'));
+    }
+    await vi.waitFor(() => expect(f.values['global-config'].narratorDefaults).toMatchObject({
+        narrativePacing: 'shorter_outputs', diceD100Mode: true, rngQueueD100: true, npcRelationshipBars: true,
+    }));
+    expect(f.write.mock.calls.every(([component]) => component === 'global-config')).toBe(true);
+    expect(f.nodes.get('#rpg_tracker_core_prompt').disabled).toBe(true);
+});
 
 describe('shared native and Agent-panel policy ownership', () => {
     it('coalesces cleanup and direct-lookback inputs into one owning global write after 600 ms', async () => {

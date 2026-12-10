@@ -23,14 +23,13 @@ import { resetSceneView, syncAgentImmersionUi, refreshImmersionView } from './pa
 import { pickGenreCharacterName } from '../../state/character-names.js';
 import { bindOnboardingRng } from '../../../../../multihog/rng-mode-control.js';
 import { bindNpcRelationshipBars, refreshNativeAgentConfiguration } from '../../../../../multihog/native-agent-configuration.js';
-import { flushStateSaves } from '../../state/sqlite-state-store.js';
 import { LOCATION_MAPPING_SECTION_TAG } from '../../state/section-enabled.js';
 import { bindNarratorOptions } from '../../../../../multihog/narrator-options.js';
 import { createFullViewControl, readSectionRenderType } from '../../../../../multihog/section-view-controls.js';
 import { capturePortraitReferenceEditor } from '../../../portraits.js';
 import { createDetachedPanel } from './detached-panel.js';
 import { bindQuestArchiveDismissals } from '../../../../../multihog/quest-archive-control.js';
-import { captureCharacterSetupSession } from '../../../../../multihog/character-setup-client.js';
+import { ensureCharacterSetupSession } from '../../../../../multihog/character-setup-client.js';
 import { runOnboardingCharacter, createPlayerCardFromTracker } from '../../../../../multihog/onboarding-persona.js';
 import { readCharacterCreationConfiguration, readCreatorPreferences } from '../../../../../multihog/character-creator-state.js';
 import { saveCharacterCreatorValues } from '../../../../../multihog/character-creator-editor.js';
@@ -294,34 +293,38 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
     }
 
     el.querySelectorAll('.rt-random-char-btn').forEach(btn => {
-        btn.addEventListener('click', async () => {
-            try {
+        const generate = async () => {
+            if (btn.disabled) return;
             const archetype = btn.dataset.archetype;
             if (archetype === 'char_roll') {
                 showCharacterRollPanel(el);
                 return;
             }
-            const setupSession = captureCharacterSetupSession();
-            await flushStateSaves(); setupSession.assertCurrent();
-            const creation = readCharacterCreationConfiguration();
+            const selectedName = selectedOnboardingName;
+            if (!selectedName) {
+                toastr.info('Roll a character name before generating.', 'RPG Tracker');
+                return;
+            }
+            const source = el.querySelector('.rt-empty') || el;
+            const customInstructions = el.querySelector('#rt-onboarding-custom-instructions')?.value.trim() || '';
+            if (archetype === 'custom' && !customInstructions) {
+                toastr.warning('Please enter custom setting/character instructions first.', 'RPG Tracker');
+                return;
+            }
+            const preferences = readCreatorPreferences(['onboardingGenre', 'onboardingLevel', 'onboardingGearTier']);
+            const genre = genreSelect?.value || preferences.onboardingGenre || 'fantasy';
             const levelSelectEl = el.querySelector('#rt-starting-level');
-            const levelRawVal = String(levelSelectEl?.value ?? creation.onboardingLevel ?? 1);
+            const levelRawVal = String(levelSelectEl?.value ?? preferences.onboardingLevel ?? 1);
             const noLevel = levelRawVal === 'none';
             const level = noLevel ? null : (parseInt(levelRawVal, 10) || 1);
             const gearTierEl = /** @type {HTMLSelectElement|null} */ (el.querySelector('#rt-onboarding-gear-tier'));
-            const gearTier = gearTierEl?.value || creation.onboardingGearTier || 'auto';
-            try {
-                await saveCharacterCreatorValues(el, { onboardingLevel: noLevel ? 'none' : level, onboardingGearTier: gearTier });
-                setupSession.assertCurrent();
-            } catch (error) {
-                toastr['error'](`Could not save starting preferences: ${error.message}`, 'RPG Tracker');
-                return;
-            }
-
-            if (!selectedOnboardingName) {
-                toastr['info']('Roll a character name before generating.', 'RPG Tracker');
-                return;
-            }
+            const gearTier = gearTierEl?.value || preferences.onboardingGearTier || 'auto';
+            setOnboardingButtonsBusy(true);
+            const setupSession = await ensureCharacterSetupSession({ genre, prepare: () => saveCharacterCreatorValues(el, {
+                onboardingLevel: noLevel ? 'none' : level, onboardingGearTier: gearTier,
+            }) });
+            setupSession.assertCurrent();
+            const creation = readCharacterCreationConfiguration();
 
             // Time/date format and initial date are already the single source of truth
             // (kept in sync by setUseDdMmYyFormat/setUseDate24hTime/setInitialDateValue) —
@@ -330,8 +333,6 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
             const startDateVal = isCalendar
                 ? (creation.initialDate && creation.initialDate !== 'Day 1' ? creation.initialDate : '01/01/2026')
                 : 'Day 1';
-            const customInstructions = el.querySelector('#rt-onboarding-custom-instructions')?.value.trim() || '';
-            const selectedName = selectedOnboardingName;
             const selectedNameInstruction = ` The character's name MUST be "${selectedName}" exactly.`;
             // Gate optional blocks on enabled modules
             const _mods = creation.modules || {};
@@ -423,11 +424,6 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
 
             // ── Custom archetype: freeform character based entirely on custom instructions ──
             if (archetype === 'custom') {
-                if (!customInstructions) {
-                    toastr['warning']('Please enter custom setting/character instructions first.', 'RPG Tracker');
-                    return;
-                }
-                setOnboardingButtonsBusy(true);
                 btn.textContent = labels.custom;
                 let customPrompt = noLevel
                     ? `${levelPrefix} Generate a character based entirely on these custom instructions: "${customInstructions}".${selectedNameInstruction} Output ${_blockListStr} blocks${_hasSpells ? " (and [SPELLS] if appropriate for the class, using 'Cantrips:' for level 0 spells)" : ''}. Adapt all attributes, skills, saves, descriptions, and gear to match the setting and instructions perfectly — do not invent a numeric level.${CHARACTER_FORMAT_HINT}${xpHint}${TIME_FORMAT_HINT}${magicGearHint}`
@@ -437,8 +433,8 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
                 }
                 try {
                     const personaHints = `\n\n--- PLAYER PREFERENCES & HINTS ---\nAdditional: ${customInstructions}\n`;
-                    await runOnboardingCharacter(el, customPrompt + combatSkillHint, personaHints, {
-                        session: setupSession, connectionSettings: getCharacterCreationConnectionSettings(),
+                    await runOnboardingCharacter(source, customPrompt + combatSkillHint, personaHints, {
+                        session: setupSession, genre, characterName: selectedName, connectionSettings: getCharacterCreationConnectionSettings(),
                     });
                 } finally {
                     setOnboardingButtonsBusy(false);
@@ -447,7 +443,6 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
                 return;
             }
 
-            setOnboardingButtonsBusy(true);
             btn.textContent = labels[archetype] || '🎲 Rolling...';
             let promptText = prompts[archetype] + selectedNameInstruction;
             if (customInstructions) {
@@ -457,18 +452,18 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
                 const personaHints = customInstructions
                     ? `\n\n--- PLAYER PREFERENCES & HINTS ---\nAdditional: ${customInstructions}\n`
                     : '';
-                await runOnboardingCharacter(el, promptText + combatSkillHint, personaHints, {
-                    session: setupSession, connectionSettings: getCharacterCreationConnectionSettings(),
+                await runOnboardingCharacter(source, promptText + combatSkillHint, personaHints, {
+                    session: setupSession, genre, characterName: selectedName, connectionSettings: getCharacterCreationConnectionSettings(),
                 });
             } finally {
                 setOnboardingButtonsBusy(false);
             }
-            } catch (error) {
+        };
+        btn.addEventListener('click', () => {
+            void generate().catch(error => {
                 console.error('[Multihog] Onboarding failed:', error);
-                if (el.isConnected) toastr.error(error.message, 'Character setup failed');
-            } finally {
-                setOnboardingButtonsBusy(false);
-            }
+                if (el.isConnected && error.code !== 'CHARACTER_SETUP_DETACHED' && error.name !== 'AbortError') toastr.error(error.message, 'Character setup failed');
+            }).finally(() => setOnboardingButtonsBusy(false));
         });
     });
 
@@ -503,7 +498,8 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
         });
     });
 
-    bindNarratorOptions(el, { onSaved: async (key, _result, isCurrent) => {
+    bindNarratorOptions(el, { onSaved: async (key, result, isCurrent) => {
+        if (!result.chatId) return;
         if (key === LOCATION_MAPPING_SECTION_TAG) {
             resetSceneView();
             syncAgentImmersionUi();

@@ -28,7 +28,9 @@ describe('first-party committed lifecycle boundary', () => {
             const emits = [...source.matchAll(/await eventSource.emit\(event_types.CHAT_CHANGED/g)];
             expect(emits.length).toBeGreaterThan(0);
             for (const match of emits) {
-                expect(source.slice(match.index - 85, match.index).includes('await openChatView(getChatIdentity());')).toBe(true);
+                expect(source.slice(match.index - 150, match.index)).toMatch(
+                    /await openChatView\((?:getChatIdentity\(\)|identity)\);\s*(?:if \(view\.aborted\) return;\s*)?$/,
+                );
             }
         }
         const core = read('../../../../script.js');

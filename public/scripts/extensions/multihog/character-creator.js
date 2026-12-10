@@ -3,7 +3,7 @@ import { DEFAULT_PC_SECTIONS } from './src/state/schema-sections.js';
 import { readCreatorPreferences, readCharacterCreationConfiguration, readCharacterCreationMemo, setCharacterCreatorPanelOpen } from '../../multihog/character-creator-state.js';
 import { saveCharacterCreatorValues, createCharacterPresetEditor } from '../../multihog/character-creator-editor.js';
 import { generateCharacterBiography } from '../../multihog/biography-generation-client.js';
-import { captureCharacterSetupSession, runCharacterSetupInstruction } from '../../multihog/character-setup-client.js';
+import { captureCharacterSetupSession, ensureCharacterSetupSession, runCharacterSetupInstruction } from '../../multihog/character-setup-client.js';
 import { buildOnboardingXpHint, buildOnboardingTimeHint, buildStartingGearHint, buildOnboardingActiveBlocks, buildCombatAndSkillScalingHint } from './constants.js';
 import { escapeHtml } from './memo-processor.js';
 import { characters, this_chid } from '../../../script.js';
@@ -281,6 +281,8 @@ export async function generateQuickStartCharacter(opts) {
 
     await runCharacterSetupInstruction(prompt, {
         session,
+        genre,
+        characterName: opts.nameVal,
         systemPromptMode: 'modules_only',
         connectionSettings: getCharacterCreationConnectionSettings(),
     });
@@ -451,14 +453,22 @@ function resolveOnboardingEl(fallbackEl) {
  * Entry point for delegated Generate clicks (survives refreshRenderedView innerHTML swaps).
  * @param {HTMLElement} el - the .rt-empty element
  */
+let characterCreatorGenerating = false;
 export function handleCharacterCreatorGenerate(el) {
+    if (characterCreatorGenerating) return;
     const onboardingEl = resolveOnboardingEl(el);
     if (!onboardingEl) return;
     const panel = /** @type {HTMLElement|null} */ (onboardingEl.querySelector('#rt-char-roll-panel'));
     if (!panel) return;
+    characterCreatorGenerating = true;
+    const button = /** @type {HTMLButtonElement|null} */ (panel.querySelector('#rt-cr-generate-btn'));
+    if (button) button.disabled = true;
     void handleCharRollGenerate(onboardingEl, panel).catch(error => {
         console.error('[Multihog] Character creation failed:', error);
-        if (panel.isConnected) toastr.error(error.message, 'Character Creator');
+        if (error.code !== 'CHARACTER_SETUP_DETACHED' && error.name !== 'AbortError') toastr.error(error.message, 'Character Creator');
+    }).finally(() => {
+        characterCreatorGenerating = false;
+        if (button?.isConnected) button.disabled = false;
     });
 }
 
@@ -679,9 +689,7 @@ export function showCharacterRollPanel(el) {
 
 
 async function handleCharRollGenerate(el, panel) {
-    const setupSession = captureCharacterSetupSession();
-
-    const s = readCharacterCreationConfiguration();
+    const s = readCreatorPreferences(['onboardingGenre', 'onboardingLevel', 'onboardingGearTier', 'onboardingUseCombatScalingGuide']);
     const nameVal        = /** @type {HTMLInputElement}   */ (panel.querySelector('#rt-cr-name'))?.value.trim()        || '';
     const genderVal      = /** @type {HTMLInputElement}   */ (panel.querySelector('#rt-cr-gender'))?.value.trim()      || '';
     const ageVal         = /** @type {HTMLInputElement}   */ (panel.querySelector('#rt-cr-age'))?.value.trim()         || '';
@@ -714,8 +722,9 @@ async function handleCharRollGenerate(el, panel) {
     const wordsRaw       = wordsSelectEl?.value === 'other' ? wordsCustomEl?.value : wordsSelectEl?.value;
     const wordCount      = parseInt(wordsRaw || '150', 10) || 150;
 
-    await saveCharacterCreatorValues(panel, { characterCreatorDraft: collectCharacterCreatorDraft(panel),
-        onboardingLevel: levelRawVal === 'none' ? 'none' : level, onboardingGearTier: gearTier, onboardingUseCombatScalingGuide: useCombatScalingGuide });
+    const values = { characterCreatorDraft: collectCharacterCreatorDraft(panel), onboardingLevel: levelRawVal === 'none' ? 'none' : level,
+        onboardingGearTier: gearTier, onboardingUseCombatScalingGuide: useCombatScalingGuide };
+    const setupSession = await ensureCharacterSetupSession({ genre, prepare: () => saveCharacterCreatorValues(panel, values) });
     setupSession.assertCurrent();
 
     const { prompt, extraHints, cardSnippet } = buildCharacterGenerationPrompt({
@@ -726,6 +735,7 @@ async function handleCharRollGenerate(el, panel) {
     });
 
     const onboardingEl = resolveOnboardingEl(el) || el;
+    if (onboardingEl !== el) showCharacterRollPanel(onboardingEl);
     const livePanel = onboardingEl.querySelector('#rt-char-roll-panel') || panel;
     onboardingEl.querySelectorAll('.rt-random-char-btn').forEach(b => {
         b.classList.add('is-busy');
@@ -739,6 +749,8 @@ async function handleCharRollGenerate(el, panel) {
     try {
         const setup = await runCharacterSetupInstruction(prompt, {
             session: setupSession,
+            genre,
+            characterName: nameVal,
             systemPromptMode: 'modules_only',
             connectionSettings: getCharacterCreationConnectionSettings(),
         });
@@ -754,7 +766,7 @@ async function handleCharRollGenerate(el, panel) {
         }
     } finally {
         portraits?.endAutoGenerationHold?.(refreshRenderedView);
-        const resetEl = el;
+        const resetEl = onboardingEl;
         const resetPanel = resetEl.querySelector('#rt-char-roll-panel') || panel;
         const hasName = Boolean(/** @type {HTMLInputElement|null} */ (resetEl.querySelector('#rt-onboarding-rolled-name'))?.value?.trim());
         resetEl.querySelectorAll('.rt-random-char-btn').forEach(b => {

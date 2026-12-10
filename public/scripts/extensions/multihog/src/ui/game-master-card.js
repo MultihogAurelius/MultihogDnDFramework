@@ -1,9 +1,8 @@
-import { characters, getCharacters, getRequestHeaders, selectCharacterById } from '../../../../../script.js';
+import { characters, createNarratorCampaign, getCharacters, getRequestHeaders, selectCharacterById } from '../../../../../script.js';
 import {
     buildGameMasterCharacterCreatePayload,
     findCharacterByName,
     GAME_MASTER_CARD_NAME,
-    normalizeCharacterName,
     resolveNarratorCardName,
 } from './game-master-card-lib.js';
 
@@ -15,6 +14,30 @@ export {
     resolveNarratorCardName,
 } from './game-master-card-lib.js';
 
+async function getOrCreateNarratorCard(name, signal) {
+    const headers = getRequestHeaders();
+    const response = await fetch('/api/characters/all', { method: 'POST', headers, body: JSON.stringify({}), signal });
+    if (!response.ok) throw new Error(await response.text());
+    const existing = findCharacterByName(await response.json(), name);
+    if (existing?.avatar) return { avatar: existing.avatar, created: false };
+
+    signal?.throwIfAborted();
+    const saved = await fetch('/api/characters/create', {
+        method: 'POST', headers, body: JSON.stringify(buildGameMasterCharacterCreatePayload(name)),
+    });
+    if (!saved.ok) throw new Error(await saved.text());
+    const avatar = (await saved.text()).trim();
+    if (!avatar) throw new Error('The narrator card could not be created.');
+    return { avatar, created: true };
+}
+
+export async function openGameMasterCampaign(signal, title) {
+    const { avatar } = await getOrCreateNarratorCard(GAME_MASTER_CARD_NAME, signal);
+    signal.throwIfAborted();
+    await getCharacters();
+    return createNarratorCampaign(avatar, signal, title);
+}
+
 /**
  * Create an empty narrator card, or select it if it already exists.
  * @param {{ name?: string }} [options]
@@ -22,64 +45,21 @@ export {
  */
 export async function createOrSelectGameMasterCard(options = {}) {
     const name = resolveNarratorCardName(options.name);
-    const headers = getRequestHeaders();
-
-    let allChars = [];
+    let avatar = '', created = false;
     try {
-        const res = await fetch('/api/characters/all', {
-            method: 'POST',
-            headers,
-            body: JSON.stringify({}),
-        });
-        if (!res.ok) throw new Error(await res.text());
-        const raw = await res.json();
-        allChars = Array.isArray(raw) ? raw : [];
-    } catch (err) {
-        const msg = String(err?.message || err || 'Failed to load character cards.');
-        globalThis.toastr?.error?.(msg.substring(0, 180), 'Multihog D&D Framework');
-        return { ok: false, created: false, selected: false, avatar: '', name };
-    }
-
-    const selectByAvatarOrName = async (avatar = '', targetName = name) => {
-        if (typeof getCharacters === 'function') await getCharacters();
-        const index = characters.findIndex(c => (
-            (avatar && c.avatar === avatar)
-            || normalizeCharacterName(c?.name) === normalizeCharacterName(targetName)
-        ));
-        if (index !== -1 && typeof selectCharacterById === 'function') {
+        ({ avatar, created } = await getOrCreateNarratorCard(name));
+        await getCharacters();
+        const index = characters.findIndex(card => card.avatar === avatar);
+        const selected = index >= 0;
+        if (selected) {
             await selectCharacterById(index);
-            return true;
+            if (created) globalThis.toastr?.success?.(`Created and selected "${name}".`, 'Multihog D&D Framework');
+            else globalThis.toastr?.info?.(`"${name}" already exists — selected it.`, 'Multihog D&D Framework');
         }
-        return false;
-    };
-
-    const existing = findCharacterByName(allChars, name);
-    if (existing) {
-        try {
-            const selected = await selectByAvatarOrName(existing.avatar, name);
-            globalThis.toastr?.info?.(`"${name}" already exists — selected it.`, 'Multihog D&D Framework');
-            return { ok: true, created: false, selected, avatar: existing.avatar || '', name };
-        } catch (err) {
-            const msg = String(err?.message || err || 'Failed to select Game Master card.');
-            globalThis.toastr?.error?.(msg.substring(0, 180), 'Multihog D&D Framework');
-            return { ok: false, created: false, selected: false, avatar: existing.avatar || '', name };
-        }
-    }
-
-    try {
-        const res = await fetch('/api/characters/create', {
-            method: 'POST',
-            headers,
-            body: JSON.stringify(buildGameMasterCharacterCreatePayload(name)),
-        });
-        if (!res.ok) throw new Error(await res.text());
-        const avatarKey = (await res.text()).trim();
-        const selected = await selectByAvatarOrName(avatarKey, name);
-        globalThis.toastr?.success?.(`Created and selected "${name}".`, 'Multihog D&D Framework');
-        return { ok: true, created: true, selected, avatar: avatarKey, name };
+        return { ok: true, created, selected, avatar, name };
     } catch (err) {
-        const msg = String(err?.message || err || 'Failed to create Game Master card.');
+        const msg = String(err?.message || err || 'Failed to open the narrator card.');
         globalThis.toastr?.error?.(msg.substring(0, 180), 'Multihog D&D Framework');
-        return { ok: false, created: false, selected: false, avatar: '', name };
+        return { ok: false, created, selected: false, avatar, name };
     }
 }

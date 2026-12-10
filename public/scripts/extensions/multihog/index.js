@@ -560,19 +560,19 @@ function scheduleAutoApply() {
 }
 
 const CONNECTION_SETTINGS_UI = [
-    { key: 'state_tracker', control: '#rpg_tracker_connection_source', slot: '#rpg_connection_slot_state_tracker', label: 'State Tracker', recommendation: 'I recommend a cheap mid-tier model such as GPT-5.6 Luna, Gemini Flash/Flash-Lite series, or Deepseek V4 Flash latest.' },
+    { key: 'state_tracker', control: '#rpg_tracker_connection_source', slot: '#rpg_connection_slot_state_tracker', label: 'State Tracker' },
     { key: 'combat_override', control: '#rpg_combat_api_override', slot: '#rpg_connection_slot_combat_override', label: 'Combat API Override' },
-    { key: 'lorebook_agent', control: '#rpg_tracker_router_source', slot: '#rpg_connection_slot_lorebook_agent', label: 'Lorebook Agent', recommendation: 'Same models work fine here as with the State Tracker.' },
+    { key: 'lorebook_agent', control: '#rpg_tracker_router_source', slot: '#rpg_connection_slot_lorebook_agent', label: 'Lorebook Agent' },
     { key: 'adventure_companion', control: '#rpg_adventure_companion_connection_source', slot: '#rpg_connection_slot_adventure_companion', label: 'Adventure Companion' },
-    { key: 'game_system_wizard', control: '#rpg_gs_wizard_connection_source', slot: '#rpg_connection_slot_game_system_wizard', label: 'Game System Wizard', recommendation: 'I recommend using a somewhat better model here such as Sonnet 5 or above for more robust and complex systems. Your mileage varies a lot here. Experiment.' },
-    { key: 'map_architect', control: '#rpg_map_architect_connection_source', slot: '#rpg_connection_slot_map_architect', label: 'Map Architect', recommendation: 'A capable reasoning model is recommended for coherent topology, hidden information, and entity placement. Map Architect builds the foundation map; give it a stronger model than occupancy and evolution.' },
-    { key: 'map_runtime', control: '#rpg_map_runtime_connection_source', slot: '#rpg_connection_slot_map_runtime', label: 'Map Updater', recommendation: 'Occupancy can use a cheaper model than Map Architect. JSON discipline still helps.' },
+    { key: 'game_system_wizard', control: '#rpg_gs_wizard_connection_source', slot: '#rpg_connection_slot_game_system_wizard', label: 'Game System Wizard' },
+    { key: 'map_architect', control: '#rpg_map_architect_connection_source', slot: '#rpg_connection_slot_map_architect', label: 'Map Architect' },
+    { key: 'map_runtime', control: '#rpg_map_runtime_connection_source', slot: '#rpg_connection_slot_map_runtime', label: 'Map Updater' },
     { key: 'map_evolution', control: '#rpg_map_evolution_connection_source', slot: '#rpg_connection_slot_map_evolution', label: 'Map Evolution' },
     { key: 'world_progression', control: '#rpg_world_connection_source', slot: '#rpg_connection_slot_world_progression', label: 'World Progression' },
-    { key: 'portraits', control: '#rpg_portrait_connection_source', slot: '#rpg_connection_slot_portraits', label: 'Portrait Generation', recommendation: 'A lightweight model should do fine.' },
+    { key: 'portraits', control: '#rpg_portrait_connection_source', slot: '#rpg_connection_slot_portraits', label: 'Portrait Generation' },
 ];
 
-function normalizeCentralConnectionDrawer(drawer, key, label, recommendation = '') {
+function normalizeCentralConnectionDrawer(drawer, key, label) {
     if (!(drawer instanceof HTMLElement)) return;
     const drawerHeader = drawer.querySelector(':scope > .inline-drawer-toggle');
     drawerHeader?.classList.add('rt-centered-drawer-header', 'rt-central-connection-header');
@@ -590,15 +590,7 @@ function normalizeCentralConnectionDrawer(drawer, key, label, recommendation = '
     drawer.classList.remove('open');
     drawer.dataset.connectionKey = key;
     const content = drawer.querySelector(':scope > .inline-drawer-content');
-    if (content instanceof HTMLElement) {
-        content.style.display = 'none';
-        if (recommendation && !content.querySelector(':scope > .rt-connection-recommendation')) {
-            const note = document.createElement('div');
-            note.className = 'rt-connection-recommendation';
-            note.textContent = recommendation;
-            content.prepend(note);
-        }
-    }
+    if (content instanceof HTMLElement) content.style.display = 'none';
 }
 
 function openMapThemesSettings() {
@@ -627,7 +619,7 @@ function organizeConnectionSettingsUI() {
             originalParent.insertBefore(shortcut, drawer);
         }
 
-        normalizeCentralConnectionDrawer(drawer, definition.key, definition.label, definition.recommendation);
+        normalizeCentralConnectionDrawer(drawer, definition.key, definition.label);
         slot.appendChild(drawer);
     }
 
@@ -1520,7 +1512,8 @@ export const multihogReady = (async function init() {
         // ── CYOA Settings Popup ───────────────────────────────────────────────────
 
         // Native settings and onboarding use the same revisioned narrator owner.
-        bindNativeNarratorOptions(document, { onSaved: async (key, _result, isCurrent) => {
+        bindNativeNarratorOptions(document, { onSaved: async (key, result, isCurrent) => {
+            if (!result.chatId) return;
             if (key === LOCATION_MAPPING_SECTION_TAG) syncLocationMappingRuntime();
             if (!isCurrent()) return;
             refreshOrderList();

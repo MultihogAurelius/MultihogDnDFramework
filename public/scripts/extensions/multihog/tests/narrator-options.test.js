@@ -18,6 +18,19 @@ it('unset narrator flags retain shipped CYOA and quest defaults', () => {
         read: component => ({ scopeId: component === 'campaign-config' ? 'original' : 'current', value: {} }) });
     expect(state.values).toMatchObject({ CYOA_mode: defaults.CYOA_mode, ...QUEST_POLICY_DEFAULTS });
 });
+it('reads and edits global options while unloaded without capturing a campaign or clearing other defaults', async () => {
+    const identity = () => ({ state: 'unloaded', chatId: '' }), fence = new AbortController();
+    let narratorDefaults = { narrativePacing: 'downtime', syspromptModules: { loot: false } };
+    const read = vi.fn(() => ({ scopeId: 'current', value: { narratorDefaults } }));
+    const write = vi.fn(), capture = vi.fn();
+    const control = createNarratorOptionControl({ identity, signal: () => fence.signal, write, capture,
+        writeDefaults: async derive => { narratorDefaults = derive(narratorDefaults); } });
+    expect(readNarratorOptions({ read, identity }).values).toMatchObject({ loot: false, questsDeadlines: true, questsFrustration: true });
+    await control.set('questsDeadlines', false);
+    expect(narratorDefaults).toEqual({ narrativePacing: 'downtime',
+        syspromptModules: { loot: false, questsDeadlines: false, questsFrustration: false } });
+    expect(capture).not.toHaveBeenCalled(); expect(write).not.toHaveBeenCalled();
+});
 it('reads effective unlocked activation and quest policies without exposing catalog content', () => {
     const read = vi.fn(component => component === 'campaign-config'
         ? { scopeId: 'original', value: { syspromptModules: { CYOA_mode: false, questsDeadlines: true }, setup: { syspromptSnippetStates: { unlocked: true } } } }

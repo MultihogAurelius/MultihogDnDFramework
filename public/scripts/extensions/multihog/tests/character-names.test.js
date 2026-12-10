@@ -55,7 +55,7 @@ describe('genre character-name pools', () => {
         expect(rendererSource).toContain('id="rt-quickstart-begin"');
         expect(quickStartSource).toMatch(/selectedName = pickGenreCharacterName\(selectedGenre\)/);
         expect(quickStartSource).toMatch(/selectedName = nameInput\.value\.trim\(\)/);
-        expect(quickStartSource).toMatch(/runQuickStart\(selectedGenre, rootEl, selectedName, instructionsInput\?\.value \|\| ''\)/);
+        expect(quickStartSource).toMatch(/runQuickStart\(selectedGenre, rootEl, selectedName, instructionsInput\?\.value \|\| '', persistQuickStartOptions\)/);
         expect(quickStartSource).toMatch(/const nameVal = String\(selectedName \|\| ''\)\.trim\(\)/);
         expect(quickStartSource).not.toContain('Roll a character name before starting.');
         expect(quickStartSource).toMatch(/if \(!selectedGenre\) return;/);

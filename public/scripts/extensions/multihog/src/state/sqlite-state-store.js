@@ -3,6 +3,7 @@ import { buildDefaultSettings, FACTORY_SETTINGS_VERSION } from './defaults.js';
 import { notifyManagedMainChanged } from '../../../../multihog/main-prompt-slot.js';
 import { createTrackerHistorySnapshot } from '../../../../multihog/tracker-history-view.js';
 import { validCyoaAcknowledgement } from '../../../../multihog/cyoa-configuration-contract.js';
+import { narratorDefaultsForCampaign } from '../../../../multihog/narrator-defaults.js';
 import { validMapThemeAcknowledgement } from '../../../../multihog/map-theme-contract.js';
 import { assertGenericConfigurationFields } from '../../../../multihog/configuration-policy.js';
 import { CYOA_VISUAL_CONFIG_KEYS } from './chat-setup.js';
@@ -1093,7 +1094,9 @@ export async function changeEvolutionHistory(action, target) {
 
 /** A detached committed view for derived prompts; pending UI edits never enter it. */
 export function getCommittedPromptValues() {
-    return clone({ ...globalValue, ...Object.assign({}, ...Object.values(campaignValues)) });
+    const configuration = activeCampaignId ? Object.assign({}, ...Object.values(campaignValues))
+        : narratorDefaultsForCampaign(globalValue.narratorDefaults);
+    return clone({ ...globalValue, ...configuration });
 }
 export function getStateStoreStatus() {
     return { unsafe: Boolean(failed), dirty, pending: Boolean(controllerSaveDrains.size || draftDrainPromise), error: failed?.message || null };
@@ -1300,7 +1303,7 @@ export function installDatabaseChatChangeGuard(beforeSwitch = async () => {}) {
     appStateClient.registerChatChangeGuard({
         before: async destinationId => {
             const currentId = activeCampaignId;
-            if (currentId !== destinationId) {
+            if (!currentId || currentId !== destinationId) {
                 if (currentId) await beforeSwitch(currentId);
                 await flushStateSaves();
             }

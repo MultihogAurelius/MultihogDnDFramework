@@ -121,7 +121,9 @@ it('edits pacing, advanced RNG and relationship defaults with no chat open', asy
         narrativePacing: 'shorter_outputs', diceD100Mode: true, rngQueueD100: true, npcRelationshipBars: true,
     }));
     expect(f.write.mock.calls.every(([component]) => component === 'global-config')).toBe(true);
-    expect(f.nodes.get('#rpg_tracker_core_prompt').disabled).toBe(true);
+    const core = f.nodes.get('#rpg_tracker_core_prompt');
+    expect(core.disabled).toBe(true);
+    expect(core.value).toBe(buildDefaultSettings().systemPromptTemplate);
 });
 
 describe('shared native and Agent-panel policy ownership', () => {

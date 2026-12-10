@@ -1,6 +1,6 @@
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { readStateComponent, flushStateSaves } from '../extensions/multihog/src/state/sqlite-state-store.js';
-import { FULL_REVIEW_STATE_SYSTEM_PROMPT, FULL_REVIEW_USER_PROMPT_SUFFIX } from '../extensions/multihog/src/state/defaults.js';
+import { buildDefaultSettings, FULL_REVIEW_STATE_SYSTEM_PROMPT, FULL_REVIEW_USER_PROMPT_SUFFIX } from '../extensions/multihog/src/state/defaults.js';
 import { DEFAULT_MAP_EVOLUTION_SYSTEM_PROMPT } from '../extensions/multihog/map-evolution-prompt.js';
 import { DEFAULT_MAP_EVOLUTION_COMPRESS_SYSTEM_PROMPT } from '../extensions/multihog/map-evolution-compress-prompt.js';
 import { DEFAULT_MAP_ARCHITECT_SYSTEM_PROMPT } from '../extensions/multihog/map-architect-prompt.js';
@@ -87,6 +87,8 @@ const resets = [
 ];
 const authority = stateAuthorityForKey;
 const narratorFields = ['narrativePacing', 'npcRelationshipBars', ...RNG_FIELDS];
+const { systemPromptTemplate, userPromptSuffix } = buildDefaultSettings();
+const defaultTrackerPrompts = { systemPromptTemplate, userPromptSuffix };
 const keys = [...new Set([...controls.map(([, key]) => key), ...Object.values(AGENT_POSITION_ROLES), ...AGENT_LOOKBACK_FIELDS, ...PORTRAIT_PROMPT_READ_FIELDS, ...IMAGE_PREFERENCE_FIELDS, ...RELATIONSHIP_PREFERENCE_FIELDS, 'enabled', 'narratorDefaults'])];
 const fields = Object.fromEntries([...new Set(keys.map(authority))].map(component => [component,
     keys.filter(key => authority(key) === component)]));
@@ -290,7 +292,8 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
                 node.style.color = values[key] ? '#ffa500' : '';
             }
             else node.value = reviewText && values.fullReviewStateMode
-                ? key === 'systemPromptTemplate' ? FULL_REVIEW_STATE_SYSTEM_PROMPT : FULL_REVIEW_USER_PROMPT_SUFFIX : String(values[key] ?? '');
+                ? key === 'systemPromptTemplate' ? FULL_REVIEW_STATE_SYSTEM_PROMPT : FULL_REVIEW_USER_PROMPT_SUFFIX
+                : String(values[key] ?? defaultTrackerPrompts[key] ?? '');
         }
         for (const [id, active] of [['rpg_tracker_lookback_numeric_row', !values.lookbackSinceLastUser],
             ['rpg_tracker_router_lookback_numeric_row', lookbackMode === 'fixed'], ['rt-agent-router-lookback-container', lookbackMode === 'fixed']]) {
@@ -318,6 +321,8 @@ export function bindNativeAgentConfiguration(root = globalThis.document, {
         const reviewNote = root?.querySelector?.('#rpg_tracker_full_review_note');
         if (reviewNote) reviewNote.style.display = values.fullReviewStateMode ? 'block' : 'none';
         const coreReset = root?.querySelector?.('#rpg_tracker_btn_reset_prompt');
+        const promptPreview = root?.querySelector?.('#rpg_tracker_prompt_preview_note');
+        if (promptPreview) promptPreview.hidden = target.state === 'loaded';
         if (coreReset) { coreReset.disabled = isScheduleControlBusy(coreReset) || Boolean(values.fullReviewStateMode) || target.state !== 'loaded'; coreReset.style.opacity = values.fullReviewStateMode ? '0.4' : '1'; }
         const consolidation = root?.querySelector?.('#rpg_world_progression_consolidate_interval_container');
         if (consolidation) consolidation.style.display = values.worldProgressionConsolidateEnabled ? '' : 'none';

@@ -217,4 +217,25 @@ describe('General & Visuals settings', () => {
         expect(settingsMarkup.slice(animation, library)).toContain('Animate all custom bar changes in State Tracker');
         expect(settingsMarkup).not.toContain('âˆ’value');
     });
+
+    it('aligns nested settings accordions flush-left and consolidates State Tracker module actions', () => {
+        const style = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+        expect(style).toContain('.rt-settings-overlay .rt-so-panel .inline-drawer .inline-drawer');
+        expect(style).toContain('margin-left: 0;');
+        expect(style).toContain('width: 100%;');
+        expect(style).toContain('box-sizing: border-box;');
+        expect(style).toContain('gap: 6px;');
+
+        expect(settingsMarkup).toContain('class="rt-st-module-actions-primary"');
+        expect(settingsMarkup).toContain('class="rt-st-module-actions-secondary"');
+        const secondaryStart = settingsMarkup.indexOf('class="rt-st-module-actions-secondary"');
+        const secondaryEnd = settingsMarkup.indexOf('</div>', secondaryStart);
+        const secondaryMarkup = settingsMarkup.slice(secondaryStart, secondaryEnd);
+        [
+            'id="rpg_tracker_export_all_modules"',
+            'id="rpg_tracker_import_modules"',
+            'id="rpg_tracker_btn_reset_all_prompts"',
+            'id="rpg_tracker_delete_all_custom_modules"',
+        ].forEach(id => expect(secondaryMarkup).toContain(id));
+    });
 });

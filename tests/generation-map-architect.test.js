@@ -699,8 +699,8 @@ describe('server-owned CreateAreaMap tool', () => {
         const topology = capture.requests.find(request => blob(request).includes('CREATE ONE PRIVATE TOPOLOGY'));
         const assets = capture.requests.find(request => blob(request).includes('POPULATE ONE LOCKED PRIVATE MAP'));
         expect(topology.profile.config.model).toBe('test/model');
-        expect(topology.profile.config.stream).toBe(false);
-        expect(assets.profile.config.stream).toBe(false);
+        expect(topology.profile.config.stream).toBe(true);
+        expect(assets.profile.config.stream).toBe(true);
         expect(JSON.stringify(topology.messages)).not.toContain(SECRET);
         const document = mapDocument();
         expect(document.site).toBe(SITE);

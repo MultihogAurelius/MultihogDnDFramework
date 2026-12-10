@@ -81,7 +81,7 @@ ${intent.kind ? `The requested kind is locked: ${intent.kind}.` : ''}
 Do not include the site name in keywords. Output only the JSON object.`;
     try {
         const text = await collectModelText(provider, { purpose: 'map-architect:brief', runId: run.id, jobId: job.id, signal,
-            profile: { ...profile, config: { ...profile.config, stream: false,
+            profile: { ...profile, config: { ...profile.config, stream: true,
                 max_tokens: Math.min(4000, Math.max(1000, Number(profile.config?.max_tokens) || 4000)) } }, secrets,
             messages: [{ role: 'system', content: DEFAULT_MAP_ARCHITECT_BRIEF_SYSTEM_PROMPT }, { role: 'user', content: user }] },
         { errorPrefix: 'MAP_ARCHITECT_BRIEF', maxOutputBytes: 64 * 1024 });

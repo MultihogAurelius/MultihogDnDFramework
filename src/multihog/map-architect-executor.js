@@ -487,7 +487,7 @@ async function runCreateAreaMap(rawArgs, context) {
     const secrets = resolveGenerationSecrets(directories, generationProfile.secretRefs, { readSecret });
     const profile = {
         ...generationProfile,
-        config: { ...asObject(generationProfile.config), stream: false },
+        config: { ...asObject(generationProfile.config), stream: true },
     };
     const story = recentStory(messages, rawArgs.lookback ?? lookbackTurns(settings), { sites: loaded.sites });
     const currentTime = currentTimeFrom(settings);

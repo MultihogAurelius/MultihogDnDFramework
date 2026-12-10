@@ -6,6 +6,7 @@ import { MultihogStateError } from './errors.js';
 import crypto from 'node:crypto';
 import { measureProviderRequest, normalizeProviderUsage } from './provider-accounting.js';
 import { observeProviderUsage } from './provider-usage-observer.js';
+import { sanitizeProviderErrorBody } from './provider-error-body.js';
 
 const PROVIDER_CHAT_URLS = Object.freeze({
     openai: 'https://api.openai.com/v1/chat/completions',
@@ -501,11 +502,18 @@ export function createProviderDispatcher({
                     throw new MultihogStateError(redactSecrets(error.message, secrets), 'PROVIDER_DISPATCH_FAILED', 502);
                 }
                 if (!response?.ok) {
-                    const detail = redactSecrets(await response.text().catch(() => response.statusText), secrets);
+                    const rawDetail = await response.text().catch(() => response.statusText);
+                    const detail = redactSecrets(sanitizeProviderErrorBody(rawDetail, {
+                        status: response.status,
+                        statusText: response.statusText,
+                        contentType: response.headers?.get?.('content-type') || '',
+                    }), secrets);
                     throw new MultihogStateError(detail || `Provider returned HTTP ${response.status}.`,
                         'PROVIDER_DISPATCH_FAILED', 502, { status: response.status });
                 }
-                if (prepared.body.stream === false) {
+                // Some upstreams ignore stream:true and answer with one JSON document.
+                const jsonFallback = prepared.body.stream && /application\/json/i.test(response.headers?.get?.('content-type') || '');
+                if (prepared.body.stream === false || jsonFallback) {
                     const body = await response.text().catch(error => {
                         if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
                             throw new MultihogStateError('The provider did not send a complete response before the request was cancelled or timed out.', 'PROVIDER_RESPONSE_TIMEOUT', 504);

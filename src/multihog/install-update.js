@@ -43,7 +43,8 @@ async function fetchOriginUpdate(git) {
     }
 
     const localCommit = await git.revparse(['HEAD']);
-    await git.raw(['fetch', '--no-tags', '--no-recurse-submodules', '--no-write-fetch-head', '--refmap=', 'origin', `+${remoteRef}:${trackingRef}`]);
+    await git.raw(['fetch', '--no-tags', '--no-recurse-submodules', '--no-write-fetch-head', '--refmap=', 'origin',
+        `+${remoteRef}:${trackingRef}`, 'refs/tags/multihog-v*:refs/tags/multihog-v*']);
     const remoteCommit = await git.revparse([trackingRef]);
     const counts = await git.raw(['rev-list', '--left-right', '--count', `${localCommit}...${remoteCommit}`]);
     const [ahead, behind] = counts.trim().split('\t').map(Number);

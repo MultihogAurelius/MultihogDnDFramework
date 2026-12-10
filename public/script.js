@@ -430,7 +430,7 @@ let firstRun = false;
 export let settingsReady = false;
 let nativeSettingsSaveQueue = null;
 let currentVersion = '0.0.0';
-export let displayVersion = 'SillyTavern';
+export let displayVersion = 'Multihog';
 
 let generation_started = new Date();
 /** @type {Character[]} */
@@ -445,7 +445,7 @@ export const default_avatar = 'img/ai4.png';
 export const system_avatar = 'img/five.png';
 export const comment_avatar = 'img/quill.png';
 export const default_user_avatar = 'img/user-default.png';
-export let CLIENT_VERSION = 'SillyTavern:UNKNOWN:Cohee#1207'; // For Horde header
+export let CLIENT_VERSION = 'Multihog:UNKNOWN:MultihogAurelius'; // For Horde header
 let optionsPopper = Popper.createPopper(document.getElementById('options_button'), document.getElementById('options'), {
     placement: 'top-start',
 });
@@ -515,21 +515,21 @@ export const MAX_INJECTION_DEPTH = 10000;
 
 async function getClientVersion() {
     try {
-        const response = await fetch('/version');
+        const response = await fetch('/version', { cache: 'no-store' });
+        if (!response.ok) {
+            throw new Error(`Version request returned HTTP ${response.status}`);
+        }
         const data = await response.json();
         CLIENT_VERSION = data.agent;
-        displayVersion = `SillyTavern ${data.pkgVersion}`;
         currentVersion = data.pkgVersion;
-
-        if (data.gitRevision && data.gitBranch) {
-            displayVersion += ` '${data.gitBranch}' (${data.gitRevision})`;
+        // An older server can serve the updated frontend before it has restarted.
+        if (/^\d{4}\.(?:[1-9]|1[0-2])\.(?:0|[1-9]\d*)$/.test(currentVersion)) {
+            displayVersion = `Multihog ${currentVersion}`;
         }
-
-        $('#version_display').text(displayVersion);
-        $('#version_display_welcome').text(displayVersion);
     } catch (err) {
         console.error('Couldn\'t get client version', err);
     }
+    $('#version_display, #version_display_welcome').text(displayVersion);
 }
 
 async function notifyMultihogUpdate() {
@@ -811,10 +811,10 @@ async function firstLoadInit() {
     initLoaderOverlay.classList.add('splash-screen');
 
     const splashLogo = document.createElement('img');
-    splashLogo.src = '/img/logo.png';
-    splashLogo.alt = 'SillyTavern';
+    splashLogo.src = '/img/multihog-192.png';
+    splashLogo.alt = 'Multihog';
     splashLogo.className = 'splash-logo';
-    splashLogo.ariaLabel = t`SillyTavern Logo`;
+    splashLogo.ariaLabel = t`Multihog Logo`;
 
     const splashMessage = document.createElement('h2');
     splashMessage.className = 'splash-message';

@@ -108,14 +108,14 @@
         "lodash-es": "^4.18.1",
         "qs": "^6.17.2"
     },
-    "name": "sillytavern",
+    "name": "multihog",
     "type": "module",
     "license": "AGPL-3.0",
     "repository": {
         "type": "git",
-        "url": "https://github.com/SillyTavern/SillyTavern.git"
+        "url": "https://github.com/MultihogAurelius/MultihogDnDFramework-Standalone.git"
     },
-    "version": "1.18.0",
+    "version": "2026.12.0",
     "scripts": {
         "init": "node src/server-init.js",
         "start": "node server.js",
@@ -132,6 +132,7 @@
         "plugins:install": "node plugins install"
     },
     "bin": {
+        "multihog": "./src/server-global.js",
         "sillytavern": "./src/server-global.js"
     },
     "rules": {

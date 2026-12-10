@@ -1,0 +1,31 @@
+name: Version Multihog
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  tag:
+    if: github.event.deleted == false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+      - name: Tag the pushed commit
+        shell: python
+        env:
+          PUSHED_AT: ${{ github.event.repository.pushed_at }}
+        run: |
+          from datetime import datetime, timezone
+          from os import environ
+          from subprocess import run
+
+          timestamp = environ["PUSHED_AT"]
+          pushed_at = (datetime.fromtimestamp(int(timestamp), timezone.utc) if timestamp.isdecimal()
+                       else datetime.fromisoformat(timestamp).astimezone(timezone.utc))
+          tag = f"multihog-v{pushed_at.year}.{pushed_at.month}.{environ['GITHUB_RUN_NUMBER']}"
+          run(["git", "push", "origin", f"{environ['GITHUB_SHA']}:refs/tags/{tag}"], check=True)

@@ -128,8 +128,20 @@ export function getBasicAuthHeader(auth) {
     return `Basic ${encoded}`;
 }
 
+/** @type {Promise<{commit: string, gitRevision: string, gitBranch: string, commitDate: string}> | undefined} */
+let runningGitVersion;
+
+/** @param {import('simple-git').SimpleGit} git */
+async function readGitVersion(git) {
+    const commit = await git.revparse(['HEAD']);
+    const gitRevision = await git.revparse(['--short', commit]);
+    const gitBranch = await git.revparse(['--abbrev-ref', 'HEAD']);
+    const commitDate = (await git.show(['-s', '--format=%ci', commit])).trim();
+    return { commit, gitRevision, gitBranch, commitDate };
+}
+
 /**
- * Returns the version of the running instance. Get the version from the package.json file and the git revision.
+ * Returns the version tag for this checkout, falling back to package.json.
  * Also returns the agent string for the Horde API.
  * @returns {Promise<{agent: string, pkgVersion: string, gitRevision: string | null, gitBranch: string | null, commitDate: string | null}>} Version info object
  */
@@ -143,18 +155,22 @@ export async function getVersion() {
         const require = createRequire(import.meta.url);
         const pkgJson = require(path.join(serverDirectory, './package.json'));
         pkgVersion = pkgJson.version;
-        if (commandExistsSync('git')) {
+        if (fs.existsSync(path.join(serverDirectory, '.git')) && commandExistsSync('git')) {
             const git = simpleGit({ baseDir: serverDirectory });
-            gitRevision = await git.revparse(['--short', 'HEAD']);
-            gitBranch = await git.revparse(['--abbrev-ref', 'HEAD']);
-            commitDate = await git.show(['-s', '--format=%ci', gitRevision]);
+            // A fast-forward in the updater changes the checkout before the running server restarts.
+            runningGitVersion ??= readGitVersion(git);
+            const info = await runningGitVersion;
+            ({ gitRevision, gitBranch, commitDate } = info);
+            const tags = await git.raw(['tag', '--points-at', info.commit, '--sort=-version:refname', '--list', 'multihog-v*']);
+            const versionTag = tags.split(/\r?\n/).find(tag => /^multihog-v\d{4}\.(?:[1-9]|1[0-2])\.[1-9]\d*$/.test(tag));
+            pkgVersion = versionTag?.slice('multihog-v'.length) ?? pkgVersion;
         }
     } catch {
         // suppress exception
     }
 
-    const agent = `SillyTavern:${pkgVersion}:Cohee#1207`;
-    return { agent, pkgVersion, gitRevision, gitBranch, commitDate: commitDate?.trim() ?? null };
+    const agent = `Multihog:${pkgVersion}:MultihogAurelius`;
+    return { agent, pkgVersion, gitRevision, gitBranch, commitDate };
 }
 
 /**

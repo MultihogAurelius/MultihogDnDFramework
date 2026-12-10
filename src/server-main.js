@@ -283,7 +283,7 @@ app.use(multerMonkeyPatch);
 
 app.get('/version', async function (_, response) {
     const data = await getVersion();
-    response.send(data);
+    response.set('Cache-Control', 'no-store').json(data);
 });
 
 const installUpdater = createInstallUpdater(serverDirectory);
@@ -313,7 +313,7 @@ async function preSetupTasks() {
 
     // Print formatted header
     console.log();
-    console.log(`SillyTavern ${version.pkgVersion}`);
+    console.log(`Multihog ${version.pkgVersion}`);
     if (version.gitBranch && version.commitDate) {
         const date = new Date(version.commitDate);
         const localDate = date.toLocaleString('en-US', { timeZoneName: 'short' });
@@ -455,9 +455,9 @@ async function postSetupTasks(result) {
         setInterval(writeHeartbeat, intervalMs).unref();
     }
 
-    setWindowTitle('SillyTavern WebServer');
+    setWindowTitle('Multihog WebServer');
 
-    let logListen = 'SillyTavern is listening on';
+    let logListen = 'Multihog is listening on';
 
     if (result.useIPv6 && !result.v6Failed) {
         logListen += color.green(
@@ -471,7 +471,7 @@ async function postSetupTasks(result) {
         );
     }
 
-    const goToLog = `Go to: ${color.blue(browserLaunchUrl)} to open SillyTavern`;
+    const goToLog = `Go to: ${color.blue(browserLaunchUrl)} to open Multihog`;
     const plainGoToLog = removeColorFormatting(goToLog);
 
     console.log(logListen);

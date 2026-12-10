@@ -1899,7 +1899,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                         <span class="rt-onboarding-crest-fencer rt-onboarding-crest-fencer-mirrored" aria-hidden="true">🤺</span>
                     </div>
                     <div style="font-size: 16px; font-weight: bold; color: var(--rt-text);">Multihog D&D Framework</div>
-                    <div style="margin: 8px auto 0; max-width: 520px; color: var(--rt-text-muted); font-size: 0.9em; line-height: 1.4;">Welcome to Multihog D&D Framework! To see the latest significant additions, check out the <a href="https://github.com/MultihogAurelius/SillyTavern-MultihogDnDFramework/releases" target="_blank" rel="noopener noreferrer" style="color: var(--rt-accent);">Releases section of the GitHub page</a>, which I treat as a kind of dev blog.</div>
+                    <div style="margin: 8px auto 0; max-width: 520px; color: var(--rt-text-muted); font-size: 0.9em; line-height: 1.4;">Welcome to Multihog D&D Framework! For the latest additions, read the dev blogs in <a href="https://github.com/MultihogAurelius/MultihogDnDFramework-Standalone/discussions" target="_blank" rel="noopener noreferrer" style="color: var(--rt-accent);">GitHub Discussions</a>.</div>
                 </div>
 
                 <div class="rt-onboarding-hero">

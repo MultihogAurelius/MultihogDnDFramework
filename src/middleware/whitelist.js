@@ -61,6 +61,7 @@ export default async function getWhitelistMiddleware() {
 
     const noLogPaths = [
         '/favicon.ico',
+        '/img/multihog.ico',
     ];
 
     await addDockerHostsToWhitelist();

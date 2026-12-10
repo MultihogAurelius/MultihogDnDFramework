@@ -2,7 +2,7 @@
 
 # Multihog D&D Framework
 
-*A highly customizable and modular RPG platform/simulation engine for SillyTavern.*
+*A highly customizable and modular standalone RPG platform and simulation engine.*
 
 Multihog is a standalone AI RPG engine built on a modified fork of [SillyTavern](https://github.com/SillyTavern/SillyTavern). It integrates the Multihog D&D Framework and uses SQLite for chats, lorebooks, and campaign state.
 
@@ -79,11 +79,13 @@ Together they solve the four core problems of LLM tabletop RP: the AI forgetting
 
 ## Installation
 
-**The packaged releases will likely not be up to date. I recommend cloning the repo or taking the steps below.**
+Install Git and the Node.js version listed in [.node-version](.node-version). Clone the standalone repository with `git clone https://github.com/MultihogAurelius/MultihogDnDFramework-Standalone.git`. Run `Start.bat` on Windows or `bash start.sh` on macOS and Linux from the checkout.
 
-1. Go to the SillyTavern extension menu.
-2. Click on "Install extension" at the top.
-3. Enter this repo's URL.
+### Updates
+
+Use the in-app update prompt, or stop Multihog and run `git pull --ff-only origin` before restarting. On Windows, `UpdateAndStart.bat` also pulls and starts the app.
+
+Each push to `main` gets a `multihog-vYEAR.MONTH.COUNT` tag on GitHub. The year and month come from the push date in UTC. The count starts at 1 and increments across months. The app displays the version tag for its running commit. Untagged checkouts and source archives display the package baseline, `2026.12.0`.
 
 ### Memo and map history storage
 

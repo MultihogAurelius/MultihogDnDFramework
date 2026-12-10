@@ -57,6 +57,16 @@ test('distinguishes local commits and divergence from a fast-forward update', as
     await expect(createInstallUpdater(install).apply()).resolves.toBe('diverged');
 });
 
+test('fetches a Multihog version tag created after its commit was pulled', async () => {
+    const installedCommit = git(install, 'rev-parse', 'HEAD');
+    git(origin, 'tag', 'multihog-v2026.12.1');
+    git(origin, 'tag', 'unrelated-v1');
+
+    await expect(checkInstallUpdate(install)).resolves.toBe('current');
+    expect(git(install, 'tag', '--list')).toBe('multihog-v2026.12.1');
+    expect(git(install, 'rev-parse', 'multihog-v2026.12.1')).toBe(installedCommit);
+});
+
 test('reports unavailable when origin cannot be checked or the branch tracks a different remote', async () => {
     git(install, 'remote', 'set-url', 'origin', path.join(directory, 'unreachable-origin'));
     await expect(checkInstallUpdate(install)).resolves.toBe('unavailable');

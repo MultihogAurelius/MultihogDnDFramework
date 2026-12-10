@@ -111,12 +111,12 @@ describe('onboarding Player Card options', () => {
         expect(html).toContain('Choose or create a narrator in <b>Narrator Configuration</b>');
     });
 
-    it('links the startup welcome note to the GitHub releases page', () => {
+    it('links the startup welcome note to the dev blogs in GitHub Discussions', () => {
         const html = renderMemoAsCards('', null, {});
 
         expect(html).toContain('Welcome to Multihog D&D Framework!');
-        expect(html).toContain('href="https://github.com/MultihogAurelius/SillyTavern-MultihogDnDFramework/releases"');
-        expect(html).toContain('Releases section of the GitHub page');
+        expect(html).toContain('href="https://github.com/MultihogAurelius/MultihogDnDFramework-Standalone/discussions"');
+        expect(html).toContain('GitHub Discussions</a>');
     });
 
     it('omits the Discord invite from the startup menu', () => {

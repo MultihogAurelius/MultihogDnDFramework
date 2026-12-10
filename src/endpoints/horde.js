@@ -14,8 +14,8 @@ export const router = express.Router();
  * @returns {Promise<string>} AIHorde client agent
  */
 async function getClientAgent() {
-    const version = await getVersion();
-    return version?.agent || 'SillyTavern:UNKNOWN:Cohee#1207';
+    const { agent } = await getVersion();
+    return agent;
 }
 
 /**

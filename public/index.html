@@ -80,10 +80,6 @@
                     <span name="samplerHelpButton" class="note-link-span fa-solid fa-circle-question"></span>
                 </a>
                 <div class="scrollableInner">
-                    <button type="button" class="menu_button menu_button_icon drawer-opener inline-flex" data-target="sys-settings-button">
-                        <i class="fa-solid fa-plug" aria-hidden="true"></i>
-                        <span data-i18n="API Connections">API Connections</span>
-                    </button>
                     <div class="flex-container flexNoGap" id="ai_response_configuration">
                         <div id="respective-presets-block" class="width100p">
                             <div id="kobold_api-presets">
@@ -1802,8 +1798,8 @@
                 </svg>
             </button>
         </div>
-        <div id="sys-settings-button" class="drawer" style="display: contents;">
-            <div class="drawer-toggle drawer-header" hidden>
+        <div id="sys-settings-button" class="drawer">
+            <div class="drawer-toggle drawer-header">
                 <div id="API-status-top" class="drawer-icon fa-solid fa-plug-circle-exclamation fa-fw closedIcon" title="API Connections" data-i18n="[title]API Connections;[no_connection_text]api_no_connection" no_connection_text="No connection..."></div>
             </div>
             <div id="rm_api_block" class="drawer-content closedDrawer">

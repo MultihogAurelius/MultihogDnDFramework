@@ -424,19 +424,25 @@ export function logNarratorToolResult({ runId, jobId, call, result, error, faile
 }
 
 async function* traceProviderResponse(events, request, requestId) {
+    let reasoning = '';
     let content = '';
     let toolCalls = '';
     let finishReason;
     try {
         for await (const event of events) {
+            if (event.type === 'reasoning') reasoning = appendTraceText(reasoning, event.text);
             if (event.type === 'delta') content = appendTraceText(content, event.text);
             if (event.type === 'tool_call') toolCalls = appendTraceText(toolCalls, `${event.name} (${event.id || 'no ID'})\n${event.arguments}\n`);
             if (event.type === 'done') finishReason = event.finishReason;
             yield event;
         }
     } finally {
-        if (finishReason || content || toolCalls) {
-            const output = [formatTraceSection('Tool calls', toolCalls), formatTraceSection('Assistant text', content)].filter(Boolean).join('\n\n');
+        if (finishReason || reasoning || content || toolCalls) {
+            const output = [
+                formatTraceSection('Assistant reasoning', reasoning),
+                formatTraceSection('Tool calls', toolCalls),
+                formatTraceSection('Assistant text', content),
+            ].filter(Boolean).join('\n\n');
             const result = `[Multihog Generation] ${request.purpose || 'generation'} provider response (request ${requestId}, job ${request.jobId || '-'}, finish ${finishReason || 'incomplete'})`;
             console.info(color.magenta(terminalText(`${result}\n${output || '(no assistant text or tool calls)'}`)));
         }

@@ -19,7 +19,7 @@ describe('NPC card / lore activation after a newly created entry', () => {
     });
 
     it('delegates Add NPC activation and relationships to one captured server transaction', () => {
-        const creatorStart = panel.indexOf('const createNpcFromCharCard = async');
+        const creatorStart = panel.indexOf('const addNpcToCampaign = async');
         const creatorEnd = panel.indexOf('const NPC_CREATOR_OVERLAY_ID', creatorStart);
         const creator = panel.slice(creatorStart, creatorEnd);
         expect(creator).toContain('await creator.add({ name, content, keywords: keys })');

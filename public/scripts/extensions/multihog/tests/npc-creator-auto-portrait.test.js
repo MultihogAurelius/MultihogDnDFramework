@@ -5,23 +5,28 @@ const source = (readFileSync(new URL('../src/ui/panel/panel-builder.js', import.
 
 describe('NPC Manager portrait generation', () => {
     it('queues the saved NPC entry when NPC auto-generation is enabled', () => {
-        const creatorStart = source.indexOf('const createNpcFromCharCard = async');
-        const creatorEnd = source.indexOf('const minimalReviewNpcWithAI = async', creatorStart);
+        const creatorStart = source.indexOf('const addNpcToCampaign = async');
+        const creatorEnd = source.indexOf('const NPC_CREATOR_OVERLAY_ID', creatorStart);
         const creator = source.slice(creatorStart, creatorEnd);
 
         expect(creatorStart).toBeGreaterThanOrEqual(0);
         expect(creator).toContain('s.portraitAutoGenerateNpcs');
         expect(creator).toContain("triggerBackgroundPortraitGeneration(name, refreshAll, { kind: 'npc', entryId: createdEntry.entryId })");
-        expect(creator.indexOf("fetch('/api/worldinfo/edit'")).toBeLessThan(
+        expect(creator).toContain('await creator.add({ name, content, keywords: keys })');
+        expect(creator.indexOf('await creator.add(')).toBeLessThan(
             creator.indexOf("triggerBackgroundPortraitGeneration(name, refreshAll, { kind: 'npc', entryId: createdEntry.entryId })"),
         );
-        expect(creator).toContain('charCard.portraitSrc');
+        expect(creator).toContain('if (portraitSrc)');
         expect(creator).toContain('!appliedPortrait');
         expect(creator).toContain("applyPortraitData(name, src, { kind: 'npc', entryId: createdEntry.entryId })");
     });
 
-    it('attaches NPC Manager to the NPCs header with a Library tab', () => {
+    it('attaches NPC Manager with Library, Freeform, and Archetype tabs', () => {
         expect(source).toContain("{ id: 'library', label: '📚 Library' }");
+        expect(source).toContain('{ id: \'freeform\', label: \'✍️ Freeform\' }');
+        expect(source).toContain('{ id: \'archetype\', label: \'🎭 Archetype\' }');
+        expect(source).toContain('const defaultTab = libraryCount > 0 ? \'library\' : \'freeform\';');
+        expect(source).not.toContain('From Card');
         expect(source).toContain('saveCampaignNpcToLibrary');
         expect(source).toContain('extractLibraryIdentityContent');
         expect(source).not.toContain('sanitizeNpcLibraryRecords');

@@ -59,7 +59,6 @@ import { bindRawMemoEditor } from '../../../../../multihog/raw-memo-editor.js';
 import { bindTrackerDeltaClear } from '../../../../../multihog/tracker-delta-control.js';
 import { readPanelLayout } from '../../../../../multihog/panel-layout-state.js';
 import { bindMapUpdaterCadence, refreshNativeAgentConfiguration, commitNativeConfigurationValues } from '../../../../../multihog/native-agent-configuration.js';
-import { openSettingsOverlay } from '../settings-overlay.js';
 import { stripDungeonMapSection, defaultMapSiteThreat, findLatestDungeonLocation } from '../../../dungeon-reality.js';
 import { escapeHtml as escapeMapHtml } from '../../../memo-processor.js';
 
@@ -577,7 +576,6 @@ export function createPanel(dependencies) {
         getLorebookManifest,
         getNarrativeBlocks,
         getNpcRelationshipMax,
-        getRequestHeaders,
         importNpcPackages,
         isMapUpdaterRunning,
         isMapEvolutionRunning,
@@ -714,16 +712,6 @@ export function createPanel(dependencies) {
             stopGeneration();
         });
     }
-
-    const settingsBtn = panel.querySelector('#rpg-tracker-settings-btn');
-    if (settingsBtn) {
-        settingsBtn.addEventListener('click', (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            openSettingsOverlay();
-        });
-    }
-
 
     // Chat Link toggle lives in extension settings (General & Visuals) only.
 
@@ -1058,10 +1046,10 @@ export function createPanel(dependencies) {
         void refreshImmersionView();
 
         // ════════════════════════════════════════════════════════════════════
-        //  NPC Creator Dialog — Card Import, Freeform, Archetype Generator
+        //  NPC Creator Dialog
         // ════════════════════════════════════════════════════════════════════
 
-        const createNpcFromCharCard = async (charCard, creator, draft) => {
+        const addNpcToCampaign = async (creator, draft, portraitSrc = '') => {
             creator.assertCurrent();
             const s = readStateComponent('global-config', { fields: ['enablePortraits', 'npcPortraits', 'portraitAutoGenerateNpcs'] }).value;
             const { name, content, keywords: keys } = draft;
@@ -1071,32 +1059,19 @@ export function createPanel(dependencies) {
             try {
                 createdEntry = await creator.add({ name, content, keywords: keys });
             } catch (error) {
-                toastr['error'](error.message || 'Failed to save NPC entry.', 'NPC Import');
+                toastr['error'](error.message || 'Failed to save NPC entry.', 'NPC Creator');
                 return false;
             }
             creator.assertCurrent();
 
-            // Embed portrait: library/package data URL or path, else ST character avatar
             let appliedPortrait = false;
-            if (charCard.portraitSrc) {
+            if (portraitSrc) {
                 try {
-                    let src = charCard.portraitSrc;
-                    if (!String(src).startsWith('data:image/')) {
-                        src = await fetchSrcAsDataUrl(src);
-                    }
+                    const src = portraitSrc.startsWith('data:image/') ? portraitSrc : await fetchSrcAsDataUrl(portraitSrc);
                     await applyPortraitData(name, src, { kind: 'npc', entryId: createdEntry.entryId });
                     appliedPortrait = true;
                 } catch (err) {
                     console.warn('[RPG Tracker] Failed to apply NPC library portrait:', err);
-                }
-            } else if (charCard.avatar) {
-                try {
-                    const avatarUrl = `/characters/${encodeURIComponent(charCard.avatar)}`;
-                    const src = await fetchSrcAsDataUrl(avatarUrl);
-                    await applyPortraitData(name, src, { kind: 'npc', entryId: createdEntry.entryId });
-                    appliedPortrait = true;
-                } catch (err) {
-                    console.warn('[RPG Tracker] Failed to embed character avatar as NPC portrait:', err);
                 }
             }
 
@@ -1130,40 +1105,6 @@ export function createPanel(dependencies) {
             const npcCreator = await createNpcCreator(bookName);
 
 
-            // Fetch character list with timeout to prevent UI hang
-            let allChars = [];
-            try {
-                const controller = new AbortController();
-                const timeoutId = setTimeout(() => controller.abort(), 15000);
-                const res = await fetch('/api/characters/all', {
-                    method: 'POST', headers: getRequestHeaders(),
-                    body: JSON.stringify({}),
-                    signal: controller.signal,
-                });
-                clearTimeout(timeoutId);
-                if (res.ok) {
-                    const raw = await res.json();
-                    // Strip heavy fields to reduce memory — keep only what we need
-                    allChars = (Array.isArray(raw) ? raw : []).map(c => ({
-                        name: c.name || '',
-                        avatar: c.avatar || '',
-                        description: (c.description || ''),
-                        personality: (c.personality || ''),
-                        scenario: (c.scenario || ''),
-                        first_mes: (c.first_mes || ''),
-                        date_added: c.date_added || 0,
-                    }));
-                    allChars.sort((a, b) => (b.date_added || 0) - (a.date_added || 0));
-                }
-            } catch (err) {
-                if (err.name === 'AbortError') {
-                    toastr['error']('Character list request timed out. Try again.', 'NPC Import');
-                } else {
-                    toastr['error']('Failed to load character cards.', 'NPC Import');
-                }
-                return;
-            }
-
             // ── Build dialog shell ──────────────────────────────────────────
             document.getElementById(NPC_CREATOR_OVERLAY_ID)?.remove();
             const overlay = document.createElement('div');
@@ -1195,10 +1136,9 @@ export function createPanel(dependencies) {
             const tabBar = document.createElement('div');
             tabBar.className = 'rt-npc-creator-tabs';
             const libraryCount = readNpcLibrary().length;
-            const defaultTab = libraryCount > 0 ? 'library' : 'card';
+            const defaultTab = libraryCount > 0 ? 'library' : 'freeform';
             const tabDefs = [
                 { id: 'library', label: '📚 Library' },
-                { id: 'card', label: '🗂️ From Card' },
                 { id: 'freeform', label: '✍️ Freeform' },
                 { id: 'archetype', label: '🎭 Archetype' },
             ];
@@ -1234,7 +1174,7 @@ export function createPanel(dependencies) {
             overlay.addEventListener('click', (e) => { if (e.target === overlay) dismissOverlay(); });
 
             // ── Helper: AI preview + add flow ──────────────────────────────
-            const showNpcPreviewAndAdd = async (npc, toastLabel, originalAvatar = null, portraitSrc = null) => {
+            const showNpcPreviewAndAdd = async (npc, toastLabel, portraitSrc = '') => {
                 if (!overlay.isConnected) return;
                 npcCreator.assertCurrent();
                 const preview = document.createElement('div');
@@ -1263,7 +1203,7 @@ export function createPanel(dependencies) {
                 if (!result || !overlay.isConnected) return;
                 npcCreator.assertCurrent();
                 const draft = { name: nameInput.value.trim(), content: contentInput.value, keywords: keywordsInput.value.split(',').map(value => value.trim()).filter(Boolean) };
-                const ok = await createNpcFromCharCard({ avatar: originalAvatar, portraitSrc }, npcCreator, draft);
+                const ok = await addNpcToCampaign(npcCreator, draft, portraitSrc);
                 if (ok) {
                     toastr['success']('Added "' + draft.name + '" as NPC.', toastLabel);
                     dismissOverlay();
@@ -1271,146 +1211,7 @@ export function createPanel(dependencies) {
                 }
             };
 
-            // ── Tab 1: Import from Character Card ──────────────────────────
-            {
-                const cardPanel = tabPanels['card'];
-
-                const searchInput = document.createElement('input');
-                searchInput.className = 'rt-charpicker-search';
-                searchInput.type = 'text';
-                searchInput.placeholder = '🔍 Search characters by name...';
-                searchInput.style.margin = '0 0 8px 0';
-                searchInput.style.width = '100%';
-                searchInput.style.boxSizing = 'border-box';
-
-                const listContainer = document.createElement('div');
-                listContainer.className = 'rt-charpicker-list';
-                listContainer.style.padding = '0';
-
-                cardPanel.appendChild(searchInput);
-                cardPanel.appendChild(listContainer);
-
-                let currentFilter = '';
-                let displayCount = 10;
-
-                const renderList = () => {
-                    listContainer.innerHTML = '';
-                    const filtered = currentFilter
-                        ? allChars.filter(c => (c.name || '').toLowerCase().includes(currentFilter.toLowerCase()))
-                        : allChars;
-
-                    if (filtered.length === 0) {
-                        listContainer.innerHTML = '<div class="rt-charpicker-empty">No characters match your search.</div>';
-                        return;
-                    }
-                    const visible = filtered.slice(0, displayCount);
-                    for (const char of visible) {
-                        const item = document.createElement('div');
-                        item.className = 'rt-charpicker-item';
-
-                        const avatarDiv = document.createElement('div');
-                        avatarDiv.className = 'rt-charpicker-avatar';
-                        if (char.avatar && char.avatar !== 'none') {
-                            const img = document.createElement('img');
-                            img.src = `/characters/${encodeURIComponent(char.avatar)}`;
-                            img.loading = 'lazy';
-                            img.alt = char.name;
-                            img.onerror = () => { img.replaceWith(Object.assign(document.createElement('div'), { className: 'rt-charpicker-avatar-placeholder', textContent: '👤' })); };
-                            avatarDiv.appendChild(img);
-                        } else {
-                            avatarDiv.innerHTML = '<div class="rt-charpicker-avatar-placeholder">👤</div>';
-                        }
-
-                        const infoDiv = document.createElement('div');
-                        infoDiv.className = 'rt-charpicker-info';
-                        const nameEl = document.createElement('div');
-                        nameEl.className = 'rt-charpicker-name';
-                        nameEl.textContent = char.name || 'Unnamed';
-                        const descEl = document.createElement('div');
-                        descEl.className = 'rt-charpicker-desc';
-                        descEl.textContent = (char.description || char.personality || 'No description').substring(0, 120);
-                        infoDiv.appendChild(nameEl);
-                        infoDiv.appendChild(descEl);
-
-                        const btnsDiv = document.createElement('div');
-                        btnsDiv.className = 'rt-charpicker-btns';
-
-                        const directBtn = document.createElement('button');
-                        directBtn.className = 'rt-charpicker-add-btn direct';
-                        directBtn.textContent = '+ Add as is';
-                        directBtn.title = readStateComponent('global-config', { fields: ['npcAddAsIsMode'] }).value.npcAddAsIsMode === 'ai_review'
-                            ? 'AI Review mode: sends card to AI for a minimal logical review before adding (era/world conflicts only).'
-                            : 'Literal mode: stores the card identity fields verbatim as written. No AI involved.';
-                        directBtn.addEventListener('click', async () => {
-                            const mode = readStateComponent('global-config', { fields: ['npcAddAsIsMode'] }).value.npcAddAsIsMode ?? 'ai_review';
-                            directBtn.disabled = true;
-                            directBtn.textContent = mode === 'ai_review' ? '⏳ Reviewing...' : '⏳ Adding...';
-                            try {
-                                if (mode === 'ai_review') {
-                                    // Minimal AI review pass — fix only world/era impossibilities
-                                    const reviewed = await npcCreator.generate('minimal-review', { externalKey: char.avatar });
-                                    if (!reviewed) { directBtn.disabled = false; directBtn.textContent = '+ Add as is'; return; }
-                                    await showNpcPreviewAndAdd(reviewed, 'NPC Creator', char.avatar);
-                                } else {
-                                    // Literal — wrap verbatim, no AI
-                                    const draft = await npcCreator.literal({ externalKey: char.avatar });
-                                    const ok = await createNpcFromCharCard(char, npcCreator, draft);
-                                    if (ok) {
-                                        toastr['success'](`Added "${char.name}" as NPC.`, 'NPC Creator');
-                                        dismissOverlay();
-                                        await refreshManifest();
-                                    }
-                                }
-                            } catch (err) {
-                                toastr['error'](`Failed: ${String(err.message || err).substring(0, 100)}`, 'NPC Creator');
-                            } finally {
-                                directBtn.disabled = false;
-                                directBtn.textContent = '+ Add as is';
-                            }
-                        });
-
-                        const aiBtn = document.createElement('button');
-                        aiBtn.className = 'rt-charpicker-add-btn ai-adapt';
-                        aiBtn.textContent = '🤖 Fit into Story';
-                        aiBtn.addEventListener('click', async () => {
-                            aiBtn.disabled = true;
-                            aiBtn.textContent = '⏳ Adapting...';
-                            try {
-                                const adapted = await npcCreator.generate('adapt', { externalKey: char.avatar });
-                                if (!adapted) { aiBtn.disabled = false; aiBtn.textContent = '🤖 Fit into Story'; return; }
-                                await showNpcPreviewAndAdd(adapted, 'NPC Creator', char.avatar);
-                            } catch (err) {
-                                toastr['error'](`Adaptation failed: ${String(err.message || err).substring(0, 100)}`, 'NPC Creator');
-                            } finally {
-                                aiBtn.disabled = false;
-                                aiBtn.textContent = '🤖 Fit into Story';
-                            }
-                        });
-
-                        btnsDiv.appendChild(aiBtn);
-                        btnsDiv.appendChild(directBtn);
-                        item.appendChild(avatarDiv);
-                        item.appendChild(infoDiv);
-                        item.appendChild(btnsDiv);
-                        listContainer.appendChild(item);
-                    }
-                    if (visible.length < filtered.length) {
-                        const loadMore = document.createElement('div');
-                        loadMore.className = 'rt-charpicker-load-more';
-                        loadMore.textContent = `Show more (${visible.length} of ${filtered.length})`;
-                        loadMore.addEventListener('click', () => { displayCount += 10; renderList(); });
-                        listContainer.appendChild(loadMore);
-                    }
-                };
-                let searchTimeout = null;
-                searchInput.addEventListener('input', () => {
-                    clearTimeout(searchTimeout);
-                    searchTimeout = setTimeout(() => { currentFilter = searchInput.value.trim(); displayCount = 10; renderList(); }, 200);
-                });
-                renderList();
-            }
-
-            // ── Tab 2: Freeform Description ────────────────────────────────
+            // ── Freeform Description ──────────────────────────────────────
             {
                 const freeformPanel = tabPanels['freeform'];
 
@@ -1464,7 +1265,7 @@ export function createPanel(dependencies) {
                 freeformPanel.appendChild(genBtn);
             }
 
-            // ── Tab 3: Archetype Generator ─────────────────────────────────
+            // ── Archetype Generator ───────────────────────────────────────
             {
                 const archetypePanel = tabPanels['archetype'];
 
@@ -1582,7 +1383,7 @@ export function createPanel(dependencies) {
                 archetypePanel.appendChild(genBtn);
             }
 
-            // ── Tab 4: NPC Library ─────────────────────────────────────────
+            // ── NPC Library ────────────────────────────────────────────────
             {
                 const libraryPanel = tabPanels['library'];
 
@@ -1741,13 +1542,8 @@ export function createPanel(dependencies) {
                             addBtn.disabled = true;
                             addBtn.textContent = '⏳ Adding...';
                             try {
-                                const fakeCard = {
-                                    name: rec.name,
-                                    keys: rec.keys,
-                                    portraitSrc: rec.portraitPath || '',
-                                };
                                 const draft = await npcCreator.literal({ libraryId: rec.id });
-                                const ok = await createNpcFromCharCard(fakeCard, npcCreator, draft);
+                                const ok = await addNpcToCampaign(npcCreator, draft, rec.portraitPath || '');
                                 if (ok) {
                                     toastr['success'](`Added "${rec.name}" as NPC.`, 'Library');
                                     dismissOverlay();
@@ -1771,7 +1567,7 @@ export function createPanel(dependencies) {
                             try {
                                 const adapted = await npcCreator.generate('adapt', { libraryId: rec.id });
                                 if (!adapted) { aiBtn.disabled = false; aiBtn.textContent = '🤖 Fit into Story'; return; }
-                                await showNpcPreviewAndAdd(adapted, 'NPC Library', null, rec.portraitPath || '');
+                                await showNpcPreviewAndAdd(adapted, 'NPC Library', rec.portraitPath || '');
                             } catch (err) {
                                 toastr['error'](`Adaptation failed: ${String(err.message || err).substring(0, 100)}`, 'NPC Library');
                             } finally {

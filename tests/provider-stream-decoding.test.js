@@ -107,9 +107,9 @@ test('terminal traces render actual line breaks and retain redacted message meta
     expect(output).not.toMatch(/test-key|fixture-bytes/);
 });
 
-test.each([false, true])('terminal summarizes requests and prints model output and tool arguments (stream=%s)', async stream => {
+test.each([false, true])('terminal prints reasoning before model output and includes tool arguments (stream=%s)', async stream => {
     const request = { ...requestInput(), stream, purpose: 'lorebook-agent', jobId: 'lore-job' };
-    const message = { content: 'Found test-key.\nReady.\u001b[2J', tool_calls: [
+    const message = { reasoning: 'Checked test-key.\r\nNext step.\u001b[2J', content: 'Found test-key.\nReady.\u001b[2J', tool_calls: [
         { id: 'tool-1', index: 0, function: { name: 'commit', arguments: '{"content":"test-key"}' } },
     ] };
     const payload = JSON.stringify({ choices: [{ [stream ? 'delta' : 'message']: message, finish_reason: 'tool_calls' }] });
@@ -126,8 +126,10 @@ test.each([false, true])('terminal summarizes requests and prints model output a
         expect(requestLog).not.toContain('Hello.');
         const requestId = /request ([\da-f-]+)/.exec(requestLog)?.[1];
         expect(responseLog).toContain(`lorebook-agent provider response (request ${requestId}, job lore-job, finish tool_calls)`);
+        expect(responseLog).toContain('Assistant reasoning\nChecked [redacted].\nNext step.\\u001b[2J');
         expect(responseLog).toContain('commit (tool-1)\n{"content":"[redacted]"}');
-        expect(responseLog).toContain('Found [redacted].\nReady.\\u001b[2J');
+        expect(responseLog).toContain('Assistant text\nFound [redacted].\nReady.\\u001b[2J');
+        expect(responseLog.indexOf('Assistant reasoning\n')).toBeLessThan(responseLog.indexOf('Assistant text\n'));
         expect(responseLog).not.toContain('test-key');
     } finally {
         info.mockRestore();

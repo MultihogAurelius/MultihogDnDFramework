@@ -927,9 +927,9 @@
                         
                         <div style="margin-top: 15px; margin-bottom: 5px;">
                             <label style="margin-bottom: 4px;">Playable Character Formatting
-                                <i class="fa-solid fa-circle-question interactable" style="font-size: 0.85em; opacity: 0.7; margin-left: 4px;" title="Customize the persona sections for Player Characters (e.g. Appearance, Personality, Strengths). These fields will be used when generating new characters or importing existing cards."></i>
+                                <i class="fa-solid fa-circle-question interactable" style="font-size: 0.85em; opacity: 0.7; margin-left: 4px;" title="Customize the persona sections for Player Characters (e.g. Appearance, Personality, Strengths). These fields are used when generating new characters."></i>
                             </label>
-                            <button id="rpg_tracker_btn_edit_pc_sections" class="menu_button interactable" style="width: 100%; background: rgba(180, 100, 255, 0.15); border-color: rgba(180, 100, 255, 0.4);" title="Customize the persona sections for Player Characters (e.g. Appearance, Personality, Strengths). These fields will be used when generating new characters or importing existing cards."><i class="fa-solid fa-user"></i> Edit Playable Character Sections</button>
+                            <button id="rpg_tracker_btn_edit_pc_sections" class="menu_button interactable" style="width: 100%; background: rgba(180, 100, 255, 0.15); border-color: rgba(180, 100, 255, 0.4);" title="Customize the persona sections for Player Characters (e.g. Appearance, Personality, Strengths). These fields are used when generating new characters."><i class="fa-solid fa-user"></i> Edit Playable Character Sections</button>
                         </div>
                         <label class="checkbox_label" title="When enabled, automatically restores the State Tracker memo to the snapshot taken before the previous swipe if the user swipes away to a different generation.">
                             <input id="rpg_tracker_state_swipe_rollback" type="checkbox" checked />
@@ -1077,26 +1077,12 @@
 
                                     <label class="checkbox_label">
                                         <input id="rpg_tracker_ignore_npc_limits" type="checkbox" />
-                                        <span>Ignore Character Limits When Importing Character Cards</span>
-                                        <i class="fa-solid fa-circle-question interactable" style="font-size: 0.85em; opacity: 0.7; margin-left: 4px;" title="Omits the &lt;CORE LENGTH TARGETS&gt; section from the NPC prompt."></i>
+                                        <span>Keep Original Length When Adapting Library Characters</span>
+                                        <i class="fa-solid fa-circle-question interactable" style="font-size: 0.85em; opacity: 0.7; margin-left: 4px;" title="Asks the AI to match the original length when adapting a library character."></i>
                                     </label>
 
-                                    <div style="margin-top: 6px;">
-                                        <label style="font-size: 11px; opacity: 0.7; display: block; margin-bottom: 4px;">"Add as is" Import Mode</label>
-                                        <div class="flex-container flexFlowColumn gap-1" style="padding-left: 5px;">
-                                            <label class="checkbox_label" title="Wraps the card's raw content in [CORE][/CORE] tags exactly as written. No AI involvement.">
-                                                <input type="radio" name="rpg_npc_add_as_is_mode_main" id="rpg_npc_add_as_is_literal" value="literal" />
-                                                <span style="font-size: 11px;"><b>Literal</b> — wraps the card verbatim in [CORE][/CORE]. No AI.</span>
-                                            </label>
-                                            <label class="checkbox_label" title="Sends the card to AI for a minimal logical review. Only corrects world/era conflicts. Original writing is preserved as completely as possible.">
-                                                <input type="radio" name="rpg_npc_add_as_is_mode_main" id="rpg_npc_add_as_is_ai_review" value="ai_review" />
-                                                <span style="font-size: 11px;"><b>AI Review</b> — minimal fix pass for era/world conflicts only. Original writing preserved.</span>
-                                            </label>
-                                        </div>
-                                        <div style="font-size: 10px; opacity: 0.5; margin-top: 3px;">Controls what happens when you click "+ Add as is" on a character card.</div>
-                                    </div>
                                     <button id="rpg_tracker_btn_edit_npc_sections" class="menu_button interactable" style="margin-top: 8px; width: 100%; background: rgba(180, 100, 255, 0.15); border-color: rgba(180, 100, 255, 0.4);"><i class="fa-solid fa-puzzle-piece"></i> Edit NPC Sections</button>
-                                    <button id="rpg_tracker_btn_edit_pc_sections_agent" class="menu_button interactable" style="margin-top: 6px; width: 100%; background: rgba(180, 100, 255, 0.15); border-color: rgba(180, 100, 255, 0.4);" title="Customize the persona sections for Player Characters (e.g. Appearance, Personality, Strengths). These fields will be used when generating new characters or importing existing cards."><i class="fa-solid fa-user"></i> Edit PC Sections</button>
+                                    <button id="rpg_tracker_btn_edit_pc_sections_agent" class="menu_button interactable" style="margin-top: 6px; width: 100%; background: rgba(180, 100, 255, 0.15); border-color: rgba(180, 100, 255, 0.4);" title="Customize the persona sections for Player Characters (e.g. Appearance, Personality, Strengths). These fields are used when generating new characters."><i class="fa-solid fa-user"></i> Edit PC Sections</button>
 
 
                             </div>

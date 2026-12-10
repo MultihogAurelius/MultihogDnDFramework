@@ -9223,20 +9223,6 @@ dialog .rt-dungeon-graph-asset-tip,
     background: rgba(120, 80, 220, 0.2);
     border-color: rgba(120, 80, 220, 0.55);
 }
-.rt-charpicker-load-more {
-    text-align: center;
-    padding: 8px;
-    font-size: 10px;
-    color: var(--rt-text-muted, #888);
-    cursor: pointer;
-    border: 1px dashed rgba(255, 255, 255, 0.1);
-    border-radius: 4px;
-    transition: background 0.15s ease, color 0.15s ease;
-}
-.rt-charpicker-load-more:hover {
-    background: rgba(255, 255, 255, 0.04);
-    color: var(--rt-text, #eee);
-}
 /* ĂÂ˘Ă˘âŹÂĂ˘âÂŹĂÂ˘Ă˘âŹÂĂ˘âÂŹ NPC Creator Dialog Tabs ĂÂ˘Ă˘âŹÂĂ˘âÂŹĂÂ˘Ă˘âŹÂĂ˘âÂŹ */
 .rt-npc-creator-tabs {
     display: flex;

@@ -8,7 +8,7 @@ import { sectionPages } from '../../../../../multihog/tracker-render-state.js';
 import { bindQuickStartEvents } from '../../../quickstart.js';
 import { createOrSelectGameMasterCard } from '../game-master-card.js';
 import { handleCategorySettings } from '../../../ui-editors.js';
-import { handleCharacterCreatorGenerate, showCharacterRollPanel, showPcImportPanel } from '../../../character-creator.js';
+import { handleCharacterCreatorGenerate, showCharacterRollPanel } from '../../../character-creator.js';
 import { openAdventureCompanion } from '../../../adventure-companion.js';
 import { showPortraitSettingsMenu } from '../../../../../multihog/visual-settings-dialogs.js';
 import { buildCombatAndSkillScalingHint, buildOnboardingActiveBlocks, buildOnboardingTimeHint, buildOnboardingXpHint, buildStartingGearHint } from '../../../constants.js';
@@ -126,7 +126,7 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
         el.querySelectorAll('.rt-random-char-btn[data-name-required="true"]').forEach(button => {
             const btnEl = /** @type {HTMLButtonElement} */ (button);
             btnEl.disabled = !enabled;
-            btnEl.title = enabled ? '' : 'Roll or enter a character name above before using Custom';
+            btnEl.title = enabled ? '' : 'Roll or enter a character name first';
         });
     };
     const setOnboardingButtonsBusy = (busy) => {
@@ -139,11 +139,11 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
     const clearOnboardingName = () => {
         selectedOnboardingName = '';
         if (onboardingRolledName) onboardingRolledName.value = '';
-        if (onboardingNameHint) onboardingNameHint.textContent = 'Roll a genre-matched name before using Custom.';
+        if (onboardingNameHint) onboardingNameHint.textContent = 'Roll or enter a name to create your character.';
         setNameRequiredButtonsEnabled(false);
     };
     if (selectedOnboardingName) {
-        if (onboardingNameHint) onboardingNameHint.textContent = 'Name ready — edit, reroll, or choose Custom.';
+        if (onboardingNameHint) onboardingNameHint.textContent = 'Edit the name, roll again, or select Create Character.';
         setNameRequiredButtonsEnabled(true);
     } else {
         setNameRequiredButtonsEnabled(false);
@@ -156,15 +156,15 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
         const genre = genreSelect?.value || readCreatorPreferences(['onboardingGenre']).onboardingGenre || 'fantasy';
         selectedOnboardingName = pickGenreCharacterName(genre);
         if (onboardingRolledName) onboardingRolledName.value = selectedOnboardingName;
-        if (onboardingNameHint) onboardingNameHint.textContent = 'Name ready — reroll or choose Custom.';
+        if (onboardingNameHint) onboardingNameHint.textContent = 'Edit the name, roll again, or select Create Character.';
         setNameRequiredButtonsEnabled(true);
     });
     onboardingRolledName?.addEventListener('input', () => {
         selectedOnboardingName = onboardingRolledName.value.trim();
         if (onboardingNameHint) {
             onboardingNameHint.textContent = selectedOnboardingName
-                ? 'Name ready — edit, reroll, or choose Custom.'
-                : 'Roll a genre-matched name before using Custom.';
+                ? 'Edit the name, roll again, or select Create Character.'
+                : 'Roll or enter a name to create your character.';
         }
         setNameRequiredButtonsEnabled(!!selectedOnboardingName);
     });
@@ -219,13 +219,8 @@ export function bindRenderedCardEvents(el, memo, isDetachedContext = false, onRe
         btn.addEventListener('click', async () => {
             try {
             const archetype = btn.dataset.archetype;
-            // char_roll and pc_import just open UI panels — no need to persist or trigger I/O
             if (archetype === 'char_roll') {
                 showCharacterRollPanel(el);
-                return;
-            }
-            if (archetype === 'pc_import') {
-                showPcImportPanel(el);
                 return;
             }
             const setupSession = captureCharacterSetupSession();

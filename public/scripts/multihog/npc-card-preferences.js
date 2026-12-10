@@ -13,8 +13,6 @@ export const NPC_CARD_CONTROLS = Object.freeze([
     ['rpg_tracker_npc_rel_toast', 'npcRelationshipToast', 'checkbox'],
     ['rpg_tracker_ignore_npc_limits', 'ignoreNpcImportLimits', 'checkbox'],
     ['rpg_tracker_npc_rel_max_default', 'npcRelationshipMaxDefault', 'number', 10, 10000, 150],
-    ['input[name="rpg_npc_add_as_is_mode_main"][value="literal"]', 'npcAddAsIsMode', 'choice-radio', 'literal'],
-    ['input[name="rpg_npc_add_as_is_mode_main"][value="ai_review"]', 'npcAddAsIsMode', 'choice-radio', 'ai_review'],
 ]);
 export function validNpcCardValue(key, value) {
     if (!NPC_CARD_FIELDS.includes(key)) return false;

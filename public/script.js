@@ -162,7 +162,6 @@ import {
     localizePagination,
     renderPaginationDropdown,
     paginationDropdownChangeHandler,
-    importFromExternalUrl,
     shiftUpByOne,
     shiftDownByOne,
     canUseNegativeLookbehind,
@@ -464,7 +463,6 @@ let is_delete_mode = false;
 let fav_ch_checked = false;
 let scrollLock = false;
 export let abortStatusCheck = new AbortController();
-export let charDragDropHandler = null;
 export let chatDragDropHandler = null;
 
 /** @type {debounce_timeout} The debounce timeout used for chat/settings save. debounce_timeout.long: 1.000 ms */
@@ -9633,7 +9631,6 @@ async function importCharacter(file, { preserveFileName = '', importTags = false
     const exists = preserveFileName ? characters.find(character => character.avatar === preserveFileName) : undefined;
 
     const format = ext[1].toLowerCase();
-    $('#character_import_file_type').val(format);
     const formData = new FormData();
     formData.append('avatar', file);
     formData.append('file_type', format);
@@ -9682,28 +9679,6 @@ async function importCharacter(file, { preserveFileName = '', importTags = false
     } catch (error) {
         console.error('Error importing character', error);
         toastr.error(t`The file is likely invalid or corrupted.`, t`Could not import character`);
-    }
-}
-
-async function importFromURL(items, files) {
-    for (const item of items) {
-        if (item.type === 'text/uri-list') {
-            const uriList = await new Promise((resolve) => {
-                item.getAsString((uriList) => { resolve(uriList); });
-            });
-            const uris = uriList.split('\n').filter(uri => uri.trim() !== '');
-            try {
-                for (const uri of uris) {
-                    const request = await fetch(uri);
-                    const data = await request.blob();
-                    const fileName = request.headers.get('Content-Disposition')?.split('filename=')[1]?.replace(/"/g, '') || uri.split('/').pop() || 'file.png';
-                    const file = new File([data], fileName, { type: data.type });
-                    files.push(file);
-                }
-            } catch (error) {
-                console.error('Failed to import from URL', error);
-            }
-        }
     }
 }
 
@@ -11091,39 +11066,6 @@ jQuery(async function () {
 
     //Select chat
 
-    //**************************CHARACTER IMPORT EXPORT*************************//
-    $('#character_import_button').on('click', function () {
-        $('#character_import_file').trigger('click');
-    });
-
-    $('#character_import_file').on('change', async function (e) {
-        $('#rm_info_avatar').html('');
-
-        if (!(e.target instanceof HTMLInputElement)) {
-            return;
-        }
-
-        if (!e.target.files.length) {
-            return;
-        }
-
-        const avatarFileNames = [];
-        for (const file of e.target.files) {
-            const avatarFileName = await importCharacter(file);
-            if (avatarFileName !== undefined) {
-                avatarFileNames.push(avatarFileName);
-            }
-        }
-
-        if (avatarFileNames.length > 0) {
-            await getCharacters();
-            selectImportedChar(avatarFileNames[avatarFileNames.length - 1]);
-        }
-
-        // Clear the file input value to allow re-uploading the same file
-        e.target.value = '';
-    });
-
     //**************************CHAT IMPORT EXPORT*************************//
     $('#chat_import_button').on('click', function () {
         $('#chat_import_file').trigger('click');
@@ -11439,30 +11381,6 @@ jQuery(async function () {
         userStatsHandler();
     });
 
-    $(document).on('click', '.external_import_button, #external_import_button', async () => {
-        const html = await renderTemplateAsync('importCharacters');
-        const input = await callGenericPopup(html, POPUP_TYPE.INPUT, '', { allowVerticalScrolling: true, wider: true, okButton: $('#popup_template').attr('popup-button-import'), rows: 4 });
-
-        if (!input) {
-            console.debug('Custom content import cancelled');
-            return;
-        }
-
-        // break input into one input per line
-        const inputs = String(input).split('\n').map(x => x.trim()).filter(x => x.length > 0);
-
-        for (const url of inputs) {
-            await importFromExternalUrl(url);
-        }
-    });
-
-    charDragDropHandler = new DragAndDropHandler('body', async (files, event) => {
-        if (!files.length) {
-            await importFromURL(event.originalEvent.dataTransfer.items, files);
-        }
-        await processDroppedFiles(files);
-    }, { noAnimation: true });
-
     chatDragDropHandler = new DragAndDropHandler('#select_chat_popup', async (_, event) => {
         const importFile = document.getElementById('chat_import_file');
         if (importFile instanceof HTMLInputElement) {
@@ -11480,11 +11398,6 @@ jQuery(async function () {
         event.stopPropagation();
         event.preventDefault();
         await showMoreMessages();
-    });
-
-    $(document).on('click', '.open_characters_library', async function () {
-        await getCharacters();
-        await eventSource.emit(event_types.OPEN_CHARACTER_LIBRARY);
     });
 
     // Added here to prevent execution before script.js is loaded and get rid of quirky timeouts

@@ -18,10 +18,10 @@ function fixture() {
     const service = createOnboardingPreferences({ read: () => structuredClone(value), signal: () => fence.signal, createEditor: create, report });
     const view = () => {
         const text = new Control(), level = new Control(), genre = new Control(), gear = new Control(), words = new Control();
-        const fantasy = { style: {} }, scifi = { style: {} }, changed = vi.fn();
+        const changed = vi.fn();
         const nodes = { '#rt-onboarding-custom-instructions': text, '#rt-starting-level': level, '#rt-onboarding-genre': genre, '#rt-cr-gear-tier': gear, '#rt-onboarding-persona-words-custom': words };
-        const root = { isConnected: true, querySelectorAll: selector => nodes[selector] ? [nodes[selector]] : [], querySelector: selector => nodes[selector] || ({ '.rt-fantasy-buttons': fantasy, '.rt-scifi-buttons': scifi })[selector] };
-        return { root, nodes, text, level, genre, gear, words, fantasy, scifi, changed, binding: service.bind(root, { onGenreChanged: changed }) };
+        const root = { isConnected: true, querySelectorAll: selector => nodes[selector] ? [nodes[selector]] : [], querySelector: selector => nodes[selector] };
+        return { root, nodes, text, level, genre, gear, words, changed, binding: service.bind(root, { onGenreChanged: changed }) };
     };
     return { value, write, create, service, view, fence, drains, report };
 }
@@ -34,12 +34,12 @@ it('coalesces instruction typing for 600 ms and shares one owning editor across 
     expect(f.write).toHaveBeenCalledWith({ onboardingCustomInstructions: 'Two' }, { expectedRevision: 4, mutationId: 'preferences-1' });
     expect(second.text.value).toBe('Two'); expect(f.create).toHaveBeenCalledOnce(); expect(f.drains.size).toBe(0);
 });
-it('selects publish genre-dependent UI only after acknowledgement and synchronize duplicate controls', async () => {
+it('notifies genre changes and synchronizes duplicate controls after acknowledgement', async () => {
     const f = fixture(), first = f.view(), second = f.view(), implementation = f.write.getMockImplementation(); let finish;
     f.write.mockImplementation((...args) => new Promise(resolve => { finish = () => resolve(implementation(...args)); }));
     first.genre.value = 'scifi'; first.genre.dispatchEvent(new Event('change'));
-    expect(first.scifi.style.display).toBe('none'); expect(first.changed).not.toHaveBeenCalled(); finish(); await first.binding.flush();
-    expect(first.scifi.style.display).toBe('flex'); expect(first.fantasy.style.display).toBe('none'); expect(second.genre.value).toBe('scifi'); expect(first.changed).toHaveBeenCalledOnce();
+    expect(second.genre.value).toBe('fantasy'); expect(first.changed).not.toHaveBeenCalled(); finish(); await first.binding.flush();
+    expect(second.genre.value).toBe('scifi'); expect(first.changed).toHaveBeenCalledOnce();
 });
 it('a registered drain commits pending typing before generation and retains exact failed retry envelopes', async () => {
     const f = fixture(), view = f.view(); f.write.mockRejectedValueOnce(new Error('lost acknowledgement'));

@@ -7,7 +7,7 @@ const portraits = vi.hoisted(() => ({ capture: vi.fn(), refresh: vi.fn(), quickS
 vi.mock('../../../multihog/tracker-view.js', () => ({ refreshRenderedView: portraits.refresh, syncMemoView: vi.fn() }));
 vi.mock('../quickstart.js', () => ({ bindQuickStartEvents: portraits.quickStart }));
 vi.mock('../src/ui/game-master-card.js', () => ({ createOrSelectGameMasterCard: vi.fn() }));
-vi.mock('../character-creator.js', () => ({ handleCharacterCreatorGenerate: vi.fn(), showCharacterRollPanel: vi.fn(), showPcImportPanel: vi.fn() }));
+vi.mock('../character-creator.js', () => ({ handleCharacterCreatorGenerate: vi.fn(), showCharacterRollPanel: vi.fn() }));
 vi.mock('../adventure-companion.js', () => ({ openAdventureCompanion: vi.fn() }));
 vi.mock('../ui-editors.js', () => ({ handleCategorySettings: vi.fn() }));
 vi.mock('../../../multihog/visual-settings-dialogs.js', () => ({ showPortraitSettingsMenu: vi.fn() }));

@@ -60,7 +60,6 @@ Together they solve the four core problems of LLM tabletop RP: the AI forgetting
 - **Autonomous Lorebook Agent** handles your lorebooks completely hands-free, with no configuration necessary.
 - **Talk to the models directly via (💬)**, making editing or adding things easy.
 - **AI Portrait Generation and Real-Time Visualization Mode**: Portraits for everything, and a visualizer viewport.
-- **Character card importing** — import any existing character into the story as an NPC; AI will automatically adapt it to the story, regardless of setting/theme.
 - **Life/dating sim-style friendship/affection component**: Build friendships and romance.
 - **d100 support** for percentage-based systems/calculations.
 - **Adventure Companion**: Learn the framework with an optional Tutorial Mode, discuss your adventure, update campaign state or lore, and even ask it to take your next turn.
@@ -93,7 +92,7 @@ The extension stores memo and dungeon-map histories as compressed files in Silly
 
 ## Usage Guide
 
-1. **Initial Setup:** Use the archetype buttons on the empty tracker to roll a new character, or paste an existing sheet into the "Raw View" (if your sheet doesn't align with what the UI expects, ask the model via 💬 to fix the formatting). Create a character card for your "narrator," such as Simulation Engine that I use. You can also name it something like Game Master.
+1. **Initial Setup:** Use Character Creator to build a player character, use Instant Action to start quickly, or paste an existing sheet into Raw View. Choose or create a narrator in Narrator Configuration. For example, name it Game Master.
 2. **Auto-Tracking:** As you roleplay, the extension intelligently parses assistant responses. It detects losses of HP, new loot, or combat triggers, stitching together multi-part tool-call responses and running background passes to update the state.
 3. **Prompt Injection & Execution:** The State Memo and RNG Queue are injected seamlessly into your outgoing prompt to act as the "source of truth." For narrative actions, the framework dynamically catches and resolves the AI's `RollTheDice` tool calls.
 4. **World Progression Skeleton & Settings:** Optionally create a macro-only world skeleton of locations, factions, and conflicts. Locations become simulation subjects while factions and conflicts provide wider context; named NPCs are established through play and ordinary lore instead.

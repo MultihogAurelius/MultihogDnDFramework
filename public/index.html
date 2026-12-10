@@ -3761,6 +3761,7 @@
                                 <option value="" data-i18n="--- Pick to Edit ---">--- Pick to Edit ---</option>
                             </select>
                             <div id="world_import_button" class="menu_button fa-solid fa-file-import" title="Import World Info" data-i18n="[title]Import World Info"></div>
+                            <button type="button" id="world_import_url_button" class="menu_button fa-solid fa-cloud-arrow-down" title="Import Lorebook from URL" aria-label="Import Lorebook from URL" data-i18n="[title]Import Lorebook from URL;[aria-label]Import Lorebook from URL"></button>
                             <div id="world_popup_export" class="menu_button fa-solid fa-file-export" title="Export World Info" data-i18n="[title]Export World Info"></div>
                             <div id="world_popup_name_button" class="menu_button fa-pencil fa-solid" title="Rename World Info" data-i18n="[title]Rename World Info"></div>
                             <div id="world_duplicate" class="menu_button fa-solid fa-paste" title="Duplicate World Info" data-i18n="[title]Duplicate World Info"></div>
@@ -5319,18 +5320,10 @@
                             <input id="character_world" name="world" type="hidden">
                         </form>
                     </div>
-                    <div id="rm_character_import" class="right_menu" style="display: none;">
-                        <form id="form_import" action="javascript:void(null);" method="post" enctype="multipart/form-data">
-                            <input multiple type="file" id="character_import_file" accept=".json, image/png, .yaml, .yml, .charx, .byaf" name="avatar">
-                            <input id="character_import_file_type" name="file_type" class="text_pole" value="" autocomplete="off">
-                        </form>
-                    </div>
                     <div name="Narrator Library" id="rm_characters_block" class="right_menu">
                         <div id="charListFixedTop">
                             <div id="rm_button_bar">
                                 <div id="rm_button_create" title="Create Narrator" data-i18n="[title]Create Narrator" class="menu_button fa-solid fa-user-plus"></div>
-                                <div id="character_import_button" title="Import Character from File" data-i18n="[title]Import Character from File" class="menu_button fa-solid fa-file-import"></div>
-                                <div id="external_import_button" title="Import content from external URL" data-i18n="[title]Import content from external URL" class="menu_button fa-solid fa-cloud-arrow-down"></div>
                                 <div id="rm_buttons_container">
                                     <!-- Container for additional buttons added by extensions -->
                                 </div>
@@ -6275,25 +6268,6 @@
                     <li><span data-i18n="welcome_message_part_4">Type</span> <code>/help</code> <span data-i18n="welcome_message_part_5">in chat for commands and macros.</span></li>
                     <li><span data-i18n="welcome_message_part_6">Join the</span> <a href="https://discord.gg/sillytavern" data-i18n="Discord server" target="_blank">Discord server</a> <span data-i18n="welcome_message_part_7">for info and announcements.</span></li>
                 </ul>
-                <div class="expander"></div>
-                <div class="textAlignCenter">
-                    <h3 data-i18n="Looking for AI characters?">
-                        Looking for AI characters?
-                    </h3>
-                    <span>
-                        <span class="menu_button menu_button_icon external_import_button">
-                            <i class="fa-solid fa-cloud-arrow-down"></i>
-                            <span data-i18n="onboarding_import">Import</span>
-                        </span>
-                        <span data-i18n="from supported sources or view">
-                            from supported sources or view
-                        </span>
-                        <span class="open_characters_library menu_button menu_button_icon">
-                            <i class="fa-solid fa-image-portrait"></i>
-                            <span data-i18n="Sample characters">Sample characters</span>
-                        </span>
-                    </span>
-                </div>
                 <div class="expander"></div>
                 <h3>Your name</h3>
                 <div class="justifyLeft margin-bot-10px">

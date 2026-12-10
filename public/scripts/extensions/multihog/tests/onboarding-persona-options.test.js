@@ -27,15 +27,16 @@ describe('onboarding Player Card options', () => {
         expect(html).not.toContain('Create Persona (Recommended)');
     });
 
-    it('requires a rolled name for the Other Ways Custom path', () => {
+    it('requires a name for Create Character and omits the legacy card importer', () => {
         const html = renderMemoAsCards('', null, {});
 
         expect(html).toContain('id="rt-onboarding-rolled-name" placeholder="Roll or enter a name"');
         expect(html).toContain('id="rt-onboarding-roll-name"');
-        expect(html).toMatch(/data-archetype="custom" data-name-required="true" disabled/);
-        expect(html).toContain('title="Roll or enter a character name above before using Custom"');
+        expect(html.match(/data-archetype="custom" data-name-required="true" disabled/g)).toHaveLength(1);
+        expect(html).toContain('title="Roll or enter a character name first">Create Character</button>');
         expect(html).not.toMatch(/data-archetype="persona">/);
-        expect(html).toMatch(/data-archetype="pc_import">/);
+        expect(html).not.toContain('data-archetype="pc_import"');
+        expect(html).not.toContain('rt-pc-import-panel');
 
         const css = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
         expect(css).toMatch(/\.rt-random-char-btn:disabled\s*\{[^}]*cursor:\s*not-allowed/);

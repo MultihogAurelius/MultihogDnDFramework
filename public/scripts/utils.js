@@ -2993,9 +2993,10 @@ export function setupScrollToTop({ scrollContainerId, buttonId, drawerId, visibi
  * @param {string} url URL or UUID of the content to import.
  * @param {Object} [options={}] Options object.
  * @param {string|null} [options.preserveFileName=null] Optional file name to use for the imported content.
+ * @param {boolean} [options.lorebookOnly=false] Restrict the import to a lorebook.
  * @returns {Promise<void>} A promise that resolves when the import is complete.
  */
-export async function importFromExternalUrl(url, { preserveFileName = null } = {}) {
+export async function importFromExternalUrl(url, { preserveFileName = null, lorebookOnly = false } = {}) {
     let request;
 
     if (isValidUrl(url)) {
@@ -3020,8 +3021,13 @@ export async function importFromExternalUrl(url, { preserveFileName = null } = {
         return;
     }
 
-    const data = await request.blob();
     const customContentType = request.headers.get('X-Custom-Content-Type');
+    if (lorebookOnly && customContentType !== 'lorebook') {
+        toastr.warning(t`The source did not return a lorebook.`, t`Import aborted`);
+        return;
+    }
+
+    const data = await request.blob();
     let fileName = request.headers.get('Content-Disposition').split('filename=')[1].replace(/"/g, '');
     const file = new File([data], fileName, { type: data.type });
 

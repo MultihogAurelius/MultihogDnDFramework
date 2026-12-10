@@ -55,10 +55,6 @@ export function createOnboardingPreferences({ read = readCreatorPreferences, sig
                 if (kind === 'checkbox') node.checked = values[key] === true;
                 else node.value = String(values[key] ?? '');
             }
-            for (const genre of ['fantasy', 'realistic', 'scifi', 'horror']) {
-                const group = root.querySelector(`.rt-${genre}-buttons`);
-                if (group) group.style.display = genre === values.onboardingGenre ? 'flex' : 'none';
-            }
             const words = root.querySelector('#rt-onboarding-persona-words-custom');
             if (words) words.style.display = values.onboardingPersonaWords === 'other' ? 'inline-block' : 'none';
         }

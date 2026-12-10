@@ -2109,6 +2109,68 @@ export async function deleteGroupChat(groupId, chatId, { jumpToNewChat = true } 
 }
 
 /**
+ * Deletes multiple group chats in a single batch, replacing the active chat once if needed.
+ * @param {string} groupId The ID of the group containing the chats to delete.
+ * @param {Array<{ chatId?: string, fileName?: string }>} targets Chats to delete.
+ * @returns {Promise<{ deleted: object[], failed: Array<{ item: object, error: unknown }>, deletedCurrent: boolean }>}
+ */
+export async function deleteGroupChats(groupId, targets) {
+    const group = groups.find(x => x.id === groupId);
+    if (!group || !Array.isArray(targets) || targets.length === 0) {
+        return { deleted: [], failed: [], deletedCurrent: false };
+    }
+
+    const chats = await getGroupPastChats(groupId);
+    const deleted = [];
+    const failed = [];
+    let deletedCurrent = false;
+
+    for (const requested of targets) {
+        const target = chats.find(item =>
+            (requested.chatId && item.chat_id === requested.chatId)
+            || (requested.fileName && item.file_name === requested.fileName));
+        if (!target) continue;
+
+        try {
+            await deleteSqliteChat({
+                headers: getRequestHeaders(),
+                identity: {
+                    chatId: target.chat_id,
+                    name: target.file_name,
+                    revision: target.revision,
+                    loadToken: target.load_token,
+                    state: 'loaded',
+                    conflict: null,
+                },
+            });
+            group.chats = group.chats.filter(id => id !== target.chat_id);
+            if (group.chat_id === target.chat_id) {
+                group.chat_id = '';
+                updateChatMetadata({}, true);
+                deletedCurrent = true;
+            }
+            deleted.push(target);
+            await eventSource.emit(event_types.GROUP_CHAT_DELETED, { chatId: target.chat_id, name: target.file_name });
+        } catch (error) {
+            console.error('Failed to delete group chat:', target.file_name, error);
+            failed.push({ item: target, error });
+        }
+    }
+
+    if (deletedCurrent) {
+        if (group.chats.length) {
+            await openGroupChat(groupId, group.chats[group.chats.length - 1]);
+        } else {
+            await createNewGroupChat(groupId);
+        }
+    } else if (deleted.length > 0) {
+        await editGroup(groupId, true, false);
+    }
+
+    return { deleted, failed, deletedCurrent };
+}
+
+/**
  * Saves the current group chat as a bookmark chat.
  * @param {string} groupId Group ID
  * @param {string} name Name of the chat to save

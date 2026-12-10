@@ -5564,8 +5564,31 @@
                         <i class="fa-solid fa-file-import"></i>
                         <span data-i18n="Import Chat">Import Chat</span>
                     </div>
+                    <div id="bulkDeleteChatsButton" class="menu_button menu_button_icon" data-i18n="[title]Select multiple chats to delete" title="Select multiple chats to delete">
+                        <i class="fa-solid fa-trash-can"></i>
+                        <span data-i18n="Bulk Delete">Bulk Delete</span>
+                    </div>
                     <input type="search" id="select_chat_search" class="text_pole flex1" data-i18n="[placeholder]Search..." placeholder="Search..." autocomplete="off">
                     <div id="select_chat_cross" class="opacity50p hoverglow fa-solid fa-circle-xmark fontsize120p" alt="Close Past Chat Popup"></div>
+                </div>
+                <div id="bulk_delete_chats_bar" class="flex-container alignitemscenter justifySpaceBetween flexGap10" style="display: none;">
+                    <div class="flex-container alignitemscenter flexGap10">
+                        <label class="checkbox_label margin0" for="bulk_delete_select_all">
+                            <input type="checkbox" id="bulk_delete_select_all" />
+                            <span data-i18n="Select All">Select All</span>
+                        </label>
+                        <span id="bulk_delete_selected_count"></span>
+                    </div>
+                    <div class="flex-container alignitemscenter flexGap10">
+                        <div id="bulk_delete_chats_confirm" class="menu_button menu_button_icon redWarningBG disabled" data-i18n="[title]Delete selected chats" title="Delete selected chats">
+                            <i class="fa-solid fa-trash-can"></i>
+                            <span id="bulk_delete_chats_confirm_label" data-i18n="Delete Selected">Delete Selected</span>
+                        </div>
+                        <div id="bulk_delete_chats_cancel" class="menu_button menu_button_icon">
+                            <i class="fa-solid fa-xmark"></i>
+                            <span data-i18n="Cancel">Cancel</span>
+                        </div>
+                    </div>
                 </div>
                 <div id="select_chat_div"></div>
             </div>

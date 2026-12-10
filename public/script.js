@@ -60,6 +60,7 @@ import {
     createNewGroupChat,
     getGroupAvatar,
     deleteGroupChat,
+    deleteGroupChats,
     getGroupBlock,
     getGroupCharacterCardsLazy,
     getGroupDepthPrompts,
@@ -246,6 +247,7 @@ import {
 } from './scripts/personas.js';
 import { getBackgrounds, initBackgrounds, loadBackgroundSettings, background_settings } from './scripts/backgrounds.js';
 import { loader } from './scripts/action-loader.js';
+import { ChatBulkSelectionState, executeBulkChatDelete, getChatSelectionKey } from './scripts/chat-bulk-delete.js';
 import { BulkEditOverlay } from './scripts/BulkEditOverlay.js';
 import { initTextGenModels } from './scripts/textgen-models.js';
 import { appendFileContent, hasPendingFileAttachment, populateFileAttachment, decodeStyleTags, encodeStyleTags, preserveNeutralChat, restoreNeutralChat, initChatUtilities, addDOMPurifyHooks } from './scripts/chats.js';
@@ -7887,6 +7889,78 @@ export function getCurrentChatDetails() {
         avatarImgURL: avatarImg, revision: identity.revision };
 }
 
+const chatBulkDeleteState = new ChatBulkSelectionState();
+let isBulkDeletingChats = false;
+
+/**
+ * Extracts chat selection metadata from a `.select_chat_block` DOM element.
+ * @param {HTMLElement} blockElement Chat block element.
+ * @returns {{ key: string, chatId: string, fileName: string, revision: number, loadToken: string }} Target descriptor.
+ */
+function extractChatBlockTarget(blockElement) {
+    const block = $(blockElement);
+    const chatId = String(block.attr('chat_id') || '');
+    const fileName = String(block.attr('file_name') || '');
+    return {
+        key: getChatSelectionKey({ chatId, fileName }),
+        chatId,
+        fileName,
+        revision: Number(block.attr('chat_revision') || 0),
+        loadToken: String(block.attr('chat_load_token') || ''),
+    };
+}
+
+/**
+ * Returns descriptors for all currently visible chat blocks in display order.
+ * @returns {Array<{ key: string, chatId: string, fileName: string, revision: number, loadToken: string }>} Visible chat targets.
+ */
+function getVisibleChatBlockTargets() {
+    return $('#select_chat_div .select_chat_block').toArray().map(extractChatBlockTarget);
+}
+
+/**
+ * Synchronizes the Chat History bulk-delete toolbar, checkboxes, and row states with `chatBulkDeleteState`.
+ */
+function syncBulkDeleteUI() {
+    const active = chatBulkDeleteState.isActive;
+    $('#select_chat_popup').toggleClass('bulk_delete_mode', active);
+    $('#bulkDeleteChatsButton').toggleClass('active', active);
+    $('#bulk_delete_chats_bar').toggle(active);
+
+    const visibleTargets = getVisibleChatBlockTargets();
+    $('#select_chat_div .select_chat_block').each((_, el) => {
+        const target = extractChatBlockTarget(el);
+        const selected = active && Boolean(target.key) && chatBulkDeleteState.isSelected(target.key);
+        const block = $(el);
+        block.toggleClass('bulk_delete_selected', selected);
+        if (active) {
+            block.attr('aria-selected', String(selected));
+        } else {
+            block.removeAttr('aria-selected');
+        }
+        block.find('.bulk_delete_chat_checkbox').prop('checked', selected);
+    });
+
+    const summary = chatBulkDeleteState.getVisibleSelectionSummary(visibleTargets);
+    $('#bulk_delete_select_all')
+        .prop('checked', summary.allVisibleSelected)
+        .prop('indeterminate', summary.someVisibleSelected)
+        .prop('disabled', summary.visibleCount === 0);
+    $('#bulk_delete_selected_count').text(t`${summary.totalSelected} selected`);
+    $('#bulk_delete_chats_confirm').toggleClass('disabled', summary.totalSelected === 0);
+    $('#bulk_delete_chats_confirm_label').text(
+        summary.totalSelected > 0 ? t`Delete Selected (${summary.totalSelected})` : t`Delete Selected`,
+    );
+}
+
+/**
+ * Exits bulk delete mode and resets the Chat History selection UI.
+ */
+function exitBulkDeleteMode() {
+    chatBulkDeleteState.exit();
+    syncBulkDeleteUI();
+}
+
 /**
  * Displays the past chats for a character or a group based on the selected context.
  * The function first fetches the chats, processes them, and then displays them in
@@ -7895,6 +7969,7 @@ export function getCurrentChatDetails() {
  * @param {string[]} hightlightNames - An array of chat names to highlight
  */
 export async function displayPastChats(hightlightNames = []) {
+    exitBulkDeleteMode();
     $('#select_chat_div').empty();
     $('#select_chat_search').val('').off('input');
 
@@ -7948,6 +8023,8 @@ async function displayChats(searchQuery, currentChat, displayName, avatarImg, se
         for (const chat of filteredData) {
             const isSelected = currentChat === chat.file_name;
             const template = $('#past_chat_template .select_chat_block_wrapper').clone();
+            const checkbox = $('<input type="checkbox" class="bulk_delete_chat_checkbox" tabindex="-1" />');
+            template.find('.select_chat_block_filename').before(checkbox);
             template.find('.select_chat_block').attr({ file_name: chat.file_name, chat_id: chat.chat_id,
                 chat_revision: chat.revision, chat_load_token: chat.load_token });
             template.find('.avatar img').attr('src', avatarImg);
@@ -7971,6 +8048,11 @@ async function displayChats(searchQuery, currentChat, displayName, avatarImg, se
                 flashHighlight(template, debounce_timeout.extended);
             }
         }
+
+        if (chatBulkDeleteState.isActive) {
+            chatBulkDeleteState.syncVisibleMetadata(getVisibleChatBlockTargets());
+        }
+        syncBulkDeleteUI();
     } catch (error) {
         console.error('Error loading chats:', error);
         toastr.error('Could not load chat data. Try reloading the page.');
@@ -10331,6 +10413,126 @@ jQuery(async function () {
         }
     });
 
+    $('#bulkDeleteChatsButton').on('click', function () {
+        chatBulkDeleteState.toggleMode();
+        syncBulkDeleteUI();
+    });
+
+    $('#bulk_delete_chats_cancel').on('click', function () {
+        exitBulkDeleteMode();
+    });
+
+    $('#bulk_delete_select_all').on('change', function () {
+        if (!chatBulkDeleteState.isActive) {
+            return;
+        }
+        chatBulkDeleteState.setVisibleSelection(getVisibleChatBlockTargets(), Boolean($(this).prop('checked')));
+        syncBulkDeleteUI();
+    });
+
+    $(document).on('click', '#select_chat_div .select_chat_block', function (e) {
+        if (!chatBulkDeleteState.isActive) {
+            return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        const target = extractChatBlockTarget(this);
+        chatBulkDeleteState.toggleItem(target, getVisibleChatBlockTargets(), { shiftKey: e.shiftKey });
+        syncBulkDeleteUI();
+    });
+
+    $('#bulk_delete_chats_confirm').on('click', async function () {
+        if (isBulkDeletingChats || !chatBulkDeleteState.isActive) {
+            return;
+        }
+
+        const items = chatBulkDeleteState.getSelectedItems();
+        if (items.length === 0) {
+            return;
+        }
+
+        const currentChatId = getCurrentChatId();
+        const currentChatName = getCurrentChatName();
+
+        const popupContent = $('<div class="bulk_delete_confirm_popup"></div>');
+        const headingText = items.length === 1
+            ? t`Delete 1 Chat File?`
+            : t`Delete ${items.length} Chat Files?`;
+        popupContent.append($('<h3></h3>').text(headingText));
+        popupContent.append($('<p></p>').text(t`Are you sure you want to delete the selected chat files? This cannot be undone.`));
+
+        const includesCurrent = items.some(item =>
+            (currentChatId && item.chatId === currentChatId)
+            || (!currentChatId && currentChatName && item.fileName === currentChatName),
+        );
+        if (includesCurrent) {
+            popupContent.append($('<p></p>').text(t`The currently active chat is included and will be replaced.`));
+        }
+
+        const listEl = $('<ul class="bulk_delete_confirm_list"></ul>');
+        const maxPreview = 10;
+        for (const item of items.slice(0, maxPreview)) {
+            listEl.append($('<li></li>').text(item.fileName || item.chatId));
+        }
+        if (items.length > maxPreview) {
+            listEl.append($('<li></li>').text(t`…and ${items.length - maxPreview} more`));
+        }
+        popupContent.append(listEl);
+
+        const result = await callGenericPopup(popupContent, POPUP_TYPE.CONFIRM);
+        if (result !== POPUP_RESULT.AFFIRMATIVE) {
+            return;
+        }
+
+        const group = selected_group;
+        isBulkDeletingChats = true;
+        exitBulkDeleteMode();
+        $('#select_chat_cross').trigger('click');
+
+        const loaderHandle = loader.show({
+            slug: 'chat-bulk-delete',
+            title: t`Bulk Delete`,
+            message: t`Deleting ${items.length} chat(s)…`,
+            toastMode: loader.ToastMode.STATIC,
+        });
+
+        try {
+            const outcome = await executeBulkChatDelete({
+                items,
+                isGroup: Boolean(group),
+                currentChatId: currentChatId || '',
+                getCurrentIdentity: () => getChatIdentity(),
+                deleteCharacterChat: async (identity, item) => {
+                    await deleteSqliteChat({ headers: getRequestHeaders(), identity });
+                    await eventSource.emit(event_types.CHAT_DELETED, { chatId: identity.chatId, name: item.fileName });
+                },
+                replaceActiveCharacterChat: async () => {
+                    chat_metadata = {};
+                    await replaceCurrentChat();
+                },
+                deleteGroupChatsBatch: (targets) => deleteGroupChats(group, targets),
+            });
+
+            if (outcome.failed.length === 0 && outcome.deletedCount > 0) {
+                toastr.success(t`Deleted ${outcome.deletedCount} chat(s).`);
+            } else if (outcome.failed.length > 0 && outcome.deletedCount > 0) {
+                toastr.warning(t`Deleted ${outcome.deletedCount} chat(s); failed to delete ${outcome.failed.length} chat(s).`);
+            } else if (outcome.failed.length > 0) {
+                toastr.error(t`Failed to delete selected chat(s).`);
+            }
+        } catch (error) {
+            console.error('Bulk delete failed:', error);
+            toastr.error(t`Failed to delete selected chat(s).`);
+        } finally {
+            isBulkDeletingChats = false;
+            await loaderHandle.hide();
+        }
+
+        await delay(250);
+        $('#option_select_chat').trigger('click');
+        $('#options').hide();
+    });
+
     $('#dialogue_popup_ok').on('click', async function (_e) {
         dialogueCloseStop = false;
         $('#shadow_popup').transition({
@@ -10697,6 +10899,7 @@ jQuery(async function () {
     //////////////////////////////////////////////////////////////
 
     $('#select_chat_cross').on('click', function () {
+        exitBulkDeleteMode();
         $('#shadow_select_chat_popup').transition({
             opacity: 0,
             duration: animation_duration,

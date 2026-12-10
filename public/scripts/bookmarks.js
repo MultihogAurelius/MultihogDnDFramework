@@ -562,6 +562,10 @@ export function initBookmarks() {
     $('#option_back_to_main').on('click', backToMainChat);
 
     $(document).on('click', '.select_chat_block, .mes_bookmark', async function (e) {
+        if (!$(this).hasClass('mes_bookmark') && $('#select_chat_popup').hasClass('bulk_delete_mode')) {
+            return;
+        }
+
         // If shift is held down, we are not following the bookmark, but creating a new one
         const mes = $(this).closest('.mes');
         if (e.shiftKey && mes.length) {

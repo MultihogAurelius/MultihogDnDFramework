@@ -66,7 +66,7 @@ describe('server-owned Narrator execution', () => {
 
     function queue(overrides = {}) {
         const profile = overrides.profile === null ? null : multihog.saveGenerationProfile({
-            name: 'Narrator', provider: 'openrouter', config: { model: 'test/model', ...overrides.profileConfig },
+            name: 'Narrator', provider: overrides.profileProvider || 'openrouter', config: { model: 'test/model', ...overrides.profileConfig },
             secretRefs: { apiKey: 'api_key_openrouter' }, expectedRevision: overrides.profileRevision ?? 0,
             mutationId: overrides.profileMutationId || 'create-profile',
         });
@@ -175,6 +175,31 @@ describe('server-owned Narrator execution', () => {
         fs.appendFileSync(path.join(images, 'map.png'), 'changed');
         expect(() => resolvePromptMedia(directories.root, references))
             .toThrow(expect.objectContaining({ code: 'PROMPT_MEDIA_CHANGED' }));
+    });
+
+    test.each([
+        ['gpt-4.1-mini', false, ['image_url']],
+        ['o3-mini', true, []],
+    ])('uses the saved %s model capabilities even with an older inline image flag of %s', async (model, inlineImages, mediaTypes) => {
+        const images = path.join(directories.root, 'user', 'images');
+        fs.mkdirSync(images, { recursive: true });
+        fs.writeFileSync(path.join(images, 'map.png'), Buffer.from('89504e470d0a1a0a', 'hex'));
+        fs.writeFileSync(path.join(images, 'notes.wav'), Buffer.from('RIFF\x04\x00\x00\x00WAVE', 'latin1'));
+        const queued = queue({ profileProvider: 'openai', profileConfig: { model, stream: false, inlineImages }, queue: {
+            userMessage: { is_user: true, mes: 'Read my notes.', extra: { media: [
+                { type: 'image', url: '/user/images/map.png' },
+                { type: 'audio', url: '/user/images/notes.wav' },
+            ] } },
+        } });
+        const requests = [];
+        await coordinator(createProviderDispatcher({ fetchImpl: async (_url, init) => {
+            requests.push(JSON.parse(init.body));
+            return Response.json({ choices: [{ message: { content: 'I read your notes.' }, finish_reason: 'stop' }] });
+        } })).waitForIdle();
+        const reply = multihog.getGenerationRun(queued.runId);
+        expect(reply.assistantMessage.payload.mes).toBe('I read your notes.');
+        expect(requests[0].messages.flatMap(message => Array.isArray(message.content) ? message.content : [])
+            .filter(part => part.type !== 'text').map(part => part.type)).toEqual(mediaTypes);
     });
 
     test('coordinator records each actual Narrator provider request and its usage under the owning job', async () => {

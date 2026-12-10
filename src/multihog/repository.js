@@ -2382,9 +2382,7 @@ export class MultihogRepository {
                     payload: parse(row.payload_json, {}),
                 })).filter(row => queuedPrompt.mode !== 'swipe' || row.id !== queuedPrompt.targetMessageId);
                 capturePromptAttachments(this.userRoot, messages);
-                if (profile.config?.inlineImages || profile.config?.inlineAudio || profile.config?.inlineVideo) {
-                    capturePromptMedia(this.userRoot, messages, profile.config);
-                }
+                capturePromptMedia(this.userRoot, messages, profile);
                 const componentRows = this.database.prepare(`SELECT scope_type, scope_id, component_name, revision,
                 payload, checksum FROM multihog_components
                 WHERE (scope_type = 'global' AND scope_id = 'current')

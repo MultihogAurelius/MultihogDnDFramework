@@ -1963,7 +1963,7 @@ export async function openSystemPromptControlRoom() {
         if (narratorBlockEl) narratorBlockEl.style.display = settings.customSysprompt ? 'none' : '';
         await refreshManagedMain();
         if (settings.customSysprompt) {
-            toastr['success']('System prompt sections saved. To change the narrator prompt in Custom System Prompt mode, edit System Prompt Quick Edit.', 'System Prompt Control Room');
+            toastr['success']('System prompt sections saved. To change the narrator prompt in Custom System Prompt mode, edit System Prompt Editor.', 'System Prompt Control Room');
         } else {
             toastr['success']('System prompt sections saved.', 'System Prompt Control Room');
         }

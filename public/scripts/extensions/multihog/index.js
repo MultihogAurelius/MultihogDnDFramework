@@ -1779,7 +1779,7 @@ export const multihogReady = (async function init() {
         });
 
         $('#rpg_tracker_btn_factory_reset').on('click', async function () {
-            if (!confirm("Reset Multihog configuration?\n\nThis restores factory settings and clears the active campaign's tracker, maps, scheduler, visual references, Companion state, and memo undo history.\n\nChats, lorebooks, other campaigns, managed image files, and your manual System Prompt Quick Edit text are retained. Proceed?")) return;
+            if (!confirm("Reset Multihog configuration?\n\nThis restores factory settings and clears the active campaign's tracker, maps, scheduler, visual references, Companion state, and memo undo history.\n\nChats, lorebooks, other campaigns, managed image files, and your manual System Prompt Editor text are retained. Proceed?")) return;
 
             try {
                 await resetLoadedStateToFactory();
@@ -1802,7 +1802,7 @@ export const multihogReady = (async function init() {
         throw e;
     }
 
-    // Managed mode supplies the derived narrator prompt shown under System Prompt Quick Edit.
+    // Managed mode supplies the derived narrator prompt shown under System Prompt Editor.
     await refreshManagedMain();
 
     // Add wand button to toggle panel visibility

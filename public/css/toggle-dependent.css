@@ -419,26 +419,7 @@ label[for="bind_preset_to_connection"]:has(input:checked) {
     color: var(--active);
 }
 
-#openai_settings input[type="checkbox"]:not(:checked)~[data-cc-toggle],
-#openai_settings input[type="checkbox"]:not(:checked)~*:has([data-cc-toggle]),
-#openai_settings [data-cc-toggle="false"]>.icon-supported,
-#openai_settings [data-cc-toggle="true"]>.icon-unsupported {
-    display: none;
-}
-
-#openai_settings [data-cc-toggle="true"]>.icon-supported {
-    color: var(--active);
-}
-
-#openai_settings [data-cc-toggle="false"]>.icon-unsupported {
-    color: var(--golden);
-}
-
 #top-settings-holder:has(#main_api option[value="openai"]:checked) #AdvancedFormatting [data-cc-null] {
-    display: none;
-}
-
-#request_images_block:has(#openai_request_images:not(:checked)) #request_images_settings {
     display: none;
 }
 

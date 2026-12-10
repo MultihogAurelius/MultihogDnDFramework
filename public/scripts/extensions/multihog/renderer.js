@@ -2248,7 +2248,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                 <div class="rt-onboarding-divider"><span>How It Works</span></div>
 
                 <div class="rt-onboarding-prompt-backup-note" role="note" style="font-size:12px;line-height:1.4;padding:8px 10px;border-left:3px solid var(--rt-accent);background:rgba(120,80,220,0.1);border-radius:4px;">
-                    In managed mode, Multihog generates the narrator prompt shown under <b>System Prompt Quick Edit</b>. Enable Custom System Prompt mode to edit it yourself.
+                    In managed mode, Multihog generates the narrator prompt shown under <b>System Prompt Editor</b>. Enable Custom System Prompt mode to edit it yourself.
                     <div style="margin-top:8px;">A summarizer is <b>mandatory</b> for this extension to compress the context. I recommend <a href="https://github.com/Lodactio/Extension-Summaryception" target="_blank" rel="noopener noreferrer">Summaryception</a>, which creates a summary and auto-ghosts/hides messages. You only need to have the narrator see the last 10 messages or so verbatim; the rest can be hidden away as memory is handled by Lorebook Agent (part of Multihog) and Summaryception.</div>
                 </div>
 
@@ -2282,7 +2282,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                         <li>Open <b>API Connections</b> and connect your narrator model using <b>Chat Completion</b>. New accounts start with 100,000 context tokens and a 20,000-token response limit. Choose limits your model supports.</li>
                         <li>Ensure <b>Function Calling</b> is enabled in your Chat Completion preset if you want Hybrid RNG tool rolls and the default Persistent Maps opener (<b>CreateAreaMap</b>). You can skip function calling: set the Map Architect opener to <b>Text command</b> under Narrator Configuration (when Persistent Maps is on), and use Pre-Seeded RNG. You <i>can</i> turn Persistent Maps off in Game Systems / Components.</li>
                         <li>Set up your connections in the extension's connection settings. I recommend a lightweight, relatively fast and cheap model for everything but the main narrator/GM. More on that below.</li>
-                        <li>Choose or create a narrator in <b>Narrator Configuration</b>. The name and picture identify who narrates the story. Set the narrator’s instructions in <b>System Prompt Quick Edit</b>.
+                        <li>Choose or create a narrator in <b>Narrator Configuration</b>. The name and picture identify who narrates the story. Set the narrator’s instructions in <b>System Prompt Editor</b>.
                             <div class="rt-onboarding-gm-create">
                                 <label class="rt-onboarding-gm-label" for="rt-onboarding-gm-name">Narrator card name</label>
                                 <input id="rt-onboarding-gm-name" class="text_pole rt-onboarding-gm-name" type="text" value="Game Master" placeholder="Game Master" maxlength="120" aria-label="Narrator card name">
@@ -2411,7 +2411,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                         </label>
                     </div>
 
-                    <button id="rt_onboarding_btn_update_sysprompt" style="width: 100%; margin-top: 10px; padding: 7px 12px; background: rgba(0, 200, 140, 0.18); border: 1px solid #00c88c; border-radius: 4px; color: var(--rt-text, #eee); font-size: 0.88em; cursor: pointer;" title="Updates System Prompt Quick Edit using the selected options.">
+                    <button id="rt_onboarding_btn_update_sysprompt" style="width: 100%; margin-top: 10px; padding: 7px 12px; background: rgba(0, 200, 140, 0.18); border: 1px solid #00c88c; border-radius: 4px; color: var(--rt-text, #eee); font-size: 0.88em; cursor: pointer;" title="Updates System Prompt Editor using the selected options.">
                         ↑ Apply System Prompt
                     </button>
                 </div>

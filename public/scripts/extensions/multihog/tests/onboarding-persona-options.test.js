@@ -73,7 +73,7 @@ describe('onboarding Player Card options', () => {
         expect(helpHeadingIndex).toBeGreaterThan(mapEvoIndex);
         expect(helpIndex).toBeGreaterThan(helpHeadingIndex);
         expect(html).toContain('Persistent Maps section of the settings');
-        expect(html).toContain('Multihog generates the narrator prompt shown under <b>System Prompt Quick Edit</b>');
+        expect(html).toContain('Multihog generates the narrator prompt shown under <b>System Prompt Editor</b>');
         expect(html).toContain('Enable Custom System Prompt mode to edit it yourself.');
         expect(html).toContain('A summarizer is <b>mandatory</b> for this extension to compress the context.');
         expect(html).toContain('href="https://github.com/Lodactio/Extension-Summaryception"');

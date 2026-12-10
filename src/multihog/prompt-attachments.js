@@ -3,6 +3,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { USER_DIRECTORY_TEMPLATE } from '../constants.js';
 import { MultihogStateError } from './errors.js';
+import { getCompletionMediaSupport } from '../../public/scripts/multihog/completion-media.js';
 
 const MAX_FILE_BYTES = 32 * 1024;
 const MAX_SNAPSHOT_BYTES = 128 * 1024;
@@ -60,13 +61,18 @@ function readMedia(userRoot, url, type) {
     return mime ? { bytes, mime } : null;
 }
 
-export function capturePromptMedia(userRoot, messages, config) {
+export function capturePromptMedia(userRoot, messages, profile) {
+    const config = profile.config || {};
+    const capabilities = getCompletionMediaSupport(profile.provider, config.model);
+    const supported = new Set(Object.entries(MEDIA_CONFIG).filter(([type, flag]) => (capabilities[type] ?? config[flag]) === true)
+        .map(([type]) => type));
+    if (!supported.size) return;
     const root = fs.realpathSync(userRoot);
     let remaining = MAX_MEDIA;
     for (const message of messages.slice().reverse()) {
         if (!message.payload?.is_user || !Array.isArray(message.payload.extra?.media)) continue;
         for (const media of message.payload.extra.media.slice(0, MAX_REFERENCES)) {
-            if (config?.[MEDIA_CONFIG[media?.type]] !== true) continue;
+            if (!supported.has(media?.type)) continue;
             const upload = readMedia(root, media.url, media.type);
             if (!upload) continue;
             (message.promptMedia ||= []).push({ type: media.type, url: media.url, checksum: mediaDigest(upload.bytes) });

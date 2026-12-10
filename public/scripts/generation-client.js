@@ -2,6 +2,7 @@ import { getChatIdentity, getChatViewSignal, setLoadedChatIdentity } from './cha
 import { listGenerationProfiles } from './multihog/generation-profile-client.js';
 import { isCombatMemoActive } from './multihog/combat-state.js';
 import { readCompletionModel } from './multihog/completion-model.js';
+import { getCompletionMediaSupport } from './multihog/completion-media.js';
 import { flushNativeSettingsSource } from './native-settings-source.js';
 
 const TERMINAL_STATUSES = new Set(['finalized', 'failed', 'aborted', 'barrier_failed']);
@@ -167,11 +168,10 @@ export function buildGenerationProfileDraft(connection = {}) {
     const endpoint = String(connection.endpoint || settings.custom_url || '').trim();
     if (mapping.provider === 'custom' && !endpoint) return null;
     const config = { model, stream: true };
-    if (settings.media_inlining === true) {
-        if (connection.mediaCapabilities?.image !== false) config.inlineImages = true;
-        if (connection.mediaCapabilities?.audio === true) config.inlineAudio = true;
-        if (connection.mediaCapabilities?.video === true && mapping.provider === 'openrouter') config.inlineVideo = true;
-    }
+    const media = connection.mediaCapabilities ?? getCompletionMediaSupport(source, model);
+    if (media.image === true) config.inlineImages = true;
+    if (media.audio === true) config.inlineAudio = true;
+    if (media.video === true && mapping.provider === 'openrouter') config.inlineVideo = true;
     if (mapping.provider === 'custom') {
         try {
             const url = new URL(endpoint);

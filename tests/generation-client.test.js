@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from '@jest/globals';
 import { registerNativeSettingsFlusher } from '../public/scripts/native-settings-source.js';
+import { getCompletionMediaSupport } from '../public/scripts/multihog/completion-media.js';
 
 import {
     applyRunSnapshotToMessages,
@@ -525,6 +526,23 @@ describe('browser generation subscriber', () => {
             model: 'claude-sonnet',
         })).toBeNull();
         expect(buildGenerationProfileDraft({ mainApi: 'textgenerationwebui', model: 'local' })).toBeNull();
+    });
+
+    test('captures supported attachment types even when an older preset disabled inline media', () => {
+        const preset = { chat_completion_source: 'openrouter', openrouter_model: 'test/model', media_inlining: false };
+        const mediaCapabilities = getCompletionMediaSupport('openrouter', 'test/model', {
+            architecture: { input_modalities: ['text', 'image', 'audio', 'video'] },
+        });
+        expect(buildGenerationProfileDraft({
+            oai_settings: preset, mediaCapabilities,
+        }).config).toMatchObject({ inlineImages: true, inlineAudio: true, inlineVideo: true });
+        expect(buildGenerationProfileDraft({ oai_settings: preset }).config).toEqual({ model: 'test/model', stream: true });
+        expect(buildGenerationProfileDraft({
+            oai_settings: { chat_completion_source: 'openai', openai_model: 'gpt-4.1-mini', media_inlining: false },
+        }).config).toMatchObject({ inlineImages: true });
+        expect(buildGenerationProfileDraft({
+            oai_settings: { chat_completion_source: 'openai', openai_model: 'o3-mini', media_inlining: true },
+        }).config).toEqual({ model: 'o3-mini', stream: true });
     });
 
     test.each([

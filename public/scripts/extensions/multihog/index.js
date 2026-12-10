@@ -49,7 +49,7 @@ import { initializeDebugViewer, refreshDebugViewer, toggleDebugViewer } from './
 import { getLorebookManifest, deleteDungeonMapFromLocationEntry, isRouterRunning, stopRouterPass } from './router.js';
 import { isUpdaterTaskRunning as isMapUpdaterRunning, stopUpdaterTask as stopMapUpdaterPass } from '../../chat-submission-service.js';
 import { isMapEvolutionRunning, listMappedEvolutionSites, runMapEvolutionPass, stopMapEvolutionPass } from './map-evolution.js';
-import { chat, getCurrentChatId, getRequestHeaders } from '../../../script.js';
+import { chat, doNavbarIconClick, getCurrentChatId, getRequestHeaders } from '../../../script.js';
 import { renderTemplateAsync } from '../../templates.js';
 
 import { submitUserMessage, submitLorebookTask } from '../../chat-submission-service.js';
@@ -115,7 +115,7 @@ import { inspectCustomModuleClear } from '../../multihog/custom-module-clear.js'
 import { createPanel as buildPanel } from './src/ui/panel/panel-builder.js';
 import { createChatStateLoader } from './src/features/chat/chat-state-loader.js';
 
-import { bindImageProviderSettings } from '../../multihog/image-provider-settings.js';
+import { openImageGenerationSettings } from '../../multihog/image-generation-settings-link.js';
 import { branchCampaignChat } from './src/features/chat/branch-campaign.js';
 import {
     initSettingsOverlay,
@@ -728,7 +728,15 @@ export const multihogReady = (async function init() {
         });
 
 
-        bindImageProviderSettings(document.getElementById('multihog_image_provider_settings'));
+        const imageSettingsShortcut = document.getElementById('multihog_open_image_generation');
+        imageSettingsShortcut?.addEventListener('click', async () => {
+            imageSettingsShortcut.disabled = true;
+            try {
+                await openImageGenerationSettings({ openDrawer: doNavbarIconClick, closeOverlay: closeSettingsOverlay });
+            } catch (error) {
+                toastr.error(error.message, 'Image Generation');
+            } finally { imageSettingsShortcut.disabled = false; }
+        });
         bindRuntimePower(document);
         bindSettingsHelpIcons();
 

@@ -5,11 +5,6 @@
             <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content">
-            
-            <div class="flex-container flexGap5">
-                <button id="toggle_rpg_tracker_panel" type="button" class="menu_button">Toggle State Tracker</button>
-                <button id="rpg_tracker_debug_button" type="button" class="menu_button">Multihog Context Debugger</button>
-            </div>
             <!-- SUB-DRAWER 1: GENERAL SETTINGS -->
             <div class="inline-drawer">
                 <div class="inline-drawer-toggle inline-drawer-header">
@@ -62,6 +57,10 @@
                         </div>
                         <div class="inline-drawer-content">
                             <div class="flex-container flexFlowColumn gap-1">
+                        <div class="rt-settings-action-row">
+                            <span>State Tracker Window</span>
+                            <button id="toggle_rpg_tracker_panel" type="button" class="menu_button rt-settings-action-button"><i class="fa-solid fa-table-columns" aria-hidden="true"></i> Toggle State Tracker</button>
+                        </div>
                         <label style="font-size: 0.82em; opacity: 0.75;">Panel Layout</label>
                         <div class="rt-seg-toggle" id="rpg_tracker_layout_mode_seg" role="group" style="width: 100%;" title="Stacked shows every module at once, vertically. Tab Mode pins Character/Combat at the top and puts the rest behind a compact tab strip — better for small screens or mobile.">
                             <button type="button" data-value="stack" style="flex: 1;">📚 Stacked</button>
@@ -212,43 +211,24 @@
                         </div>
                         <div class="inline-drawer-content">
                             <div id="rpg_portrait_config_block" class="flex-container flexFlowColumn gap-1">
-                            <label class="checkbox_label">
-                                <input id="rpg_tracker_enable_portraits" type="checkbox" />
-                                <span>Enable Portraits in Tracker</span>
-                                <i class="fa-solid fa-circle-question interactable"
-                                    title="Show portrait thumbnails on Character and Party cards. Per-chat: each campaign retains its own portraits. Drag &amp; drop an image onto any portrait box, or click to paste a URL."></i>
-                            </label>
-
-                            <small style="display: block; padding-left: 4px; font-size: 0.78em; opacity: 0.6; margin-top: 6px;">Lorebook Agent</small>
-                            <label class="checkbox_label" style="padding-left: 4px;">
-                                <input id="rpg_tracker_npc_portraits" type="checkbox" />
-                                <span>Show NPC Portraits</span>
-                                <i class="fa-solid fa-circle-question interactable"
-                                    title="When disabled, the Lorebook Agent NPCs section uses the compact list view (like Events/Locations) and NPC portrait auto-generation is turned off. The NPC/PC Manager on the NPCs header remains available."></i>
-                            </label>
-
+                            <div class="flex-container flexFlowColumn gap-1" style="margin-bottom: 8px;">
+                                <b style="font-size: 0.85em;">Generator Backend</b>
                             <div style="display: flex; align-items: center; gap: 8px; padding-left: 4px; margin-top: 4px;">
                                 <label for="rpg_portrait_generator_source" style="font-size: 0.82em; opacity: 0.75; white-space: nowrap;">Generator Source
                                     <i class="fa-solid fa-circle-question interactable"
-                                        title="Choose Pollinations.ai or use the provider configured in the Image Generation extension settings below."></i>
+                                        title="Choose Pollinations.ai or use the provider configured in the Image Generation extension."></i>
                                 </label>
-                                <select id="rpg_portrait_generator_source" class="text_pole" style="font-size: 0.82em; padding: 2px 4px; height: 24px; flex: 1;">
+                                <select id="rpg_portrait_generator_source" class="text_pole" style="font-size: 0.82em; padding: 2px 4px; height: 24px; flex: 1; min-width: 0;">
                                     <option value="native">Image Generation extension</option>
                                     <option value="pollinations">Pollinations.ai</option>
                                 </select>
-                                <button id="multihog_image_jobs" type="button" class="menu_button">Image jobs</button>
+                                <button id="multihog_image_jobs" type="button" class="menu_button" style="white-space: nowrap; flex: 0 0 auto;">Image jobs</button>
                             </div>
 
                             <div id="rpg_tracker_native_group" style="display: none;">
-                                <details id="multihog_image_provider_settings">
-                                    <summary>Image Generation extension settings</summary>
-                                    <div class="flex-container flexFlowColumn" data-image-provider-fields></div>
-                                    <label data-image-workflows hidden>
-                                        Import a ComfyUI API workflow
-                                        <input type="file" accept=".json,application/json">
-                                    </label>
-                                    <datalist id="multihog_comfy_workflows"></datalist>
-                                </details>
+                                <button id="multihog_open_image_generation" type="button" class="menu_button interactable rt-settings-shortcut-button">
+                                    <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i> Configure Provider &amp; Model in Image Generation Extension
+                                </button>
                             </div>
                             <div id="rpg_tracker_pollinations_group" style="display: none; margin-bottom: 6px; padding-left: 4px;">
                                 <label style="font-size: 0.82em; opacity: 0.75; display: block; margin-bottom: 3px;">Pollinations API Key
@@ -261,35 +241,32 @@
                                     API key from <a href="https://enter.pollinations.ai/#keys" target="_blank" style="color: #7ec8e3;">enter.pollinations.ai</a>. Requires a GitHub account.
                                 </div>
                             </div>
-
-                            <label class="checkbox_label" style="padding-left: 4px;">
-                                <input id="rpg_tracker_portrait_skip_prompt" type="checkbox" />
-                                <span>Skip Prompt Edit Dialog</span>
-                                <i class="fa-solid fa-circle-question interactable"
-                                    title="When enabled, clicking 'AI Generate' will instantly generate and apply the portrait in the background without opening the confirmation/prompt editor dialog first."></i>
-                            </label>
-
-                            <label class="checkbox_label" style="padding-left: 4px;">
-                                <input id="rpg_tracker_hide_image_gen_toasts" type="checkbox" />
-                                <span>Hide Image Generation Toasts</span>
-                                <i class="fa-solid fa-circle-question interactable"
-                                    title="Suppress progress and success notifications from portrait and location AI auto-generation. Errors and warnings still appear."></i>
-                            </label>
-
-                            <label class="checkbox_label" style="padding-left: 4px;">
-                                <input id="rpg_tracker_portrait_use_story_lookback" type="checkbox" />
-                                <span>Use Story Lookback When Generating Portraits</span>
-                                <i class="fa-solid fa-circle-question interactable"
-                                    title="When enabled, portrait prompts include recent chat messages plus broader story context. When disabled, prompts are built only from the NPC or PC card itself (State Memo block and/or character card description, or the NPC lorebook entry). Location images always include recent story context and are not affected by this toggle."></i>
-                            </label>
-                            <div id="rpg_tracker_portrait_story_lookback_row" style="padding-left: 4px; transition: opacity 0.2s; opacity: 0.35; pointer-events: none;">
-                                <label style="font-size: 0.82em; opacity: 0.75; display: block; margin-bottom: 3px;">Story lookback messages
-                                    <i class="fa-solid fa-circle-question interactable"
-                                        title="Number of recent SillyTavern chat messages to include when generating portrait prompts."></i>
-                                </label>
-                                <input id="rpg_tracker_portrait_story_lookback" type="text" inputmode="numeric" pattern="[0-9]*" min="0" max="100" class="text_pole" value="5" style="font-size: 0.85em; max-width: 72px;" />
                             </div>
 
+                            <div class="flex-container flexFlowColumn gap-1" style="margin-bottom: 8px;">
+                                <b style="font-size: 0.85em;">Where Images Appear</b>
+                            <label class="checkbox_label">
+                                <input id="rpg_tracker_enable_portraits" type="checkbox" />
+                                <span>Enable Portraits in Tracker</span>
+                                <i class="fa-solid fa-circle-question interactable"
+                                    title="Show portrait thumbnails on Character and Party cards. Per-chat: each campaign retains its own portraits. Drag &amp; drop an image onto any portrait box, or click to paste a URL."></i>
+                            </label>
+
+                            <label class="checkbox_label" style="padding-left: 4px;">
+                                <input id="rpg_tracker_npc_portraits" type="checkbox" />
+                                <span>Show NPC Portraits <small>in the Lorebook Agent</small></span>
+                                <i class="fa-solid fa-circle-question interactable"
+                                    title="When disabled, the Lorebook Agent NPCs section uses the compact list view (like Events/Locations) and NPC portrait auto-generation is turned off. The NPC/PC Manager on the NPCs header remains available."></i>
+                            </label>
+
+                            <label class="checkbox_label">
+                                <input id="rpg_tracker_portrait_auto_apply_location_background" type="checkbox" />
+                                <span>Use the current location image as the chat background</span>
+                            </label>
+                            </div>
+
+                            <div class="flex-container flexFlowColumn gap-1" style="margin-bottom: 8px;">
+                                <b style="font-size: 0.85em;">Portrait Auto-Generation &amp; Lookback</b>
                             <small style="display: block; padding-left: 4px; font-size: 0.78em; opacity: 0.6; margin-top: 2px;">Auto-generate for:</small>
                             <label class="checkbox_label" style="padding-left: 4px;">
                                 <input id="rpg_tracker_portrait_auto_player" type="checkbox" />
@@ -316,16 +293,44 @@
                                     title="When enabled, portraits will be automatically generated in the background for new NPCs created or updated in the lorebook if they don't already have one."></i>
                             </label>
 
+                            <label class="checkbox_label" style="padding-left: 4px;">
+                                <input id="rpg_tracker_portrait_use_story_lookback" type="checkbox" />
+                                <span>Use Story Lookback When Generating Portraits</span>
+                                <i class="fa-solid fa-circle-question interactable"
+                                    title="When enabled, portrait prompts include recent chat messages plus broader story context. When disabled, prompts are built only from the NPC or PC card itself (State Memo block and/or character card description, or the NPC lorebook entry). Location images always include recent story context and are not affected by this toggle."></i>
+                            </label>
+                            <div id="rpg_tracker_portrait_story_lookback_row" style="padding-left: 4px; transition: opacity 0.2s; opacity: 0.35; pointer-events: none;">
+                                <label style="font-size: 0.82em; opacity: 0.75; display: block; margin-bottom: 3px;">Story lookback messages
+                                    <i class="fa-solid fa-circle-question interactable"
+                                        title="Number of recent SillyTavern chat messages to include when generating portrait prompts."></i>
+                                </label>
+                                <input id="rpg_tracker_portrait_story_lookback" type="text" inputmode="numeric" pattern="[0-9]*" min="0" max="100" class="text_pole" value="5" style="font-size: 0.85em; max-width: 72px;" />
+                            </div>
+                            </div>
+
+                            <div class="flex-container flexFlowColumn gap-1" style="margin-bottom: 8px;">
+                                <b style="font-size: 0.85em;">Resolutions &amp; Prompt Behavior</b>
+                            <label class="checkbox_label" style="padding-left: 4px;">
+                                <input id="rpg_tracker_portrait_skip_prompt" type="checkbox" />
+                                <span>Skip Prompt Edit Dialog</span>
+                                <i class="fa-solid fa-circle-question interactable"
+                                    title="When enabled, clicking 'AI Generate' will instantly generate and apply the portrait in the background without opening the confirmation/prompt editor dialog first."></i>
+                            </label>
+
+                            <label class="checkbox_label" style="padding-left: 4px;">
+                                <input id="rpg_tracker_hide_image_gen_toasts" type="checkbox" />
+                                <span>Hide Image Generation Toasts</span>
+                                <i class="fa-solid fa-circle-question interactable"
+                                    title="Suppress progress and success notifications from portrait and location AI auto-generation. Errors and warnings still appear."></i>
+                            </label>
+                            </div>
+
                             <small style="display: block; padding-left: 4px; font-size: 0.78em; opacity: 0.6; margin-top: 10px;">Location Images &amp; Visualization</small>
                             <div id="rpg_loc_images_settings_block" class="rt-loc-settings-block flex-container flexFlowColumn gap-1" style="padding-left: 4px;">
                                 <div class="rt-loc-settings-intro">
                                     Scene art in the Lorebook Agent — location tree thumbnails, wide detail images, and Visuals/Map. Off by default.
                                 </div>
                                 <div id="rpg_loc_images_standard_group" class="rt-loc-settings-section">
-                                    <label class="checkbox_label">
-                                        <input id="rpg_tracker_portrait_auto_apply_location_background" type="checkbox" />
-                                        <span>Use the current location image as the chat background</span>
-                                    </label>
                                     <div id="rpg_loc_images_standard_core">
                                         <label class="checkbox_label">
                                             <input id="rpg_tracker_location_images" type="checkbox" />
@@ -482,9 +487,10 @@
                                     <input id="rpg_tracker_debug" type="checkbox" />
                                     <span>Debug Mode</span>
                                 </label>
-                                <small style="display: block; margin: 2px 0 8px; opacity: 0.65; font-size: 0.78em; line-height: 1.25;">
-                                    To inspect retained Narrator prompts and replies, open the wand menu and choose <b>Multihog Context Debugger</b>.
-                                </small>
+                                <div class="rt-settings-action-row">
+                                    <small>Inspect retained Narrator prompts and replies.</small>
+                                    <button id="rpg_tracker_debug_button" type="button" class="menu_button rt-settings-action-button"><i class="fa-solid fa-bug" aria-hidden="true"></i> Multihog Context Debugger</button>
+                                </div>
                                 <label class="checkbox_label">
                                     <input id="rpg_tracker_debug_reply_saved" type="checkbox" />
                                     <span>Show generation &amp; agent progress banner</span>

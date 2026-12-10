@@ -10966,6 +10966,36 @@ dialog.popup.rt-help-popup {
     filter: brightness(1.08);
 }
 
+.rt-settings-action-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    padding: 6px 0;
+}
+
+.rt-settings-overlay .rt-so-panel .rt-settings-action-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    gap: 8px;
+    width: auto;
+    padding: 8px 14px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.rt-settings-overlay .rt-so-panel .rt-settings-action-button:hover {
+    background: var(--rt-so-btn-hover);
+    border-color: var(--rt-so-input-border);
+    filter: none;
+}
+
 .rt-settings-overlay .rt-so-panel .fa-circle-question {
     color: var(--rt-so-fg-muted) !important;
     opacity: 0.85;

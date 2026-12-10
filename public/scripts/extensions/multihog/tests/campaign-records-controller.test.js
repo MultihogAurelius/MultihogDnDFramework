@@ -62,10 +62,40 @@ it('refreshes only the current mounted owner and preserves manual refresh semant
     mountCampaignRecordsView({agentPanel:current});await refreshCampaignRecordsView();expect(f.catalog).toHaveBeenLastCalledWith(true);
 });
 
-it('rejects a scene result after chat navigation without clearing the manifest', async () => {
-    let resolve;f.scene.mockImplementation(() => new Promise(r=>resolve=r));current=panel();const view=mountCampaignRecordsView({agentPanel:current});
-    const pending=view.refresh('manual-button');await Promise.resolve();f.signal.aborted=true;f.chat='b';resolve();await pending;
-    expect(current.list.innerHTML).toBe('original');expect(f.records).not.toHaveBeenCalled();
+it('loads empty Campaign Records on first open while the scene refresh is pending', async () => {
+    const scene = Promise.withResolvers();
+    f.scene.mockReturnValue(scene.promise);
+    current = panel();
+    const view = mountCampaignRecordsView({ agentPanel: current });
+    const initialRefresh = view.refresh();
+
+    try {
+        await Promise.resolve();
+        expect(f.scene).toHaveBeenCalledOnce();
+        expect(f.groups).toHaveBeenCalledWith([], expect.objectContaining({ ensureNpcs: true }));
+    } finally {
+        scene.resolve();
+        await initialRefresh;
+    }
+});
+
+it('discards Campaign Records results from a chat that is no longer open', async () => {
+    const oldCatalog = Promise.withResolvers();
+    f.catalog.mockReturnValueOnce(oldCatalog.promise);
+    current = panel();
+    const view = mountCampaignRecordsView({ agentPanel: current });
+    const oldRefresh = view.refresh();
+    f.signal.aborted = true;
+    f.signal = { aborted: false };
+    f.chat = 'b';
+    const currentRefresh = view.refresh();
+    oldCatalog.resolve([{ id: 'NPC:1' }]);
+
+    await Promise.all([oldRefresh, currentRefresh]);
+
+    expect(f.catalog).toHaveBeenCalledTimes(2);
+    expect(f.groups).toHaveBeenCalledOnce();
+    expect(f.groups).toHaveBeenCalledWith([], expect.objectContaining({ ensureNpcs: true }));
 });
 
 it('rejects catalog results after the original panel disconnects', async () => {

@@ -824,6 +824,18 @@ body .panelControlBar {
     flex-grow: 1;
 }
 
+#chat-start-hint {
+    max-width: 46ch;
+    margin: auto;
+    padding: 1rem;
+    text-align: center;
+    text-wrap: pretty;
+}
+
+#chat:has(> .mes) > #chat-start-hint {
+    display: none;
+}
+
 #form_sheld {
     white-space: nowrap;
     width: 100%;

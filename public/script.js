@@ -2021,7 +2021,15 @@ async function actOnGenerationSession(action) {
 export async function openChatView(identity) {
     const signal = getChatViewSignal();
     await notifyFirstPartyChatOpened(identity);
-    if (!signal.aborted && getChatIdentity().chatId === identity.chatId) await generationSession.open();
+    const isCurrentChat = !signal.aborted && getChatIdentity().chatId === identity.chatId;
+    if (!isCurrentChat) return;
+    if (identity.state === 'loaded' && identity.chatId && !chatElement.children('#chat-start-hint').length) {
+        chatElement.prepend($('<p>', {
+            id: 'chat-start-hint',
+            text: t`Type “Begin” to start your roleplay, or write your own opening to set the scene and describe what your character is doing.`,
+        }));
+    }
+    await generationSession.open();
 }
 
 async function submitThroughServerGeneration({ text, source, mode = 'append', targetMessageId = null, instruction, callerSignal, continuationPrefix, skipWIAN, speakerAvatar }) {

@@ -384,7 +384,7 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
             const s = readSceneViewState();
             const dungeonRealityEnabled = isLocationMappingEnabled(s);
             if (dungeonRealityEnabled || !s.locationImages || s.agentImmersionMode) {
-                await refreshImmersionView();
+                void refreshImmersionView().catch(() => {});
             }
             if (!isCurrent()) return;
             const visualsOpen = !!(s.agentImmersionMode && (s.locationImages || hasActiveDungeonMap()));

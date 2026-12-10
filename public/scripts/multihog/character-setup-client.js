@@ -17,7 +17,7 @@ export function captureCharacterSetupSession() {
 export async function runCharacterSetupInstruction(instruction, { connectionSettings, systemPromptMode = 'modules_only', session = captureCharacterSetupSession() } = {}) {
     const { assertCurrent } = session;
     assertCurrent();
-    const result = await runManualTracker({ mode: 'direct', instruction: String(instruction || ''), systemPromptMode }, connectionSettings);
+    const result = await runManualTracker({ mode: 'character-setup', instruction: String(instruction || ''), systemPromptMode }, connectionSettings);
     assertCurrent();
     if (!result.success) throw Object.assign(new Error(result.message || 'Character setup was not committed.'), { code: result.code || 'CHARACTER_SETUP_FAILED' });
     return { ...result, chatId: session.chatId, assertCurrent };

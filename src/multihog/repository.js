@@ -2762,6 +2762,9 @@ export class MultihogRepository {
                         }, now);
                         componentRevisions[result.component] = result.revision;
                     }
+                    if (componentRevisions[MULTIHOG_COMPONENTS.TRACKER] && run.promptSnapshot?.manualPlan?.options?.mode === 'character-setup') {
+                        this.#recordRunLifecycle(job.run_id, 'character:setup', `character-setup:${job.id}`, {}, now);
+                    }
                     const evolutionHistoryId = run.promptSnapshot?.manualEvolution?.historyGroupId || job.id;
                     const evolutionUndoAvailable = evolutionBefore ? recordEvolutionHistory(this, { id: evolutionHistoryId, chatId: job.chat_id,
                         writes: componentWrites, loreOperations: loreWrite?.operations, before: evolutionBefore, now,

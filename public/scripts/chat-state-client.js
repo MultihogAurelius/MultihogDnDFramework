@@ -256,7 +256,7 @@ export async function saveSqliteChatMetadata({ metadata, headers, identity = get
     });
 }
 
-export async function saveSqliteChatSnapshot({ messages, metadata, headers, allowClear = false }) {
+export async function saveSqliteChatSnapshot({ messages, metadata, headers, allowClear = false, signal = getChatViewSignal() }) {
     const identity = getChatIdentity();
     if (identity.state !== 'loaded' || !identity.chatId || !identity.loadToken || identity.revision < 1) {
         const error = new Error('Chat save rejected because no successfully loaded SQLite revision is active.');
@@ -268,7 +268,9 @@ export async function saveSqliteChatSnapshot({ messages, metadata, headers, allo
     const snapshotMetadata = metadata === undefined ? undefined : JSON.parse(JSON.stringify(metadata));
     return enqueue(identity.chatId, async () => {
         const live = getChatIdentity();
-        if (live.chatId !== identity.chatId || live.state !== 'loaded') throw new Error('The active chat changed before its save began.');
+        if (signal.aborted || live.chatId !== identity.chatId || live.state !== 'loaded') {
+            throw new Error('The active chat changed before its save began.');
+        }
         const mutationId = crypto.randomUUID();
         const header = { chat_metadata: snapshotMetadata, user_name: 'unused', character_name: 'unused' };
         const body = {
@@ -282,11 +284,19 @@ export async function saveSqliteChatSnapshot({ messages, metadata, headers, allo
         await outboxWrite({ mutationId, url: '/api/chats/save', body, chatId: live.chatId, createdAt: Date.now() });
         try {
             const result = await post('/api/chats/save', body, headers);
+            if (result.chatId !== live.chatId || result.revision !== live.revision + 1 || typeof result.loadToken !== 'string' || !result.loadToken) {
+                throw new Error('Invalid chat save acknowledgement. Reload before editing.');
+            }
             await outboxDelete(mutationId);
-            if (current.chatId === live.chatId && current.state === 'loaded') setLoadedChatIdentity({ ...live, ...result });
+            if (!signal.aborted && current.chatId === live.chatId && current.state === 'loaded') setLoadedChatIdentity({ ...live, ...result });
             return result;
         } catch (error) {
-            if (error.status === 409 && current.chatId === live.chatId) current = { ...current, state: 'conflict', conflict: error };
+            if (error.status === 409 && error.code === 'CHAT_REWIND_CONFLICT') {
+                // The server explicitly rejected this deletion with the loaded revision still valid.
+                await outboxDelete(mutationId);
+            } else if (error.status === 409 && !signal.aborted && current.chatId === live.chatId) {
+                current = { ...current, state: 'conflict', conflict: error };
+            }
             throw error;
         }
     });

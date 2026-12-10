@@ -9,7 +9,7 @@ describe('campaign-bound character setup', () => {
     it('returns a follow-on guard only after acknowledgement', async () => {
         const result = await runCharacterSetupInstruction('Create a fighter.', { connectionSettings: { connectionSource: 'profile' } });
         expect(result.chatId).toBe('original');
-        expect(state.run).toHaveBeenCalledWith({ mode: 'direct', instruction: 'Create a fighter.', systemPromptMode: 'modules_only' }, { connectionSource: 'profile' });
+        expect(state.run).toHaveBeenCalledWith({ mode: 'character-setup', instruction: 'Create a fighter.', systemPromptMode: 'modules_only' }, { connectionSource: 'profile' });
         expect(() => result.assertCurrent()).not.toThrow();
         state.signal.aborted = true;
         expect(() => result.assertCurrent()).toThrow(expect.objectContaining({ code: 'CHARACTER_SETUP_DETACHED' }));

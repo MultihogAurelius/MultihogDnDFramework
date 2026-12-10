@@ -20,7 +20,7 @@ export function rebuildProfile(database, chatId) {
     throw new ChatStateError('Generate a turn with a saved connection before rebuilding this campaign.', 'REBUILD_PROFILE_REQUIRED', 409);
 }
 
-/** Reverse from the head to the changed turn. Any hand-edit conflict rolls the whole selection back. */
+/** Reverse deleted turns from newest to oldest in the chat commit's transaction. */
 export function rewindDerivedTimeline(database, { chatId, ordinal, now }) {
     const selected = database.prepare(`SELECT s.variant_id, m.message_id FROM chat_messages m
         JOIN multihog_variant_selection s ON s.message_id = m.message_id
@@ -29,7 +29,21 @@ export function rewindDerivedTimeline(database, { chatId, ordinal, now }) {
         AND coalesce(json_extract(m.payload_json, '$.extra.is_tool_intermediary'), 0) = 0 ORDER BY m.ordinal DESC`).all(chatId, ordinal);
     const result = { componentRevisions: {}, loreChanged: false };
     for (const row of selected) {
-        const reverted = applyVariantDerivedState(database, { chatId, outgoingVariantId: row.variant_id, incomingVariantId: null, now });
+        let reverted;
+        try {
+            reverted = applyVariantDerivedState(database, {
+                chatId, outgoingVariantId: row.variant_id, incomingVariantId: null, allowAlreadyReverted: true, now,
+            });
+        } catch (error) {
+            if (error.code !== 'VARIANT_EFFECT_CONFLICT') throw error;
+            const { entryId, component, path, pinned } = error.details || {};
+            const field = entryId ? `lore entry ${entryId}` : [component, path].filter(Boolean).join('.');
+            let message = field
+                ? `Cannot rewind ${field} because it differs from the recorded turn state.`
+                : 'Cannot rewind the campaign because it differs from the recorded turn state.';
+            if (pinned) message = `Cannot delete lore entry ${entryId} while it is pinned.`;
+            throw new ChatStateError(message, 'CHAT_REWIND_CONFLICT', 409, { ...error.details, messageId: row.message_id });
+        }
         Object.assign(result.componentRevisions, reverted.componentRevisions);
         result.loreChanged ||= reverted.loreChanged;
     }

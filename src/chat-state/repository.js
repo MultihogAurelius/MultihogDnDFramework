@@ -1499,7 +1499,9 @@ export class ChatStateRepository {
                     .map(row => [row.component_name, { revision: Number(row.revision), value: parse(row.payload, {}) }]));
                 const runId = crypto.randomUUID();
                 const now = Date.now();
-                const selected = this.database.prepare(`SELECT s.variant_id FROM chat_messages m
+                // Character setup belongs to the campaign even when a greeting already exists.
+                const characterSetup = kind === 'state-tracker' && intent.mode === 'character-setup';
+                const selected = characterSetup ? null : this.database.prepare(`SELECT s.variant_id FROM chat_messages m
                     JOIN multihog_variant_selection s ON s.message_id = m.message_id
                     WHERE m.chat_id = ? AND coalesce(json_extract(m.payload_json, '$.is_user'), 0) = 0
                     AND coalesce(json_extract(m.payload_json, '$.is_system'), 0) = 0 ORDER BY m.ordinal DESC LIMIT 1`).get(id);

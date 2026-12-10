@@ -1623,6 +1623,56 @@ export async function deleteLastMessage() {
     await eventSource.emit(event_types.MESSAGE_DELETED, chat.length);
 }
 
+async function deleteChatTail(firstDeletedIndex, signal) {
+    const identity = getChatIdentity();
+    const firstDeletedMessage = chat[firstDeletedIndex];
+    if (!firstDeletedMessage) return;
+
+    try {
+        await waitUntilCondition(() => !isChatSaving, DEFAULT_SAVE_EDIT_TIMEOUT, 100);
+        if (signal.aborted) return;
+        if (activeServerRunId || chat[firstDeletedIndex] !== firstDeletedMessage) {
+            throw new Error(t`The chat changed before deletion. Try again once it is idle.`);
+        }
+
+        isChatSaving = true;
+        try {
+            await saveSqliteChatSnapshot({
+                messages: chat.slice(0, firstDeletedIndex), metadata: { ...chat_metadata, tainted: true },
+                headers: getRequestHeaders(), signal, allowClear: firstDeletedIndex === 0,
+            });
+        } finally {
+            isChatSaving = false;
+        }
+    } catch (error) {
+        if (signal.aborted) return;
+        console.error('Could not delete the chat messages.', error);
+        const message = error.code === 'REVISION_CONFLICT' || error.code === 'LOAD_TOKEN_REQUIRED'
+            ? t`Reload the chat before deleting messages.` : error.message;
+        toastr.error(message, t`Messages not deleted`);
+        return;
+    }
+    if (signal.aborted) return;
+
+    cancelDebouncedChatSave();
+    const firstElement = chatElement.find(`.mes[mesid="${firstDeletedIndex}"]`);
+    firstElement.nextAll('div').remove();
+    firstElement.remove();
+    chat.length = firstDeletedIndex;
+    chat_metadata.tainted = true;
+    updateViewMessageIds();
+    chatElement.scrollTop(chatElement[0].scrollHeight);
+    saveTokenCache();
+
+    try {
+        await refreshFirstPartyCampaign(identity.chatId);
+    } catch (error) {
+        console.warn('The messages were deleted, but Multihog could not refresh its panels.', error);
+        if (!signal.aborted) toastr.warning(t`The messages were deleted, but the campaign panel could not refresh. Reload the chat.`, t`Campaign refresh`);
+    }
+    if (!signal.aborted) await eventSource.emit(event_types.MESSAGE_DELETED, chat.length);
+}
+
 function getMessageDeletionStartId(id, deleteToolCalls = true) {
     const message = chat[id];
     if (!deleteToolCalls || message?.is_user || message?.is_system) {
@@ -10575,34 +10625,16 @@ jQuery(async function () {
 
     //confirms message deletion with the "ok" button
     $('#dialogue_del_mes_ok').on('click', async function () {
-        $('#dialogue_del_mes').css('display', 'none');
-        $('#send_form').css('display', css_send_form_display);
-        $('.del_checkbox').each(function () {
-            $(this).css('display', 'none');
-            $(this).parent().children('.for_checkbox').css('display', 'block');
-            $(this).parent().removeClass('selected');
-            $(this).prop('checked', false);
-        });
-
-        if (this_del_mes >= 0) {
-            for (let i = (chat.length - 1); i >= this_del_mes; i--) {
-            }
-            chatElement.find(`.mes[mesid="${this_del_mes}"]`).nextAll('div').remove();
-            chatElement.find(`.mes[mesid="${this_del_mes}"]`).remove();
-            chat.length = this_del_mes;
-            chat_metadata.tainted = true;
-            await saveChatConditional();
-            chatElement.scrollTop(chatElement[0].scrollHeight);
-            await eventSource.emit(event_types.MESSAGE_DELETED, chat.length);
-            chatElement.find('.mes').removeClass('last_mes');
-            chatElement.find('.mes').last().addClass('last_mes');
-        } else {
-            console.log('this_del_mes is not >= 0, not deleting');
+        const signal = getChatViewSignal();
+        const button = $(this);
+        if (button.prop('disabled')) return;
+        button.prop('disabled', true);
+        try {
+            if (this_del_mes >= 0) await deleteChatTail(this_del_mes, signal);
+        } finally {
+            button.prop('disabled', false);
+            if (!signal.aborted) $('#dialogue_del_mes_cancel').trigger('click');
         }
-
-        showSwipeButtons();
-        this_del_mes = -1;
-        is_delete_mode = false;
     });
 
     $('#main_api').on('change', async function () {

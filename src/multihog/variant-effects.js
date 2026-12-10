@@ -13,7 +13,9 @@ import zlib from 'node:zlib';
 import { pruneVariantEffectData } from './effect-retention.js';
 import { renameBookList, renameEntryBookReferences } from '../lorebooks/book-references.js';
 import { readEntrySnapshot, restoreEntrySnapshot } from '../lorebooks/entry-snapshot.js';
+import { splitEmbeddedCore } from '../lorebooks/entity-fields.js';
 import { orderSnapshotsForRestore } from '../lorebooks/location-tree.js';
+import { splitEmbeddedMap } from '../lorebooks/map-store.js';
 
 import { LORE_SCOPE_STATE_KEYS } from '../../public/scripts/multihog/schema-registry.js';
 import { ChatStateError } from '../chat-state/errors.js';
@@ -299,6 +301,24 @@ function entryIdentity(snapshot) {
     };
 }
 
+/** Older effects stored the map and entity fields in the entry body. */
+function upgradeEffectEntry(snapshot) {
+    if (!snapshot) return snapshot;
+    let updated = snapshot;
+    if (!Object.hasOwn(snapshot, 'map') && snapshot.category === 'LOC') {
+        const { content, extra, map } = splitEmbeddedMap(snapshot.content, snapshot.label, JSON.parse(snapshot.extraJson || '{}'));
+        if (map) {
+            updated = { ...updated, content, extraJson: JSON.stringify(extra),
+                map: { ...map, hostEntryId: null, hostEntryPublicId: null, hostAreaId: null } };
+        }
+    }
+    if (!Object.hasOwn(snapshot, 'fields')) {
+        const { hasCore, content, fields } = splitEmbeddedCore(updated.content);
+        if (hasCore) updated = { ...updated, content, fields };
+    }
+    return updated;
+}
+
 /** Record lore scope fields and entry snapshots changed for the owning variant. */
 export function recordLoreEffect(database, {
     variantId, chatId, scopeId, scopeBefore = {}, scopeAfter = {}, entriesBefore = {}, entriesAfter = {}, now = Date.now(),
@@ -385,6 +405,22 @@ function targetFor(outgoingField, incomingField) {
     return outgoingField.before;
 }
 
+const ACTIVATION_FIELDS = new Set(['activeRouterKeys', 'activeWorldKeys', 'keywordActivatedKeys']);
+
+/** Undo membership changes while retaining later activations and deactivations of other entries. */
+function rewindActivationKeys(actual, after, before, protectedKeys = new Set()) {
+    const previous = new Set(before.value || []);
+    const recorded = new Set(after.value || []);
+    const current = actual.value || [];
+    if (sameLeaf(actual, after) && !current.some(key => protectedKeys.has(key) && !previous.has(key))) return before;
+
+    const reverted = new Set(current.filter(key => previous.has(key) || !recorded.has(key) || protectedKeys.has(key)));
+    for (const key of previous) {
+        if (!recorded.has(key)) reverted.add(key);
+    }
+    return before.present || reverted.size ? { present: true, value: [...reverted] } : { present: false };
+}
+
 function ensureBook(database, name, now) {
     let book = database.prepare('SELECT id FROM lorebooks WHERE name = ? COLLATE NOCASE').get(name);
     if (!book) {
@@ -440,7 +476,7 @@ function writeComponent(database, chatId, component, value, now) {
  * Check the outgoing variant's derived rows and write the incoming variant's
  * rows. Caller supplies the open transaction.
  */
-export function applyVariantDerivedState(database, { chatId, outgoingVariantId, incomingVariantId, now = Date.now() }) {
+export function applyVariantDerivedState(database, { chatId, outgoingVariantId, incomingVariantId, allowAlreadyReverted = false, now = Date.now() }) {
     const outgoing = parseEffect(readEffectRow(database, outgoingVariantId));
     const incoming = incomingVariantId ? parseEffect(readEffectRow(database, incomingVariantId)) : emptyEffect();
     if (!outgoing && !incomingVariantId) return { componentRevisions: {}, loreChanged: false };
@@ -457,14 +493,21 @@ export function applyVariantDerivedState(database, { chatId, outgoingVariantId, 
         const incomingFields = incoming.components?.[component]?.fields || {};
         const paths = new Set([...Object.keys(outgoingFields), ...Object.keys(incomingFields)]);
         const next = clone(current.value);
+        const memoChange = outgoingFields.currentMemo;
+        const memoAlreadyRestored = allowAlreadyReverted && component === 'tracker' && memoChange
+            && sameLeaf(leaf(current.value, 'currentMemo'), memoChange.before);
         let changed = false;
         for (const path of paths) {
             const outgoingField = outgoingFields[path];
             const incomingField = incomingFields[path];
             const expected = outgoingField ? outgoingField.after : incomingField.before;
-            assertLeaf(leaf(current.value, path), expected, { component, path });
+            const actual = leaf(current.value, path);
             const target = targetFor(outgoingField, incomingField);
-            if (!sameLeaf(leaf(current.value, path), target)) {
+            const matchesTarget = sameLeaf(actual, target);
+            // Tracker history restores the prior memo and clears the displayed delta.
+            const clearedDelta = memoAlreadyRestored && path === 'lastDelta' && actual.value === '';
+            if (!clearedDelta && (!allowAlreadyReverted || !matchesTarget)) assertLeaf(actual, expected, { component, path });
+            if (!matchesTarget) {
                 assignPath(next, path, target);
                 changed = true;
             }
@@ -486,6 +529,10 @@ export function applyVariantDerivedState(database, { chatId, outgoingVariantId, 
         const incomingFields = incomingLore?.scopeFields || {};
         const keys = new Set([...Object.keys(outgoingFields), ...Object.keys(incomingFields)]);
         const nextScope = clone(currentScope.value);
+        const pinsAfterRewind = outgoingFields.pinnedRouterKeys
+            ? outgoingFields.pinnedRouterKeys.before.value
+            : currentScope.value.pinnedRouterKeys;
+        const retainedPins = new Set(Array.isArray(pinsAfterRewind) ? pinsAfterRewind : []);
         let scopeChanged = false;
         for (const key of keys) {
             const outgoingField = outgoingFields[key];
@@ -494,8 +541,13 @@ export function applyVariantDerivedState(database, { chatId, outgoingVariantId, 
             const actual = Object.hasOwn(currentScope.value, key)
                 ? { present: true, value: currentScope.value[key] }
                 : { present: false };
-            assertLeaf(actual, expected, { scopeId, path: key });
-            const target = targetFor(outgoingField, incomingField);
+            let target = targetFor(outgoingField, incomingField);
+            if (allowAlreadyReverted && !incomingVariantId && ACTIVATION_FIELDS.has(key)
+                && [actual, expected, target].every(item => !item.present || (Array.isArray(item.value) && item.value.every(id => typeof id === 'string')))) {
+                target = rewindActivationKeys(actual, expected, target, key === 'keywordActivatedKeys' ? undefined : retainedPins);
+            } else if (!allowAlreadyReverted || !sameLeaf(actual, target)) {
+                assertLeaf(actual, expected, { scopeId, path: key });
+            }
             if (!sameLeaf(actual, target)) {
                 if (target.present) nextScope[key] = clone(target.value);
                 else delete nextScope[key];
@@ -506,11 +558,20 @@ export function applyVariantDerivedState(database, { chatId, outgoingVariantId, 
             ...Object.keys(outgoingLore?.entries || {}),
             ...Object.keys(incomingLore?.entries || {}),
         ]);
-        for (const id of entryIds) {
+        const entryChanges = [...entryIds].map(id => {
             const outgoingField = outgoingLore?.entries?.[id];
             const incomingField = incomingLore?.entries?.[id];
-            const expected = outgoingField ? outgoingField.after : incomingField.before;
+            return { id,
+                expected: upgradeEffectEntry(outgoingField ? outgoingField.after : incomingField.before),
+                target: upgradeEffectEntry(incomingField ? incomingField.after : outgoingField.before),
+            };
+        });
+        for (const { id, expected, target } of entryChanges) {
             const actual = readEntrySnapshot(database, id);
+            if (allowAlreadyReverted && same(entryIdentity(actual), entryIdentity(target))) continue;
+            if (allowAlreadyReverted && !target && retainedPins.has(id)) {
+                throw new ChatStateError('This lore entry is pinned.', 'VARIANT_EFFECT_CONFLICT', 409, { entryId: id, pinned: true });
+            }
             if (!same(entryIdentity(actual), entryIdentity(expected))) {
                 throw new ChatStateError('Derived lore no longer matches the selected swipe. Reload before switching.',
                     'VARIANT_EFFECT_CONFLICT', 409, { entryId: id });
@@ -523,13 +584,8 @@ export function applyVariantDerivedState(database, { chatId, outgoingVariantId, 
                 revision = scope_state.revision + 1, updated_at = excluded.updated_at`).run(scopeId, stateJson, now);
             loreChanged = true;
         }
-        const entryTargetPairs = [...entryIds].map(id => {
-            const outgoingField = outgoingLore?.entries?.[id];
-            const incomingField = incomingLore?.entries?.[id];
-            return { id, target: incomingField ? incomingField.after : outgoingField.before };
-        });
-        const deletes = entryTargetPairs.filter(item => !item.target);
-        const writes = orderSnapshotsForRestore(entryTargetPairs.filter(item => item.target).map(item => item.target));
+        const deletes = entryChanges.filter(item => !item.target);
+        const writes = orderSnapshotsForRestore(entryChanges.filter(item => item.target).map(item => item.target));
         for (const item of deletes) {
             if (applyEntry(database, scopeId, item.id, null, now)) loreChanged = true;
         }

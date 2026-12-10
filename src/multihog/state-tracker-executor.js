@@ -96,12 +96,13 @@ function composeManualTrackerMessages(repository, run, job) {
     const currentMemo = prepared.memo;
     const promptMemo = memoForTrackerContext(currentMemo, plan.memoPolicy).replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '');
     const audit = plan.options.mode === 'audit';
+    const showPriorMemo = audit || plan.options.mode === 'direct' || plan.options.mode === 'character-setup';
     const history = (plan.priorMemos || []).map((memo, i, rows) =>
         `## TRACKER STATE ${i - rows.length}\n${memoForTrackerContext(String(memo || ''), plan.memoPolicy)
             .replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '')}`).join('\n\n');
     const user = [plan.lore ? `## WORLD LORE (Active campaign scope)\n${plan.lore}` : '',
         history,
-        `## ${audit || plan.options.mode === 'direct' ? 'PRIOR MEMO' : 'TRACKER STATE 0 (Current)'}\n${promptMemo || '(empty)'}`,
+        `## ${showPriorMemo ? 'PRIOR MEMO' : 'TRACKER STATE 0 (Current)'}\n${promptMemo || '(empty)'}`,
         `## NARRATIVE HISTORY${audit ? ` (Chunk ${index + 1} of ${plan.chunks.length})` : ''}\n${plan.chunks[index]}`,
         plan.options.instruction ? `## USER INSTRUCTION\n${plan.options.instruction}` : '',
         audit ? '## TASK\nRebuild and verify the complete State Memo against this narrative chunk. Preserve facts from the prior memo unless this chunk changes them.\n\n## OUTPUT THE COMPLETE VERIFIED STATE MEMO:'

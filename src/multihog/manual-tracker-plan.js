@@ -22,8 +22,8 @@ export function validateManualTrackerOptions(value = {}) {
     }
     const { mode = 'update', instruction = '', lookback = null,
         systemPromptMode = DIRECT_PROMPT_SYSTEM_MODES.STATE_EXTRACTOR } = value;
-    if (!['update', 'audit', 'direct', 'library-player'].includes(mode) || typeof instruction !== 'string'
-        || Buffer.byteLength(instruction) > 64 * 1024 || (mode === 'direct' && !instruction.trim())
+    if (!['update', 'audit', 'direct', 'character-setup', 'library-player'].includes(mode) || typeof instruction !== 'string'
+        || Buffer.byteLength(instruction) > 64 * 1024 || (['direct', 'character-setup'].includes(mode) && !instruction.trim())
         || (lookback !== null && (!Number.isSafeInteger(lookback) || lookback < 0 || lookback > 10000))
         || !Object.values(DIRECT_PROMPT_SYSTEM_MODES).includes(systemPromptMode)) {
         throw new ChatStateError('Invalid manual Tracker mode, instruction or lookback.', 'INVALID_AGENT_OPTIONS', 400);
@@ -63,7 +63,8 @@ export function composeManualTrackerPlan(database, chatId, options) {
     }
     hydrateRuntimeView(settings);
     const modules = buildModulesInstructionText(settings);
-    let system = options.mode === 'direct'
+    const direct = options.mode === 'direct' || options.mode === 'character-setup';
+    let system = direct
         ? buildDirectPromptSystemPrompt(settings, modules, options.systemPromptMode)
         : String(settings.fullReviewStateMode ? FULL_REVIEW_STATE_SYSTEM_PROMPT : settings.systemPromptTemplate)
             .replace('{{modulesText}}', modules);
@@ -84,8 +85,8 @@ export function composeManualTrackerPlan(database, chatId, options) {
         .all(chatId).map(row => ({ ...JSON.parse(row.payload_json), message_id: row.message_id }));
     let selected = all;
     if (options.mode !== 'audit') {
-        if (options.mode === 'direct' || options.lookback !== null || settings.lookbackSinceLastUser === false) {
-            const count = options.lookback ?? (options.mode === 'direct' ? settings.directPromptContext : settings.lookbackMessages) ?? 2;
+        if (direct || options.lookback !== null || settings.lookbackSinceLastUser === false) {
+            const count = options.lookback ?? (direct ? settings.directPromptContext : settings.lookbackMessages) ?? 2;
             selected = count > 0 ? all.slice(-count) : [];
         } else {
             let start = all.length - 1;

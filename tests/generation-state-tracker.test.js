@@ -222,6 +222,51 @@ describe('server-owned State Tracker execution', () => {
         expect(multihog.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toContain('09:00');
     });
 
+    test.each([1, 0])('preserves character setup after deleting turns and retaining %i messages', async keepCount => {
+        const greeted = chats.commitChat({
+            chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken, mutationId: 'native-greeting',
+            operations: [{ type: 'message.append', payload: { name: 'Narrator', mes: 'Welcome.' } }],
+        });
+        const request = manualRequest({ mode: 'character-setup', instruction: 'Create a character named Aster.', systemPromptMode: 'modules_only' });
+        const setup = chats.queueTrackerTask(request);
+        const worker = new GenerationCoordinator(multihog, { chats, lore, directories, readSecret,
+            provider: scriptedProvider([{ type: 'delta', text: '[CHARACTER]\nAster: 10/10 HP\n[/CHARACTER]' }]) });
+        await worker.waitForIdle();
+        expect(multihog.getGenerationRun(setup.runId)).toMatchObject({ status: 'finalized', selectedVariantId: null });
+        expect(chats.getChat(chat.chatId)).toMatchObject({ revision: greeted.revision, messages: [expect.objectContaining({ mes: 'Welcome.' })] });
+        const initial = multihog.getComponent('campaign', chat.chatId, 'tracker');
+        expect(initial.value.currentMemo).toContain('Aster: 10/10 HP');
+        expect(multihog.listEvents({ chatId: chat.chatId }).filter(event => event.type === 'character:setup')).toEqual([
+            expect.objectContaining({ generationId: setup.runId, messageId: null, variantId: null,
+                componentRevisions: expect.objectContaining({ tracker: initial.revision }) }),
+        ]);
+        const playerCard = { name: 'Aster', bio: 'A traveler.' };
+        const savedCard = multihog.commitComponent({
+            scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: initial.revision,
+            mutationId: 'setup-player-card', operations: [{ type: 'set', path: 'playerCharacter', value: playerCard }],
+        });
+
+        const adventure = chats.commitChat({
+            chatId: chat.chatId, expectedRevision: greeted.revision, loadToken: greeted.loadToken, mutationId: 'first-adventure',
+            operations: [{ type: 'message.append', payload: { name: 'Narrator', mes: 'Aster is wounded.' } }],
+        });
+        const [greeting, reply] = chats.getChat(chat.chatId).messages;
+        const variantId = chats.listMessageVariants({ chatId: chat.chatId, messageId: reply.message_id }).selectedVariantId;
+        multihog.commitComponent({
+            scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: savedCard.revision, variantId,
+            mutationId: 'adventure-damage', operations: [{ type: 'set', path: 'currentMemo', value: initial.value.currentMemo.replace('10/10 HP', '7/10 HP') }],
+        });
+        const kept = [greeting].slice(0, keepCount);
+        chats.commitChat({
+            chatId: chat.chatId, expectedRevision: adventure.revision, loadToken: adventure.loadToken, mutationId: 'rewind-adventure',
+            operations: [{ type: 'snapshot.replace', messages: kept, allowClear: keepCount === 0 }],
+        });
+        expect(chats.getChat(chat.chatId).messages).toEqual(kept);
+        expect(multihog.getComponent('campaign', chat.chatId, 'tracker').value).toMatchObject({
+            currentMemo: initial.value.currentMemo, playerCharacter: playerCard,
+        });
+    });
+
     test('freezes committed prompts and profile choices across restart', async () => {
         const request = manualRequest();
         const queued = chats.queueTrackerTask(request);

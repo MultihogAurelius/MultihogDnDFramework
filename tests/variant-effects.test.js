@@ -8,12 +8,14 @@ import { MULTIHOG_COMPONENTS } from '../public/scripts/multihog/schema-registry.
 import { maintainRecoveryBases } from '../src/app-state/backup.js';
 import { AppStateRepository } from '../src/app-state/repository.js';
 import { ChatStateRepository } from '../src/chat-state/repository.js';
+import { readEntrySnapshot } from '../src/lorebooks/entry-snapshot.js';
 import { LorebookRepository } from '../src/lorebooks/repository.js';
 import { GenerationCoordinator } from '../src/multihog/generation-coordinator.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
 import { recoverUserStateDatabase } from '../src/user-state/recovery.js';
 import { chatReaderForRebuild, queueDerivedRebuild, rebuildProfile } from '../src/multihog/derived-rebuild.js';
 import { pruneVariantEffectData } from '../src/multihog/effect-retention.js';
+import { recordLoreEffect } from '../src/multihog/variant-effects.js';
 
 function makeDirectories() {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'multihog-variant-effects-'));
@@ -546,6 +548,84 @@ describe('variant-owned derived state', () => {
         expect(lorebooks.getScopeState(chat.chatId).value.keywordActivatedKeys).toEqual([miraId]);
     });
 
+    test('clearing a chat reverses turn activations while preserving later pins, activations, and deactivations', () => {
+        const scopeId = chat.chatId;
+        const items = lorebooks.commitEntries({
+            scopeId, mutationId: 'rewind-activation-entries',
+            operations: ['Prior match', 'Prior active', 'Removed by turn', 'Pinned later', 'Turn match', 'Turn active', 'Later match']
+                .map(label => ({ op: 'create', book: 'NPCs', category: 'NPC', label, content: 'Campaign entry' })),
+        }).created;
+        const [priorMatch, priorActive, removedByTurn, pinned, turnMatch, turnActive, laterMatch] = items.map(entry => entry.id);
+        const writeScope = (patch, mutationId, variantId = null) => {
+            const scope = lorebooks.getScopeState(scopeId);
+            return lorebooks.saveScopeState({
+                scopeId, chatId: scopeId, variantId, mutationId, expectedRevision: scope.revision,
+                state: { ...scope.value, ...patch },
+            });
+        };
+        writeScope({
+            keywordActivatedKeys: [priorMatch],
+            activeRouterKeys: [priorActive, removedByTurn],
+        }, 'activation-baseline');
+        const turn = chats.commitChat({
+            chatId: scopeId, expectedRevision: chat.revision, loadToken: chat.loadToken, mutationId: 'activation-reply',
+            operations: [{ type: 'message.append', payload: { mes: 'Reply with lore activations' } }],
+        });
+        const reply = chats.getChat(scopeId).messages[0];
+        const variantId = chats.listMessageVariants({ chatId: scopeId, messageId: reply.message_id }).selectedVariantId;
+        writeScope({
+            keywordActivatedKeys: [priorMatch, pinned, turnMatch],
+            activeRouterKeys: [priorActive, turnActive, pinned],
+        }, 'activation-turn', variantId);
+        lorebooks.commitScopeIntent({
+            scopeId, expectedRevision: lorebooks.getScopeState(scopeId).revision, mutationId: 'activation-later-pin',
+            action: 'set-pin', id: pinned, pinned: true,
+        });
+        lorebooks.commitScopeIntent({
+            scopeId, expectedRevision: lorebooks.getScopeState(scopeId).revision, mutationId: 'activation-later-deactivate',
+            action: 'deactivate', id: priorActive,
+        });
+        writeScope({ keywordActivatedKeys: [laterMatch, priorMatch, turnMatch] }, 'activation-later-match');
+
+        const ack = chats.commitChat({
+            chatId: scopeId, expectedRevision: turn.revision, loadToken: turn.loadToken, mutationId: 'activation-clear',
+            operations: [{ type: 'snapshot.replace', messages: [], allowClear: true }],
+        });
+        expect(ack.loreChanged).toBe(true);
+        expect(chats.getChat(scopeId).messages).toEqual([]);
+        expect(lorebooks.getScopeState(scopeId).value).toMatchObject({
+            keywordActivatedKeys: [laterMatch, priorMatch],
+            activeRouterKeys: [pinned, removedByTurn],
+            pinnedRouterKeys: [pinned],
+        });
+    });
+
+    test('clearing a chat rejects removal of a lore entry that was pinned after its turn', () => {
+        const scopeId = chat.chatId;
+        const turn = chats.commitChat({
+            chatId: scopeId, expectedRevision: chat.revision, loadToken: chat.loadToken, mutationId: 'pinned-entry-turn',
+            operations: [{ type: 'message.append', payload: { mes: 'Reply introducing an NPC' } }],
+        });
+        const reply = chats.getChat(scopeId).messages[0];
+        const variantId = chats.listMessageVariants({ chatId: scopeId, messageId: reply.message_id }).selectedVariantId;
+        const [{ id }] = lorebooks.commitEntries({
+            scopeId, chatId: scopeId, variantId, mutationId: 'pinned-entry-create',
+            operations: [{ op: 'create', book: 'NPCs', category: 'NPC', label: 'New NPC', content: 'Campaign entry' }],
+        }).created;
+        lorebooks.commitScopeIntent({
+            scopeId, expectedRevision: lorebooks.getScopeState(scopeId).revision, mutationId: 'pinned-entry-pin',
+            action: 'set-pin', id, pinned: true,
+        });
+
+        expect(() => chats.commitChat({
+            chatId: scopeId, expectedRevision: turn.revision, loadToken: turn.loadToken, mutationId: 'pinned-entry-clear',
+            operations: [{ type: 'snapshot.replace', messages: [], allowClear: true }],
+        })).toThrow(expect.objectContaining({ code: 'CHAT_REWIND_CONFLICT', details: expect.objectContaining({ entryId: id, pinned: true }) }));
+        expect(chats.getChat(scopeId).messages).toEqual([reply]);
+        expect(lorebooks.getScopeState(scopeId).value.pinnedRouterKeys).toEqual([id]);
+        expect(readEntrySnapshot(chats.database, id)).toBeTruthy();
+    });
+
     test('historical edits without a captured rebuild profile succeed without rewinding or rebuilding', () => {
         const first = chats.commitChat({
             chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken,
@@ -635,6 +715,94 @@ describe('variant-owned derived state', () => {
         expect(chats.getChat(chat.chatId).messages).toEqual([]);
         expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.TRACKER).value.currentMemo)
             .toBeUndefined();
+    });
+
+    test.each([false, true])('tail deletion after Tracker Undo checks for independent edits (%s)', handEdited => {
+        let identity = chat;
+        const append = (text, isUser = false) => {
+            identity = chats.commitChat({
+                chatId: chat.chatId, expectedRevision: identity.revision, loadToken: identity.loadToken,
+                mutationId: `append-${text}`, operations: [{ type: 'message.append', payload: { mes: text, is_user: isUser } }],
+            });
+            return chats.getChat(chat.chatId).messages.at(-1);
+        };
+        const commitMemo = (message, memo, delta, revision) => {
+            const variantId = chats.listMessageVariants({ chatId: chat.chatId, messageId: message.message_id }).selectedVariantId;
+            return multihog.commitComponent({
+                scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: revision,
+                mutationId: `tracker-${memo}`, variantId, operations: [
+                    { type: 'set', path: 'currentMemo', value: memo },
+                    { type: 'set', path: 'lastDelta', value: delta },
+                ],
+            });
+        };
+        const greeting = append('Greeting');
+        commitMemo(greeting, 'Initial memo', 'Initial delta', 0);
+        commitMemo(append('First reply'), 'First memo', 'First delta', 1);
+        const history = multihog.listTrackerHistory(chat.chatId);
+        const undo = multihog.changeTrackerHistory({
+            chatId: chat.chatId, action: 'undo', mutationId: 'undo-first-reply',
+            expectedRevision: history.revision, token: history.token,
+        });
+        expect(undo.value).toMatchObject({ currentMemo: 'Initial memo', lastDelta: '' });
+        let revision = undo.revision;
+        if (handEdited) revision = commitField('tracker', 'currentMemo', 'Independent memo edit', {
+            mutationId: 'manual-memo', revision,
+        }).revision;
+        append('Follow-up', true);
+        commitMemo(append('Second reply'), 'Second memo', 'Second delta', revision);
+        const request = {
+            chatId: chat.chatId, expectedRevision: identity.revision, loadToken: identity.loadToken,
+            mutationId: 'delete-after-tracker-undo', operations: [{ type: 'snapshot.replace', messages: [greeting] }],
+        };
+
+        if (handEdited) {
+            expect(() => chats.commitChat(request)).toThrow(expect.objectContaining({
+                code: 'CHAT_REWIND_CONFLICT', details: expect.objectContaining({ component: 'tracker', path: 'currentMemo' }),
+            }));
+            expect(chats.getChat(chat.chatId).messages).toHaveLength(4);
+            expect(multihog.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toBe('Second memo');
+        } else {
+            chats.commitChat(request);
+            expect(chats.getChat(chat.chatId).messages).toEqual([greeting]);
+            expect(multihog.getComponent('campaign', chat.chatId, 'tracker').value)
+                .toMatchObject({ currentMemo: 'Initial memo', lastDelta: 'Initial delta' });
+        }
+    });
+
+    test('tail deletion compares and restores legacy lore effects using structured maps and fields', () => {
+        const saved = chats.commitChat({
+            chatId: chat.chatId, expectedRevision: chat.revision, loadToken: chat.loadToken, mutationId: 'legacy-entry-turn',
+            operations: ['Greeting', 'Later reply'].map(mes => ({ type: 'message.append', payload: { mes } })),
+        });
+        const [greeting, reply] = chats.getChat(chat.chatId).messages;
+        const map = { version: 3, site: 'Crypt', kind: 'DUNGEON',
+            areas: [{ id: 'hall', name: 'Hall', knowledge: 'VISITED', geometry: ['New geometry'], connections: [] }], assets: [] };
+        const entryId = lorebooks.commitEntries({
+            scopeId: chat.chatId, mutationId: 'converted-location',
+            operations: [{ op: 'create', book: 'Locations', category: 'LOC', label: 'Crypt', keys: ['Crypt'],
+                content: 'New chronicle', fields: { Overview: 'New overview' }, map: { document: map } }],
+        }).created[0].id;
+        const legacyBase = { ...readEntrySnapshot(chats.database, entryId) };
+        for (const key of ['fields', 'map', 'role', 'parentId', 'parentPublicId']) delete legacyBase[key];
+        const legacyBody = (text, document) => `[CORE]\n${text} overview\n[/CORE]\n\n${text} chronicle\n\n[MAP]\n${JSON.stringify(document)}\n[/MAP]`;
+        const beforeMap = { ...map, areas: [{ ...map.areas[0], geometry: ['Old geometry'] }] };
+        recordLoreEffect(chats.database, {
+            chatId: chat.chatId, scopeId: chat.chatId,
+            variantId: chats.listMessageVariants({ chatId: chat.chatId, messageId: reply.message_id }).selectedVariantId,
+            entriesBefore: { [entryId]: { ...legacyBase, content: legacyBody('Old', beforeMap) } },
+            entriesAfter: { [entryId]: { ...legacyBase, content: legacyBody('New', map) } },
+        });
+
+        chats.commitChat({
+            chatId: chat.chatId, expectedRevision: saved.revision, loadToken: saved.loadToken, mutationId: 'rewind-legacy-entry',
+            operations: [{ type: 'snapshot.replace', messages: [greeting] }],
+        });
+        expect(chats.getChat(chat.chatId).messages).toEqual([greeting]);
+        expect(readEntrySnapshot(chats.database, entryId)).toMatchObject({
+            content: 'Old chronicle', fields: [{ key: 'Overview', value: 'Old overview' }],
+            map: { document: { areas: [{ geometry: ['Old geometry'] }] } },
+        });
     });
 
     test('rejects effect writes from an unselected or foreign variant before changing state', () => {

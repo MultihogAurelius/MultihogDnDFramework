@@ -1,12 +1,32 @@
-import simpleGit, { CheckRepoActions } from 'simple-git';
+import { simpleGit, CheckRepoActions } from 'simple-git';
 
 /** @typedef {'current' | 'behind' | 'ahead' | 'diverged' | 'unavailable'} InstallUpdateStatus */
 /** @typedef {InstallUpdateStatus | 'updated' | 'blocked'} InstallUpdateResult */
 
+const BLOCKED_AMBIENT_ENV_KEYS = new Set(['editor', 'pager', 'prefix', 'ssh_askpass', 'visual']);
+
+/** @param {NodeJS.ProcessEnv} env Ambient process environment */
+function buildInstallGitEnv(env) {
+    /** @type {Record<string, string>} */
+    const filtered = {};
+    for (const [key, value] of Object.entries(env)) {
+        if (value === undefined) continue;
+        const normalized = key.toLowerCase().trim();
+        if (normalized.startsWith('git_') || BLOCKED_AMBIENT_ENV_KEYS.has(normalized)) continue;
+        filtered[key] = value;
+    }
+    filtered.GIT_TERMINAL_PROMPT = '0';
+    filtered.GCM_INTERACTIVE = 'never';
+    return filtered;
+}
+
 /** @param {string} directory Multihog installation directory */
 function installGit(directory) {
-    return simpleGit({ baseDir: directory, timeout: { block: 10_000 } })
-        .env({ ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' });
+    return simpleGit({
+        baseDir: directory,
+        timeout: { block: 10_000 },
+        allowEnvironment: ['GIT_TERMINAL_PROMPT', 'GCM_INTERACTIVE'],
+    }).env(buildInstallGitEnv(process.env));
 }
 
 /** @param {import('simple-git').SimpleGit} git Git client for the installation */

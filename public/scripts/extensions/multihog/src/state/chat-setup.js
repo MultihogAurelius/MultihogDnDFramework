@@ -331,7 +331,7 @@ export function applyChatSetup(settings, setup) {
     settings.gameSystems = hydrateCatalog(settings.gameSystemDatabase, record.gameSystemStates, gameSystemKey);
     settings.customFields = hydrateCatalog(settings.trackerModuleDatabase, record.customFieldStates, customFieldKey);
     settings.customSyspromptLibrary = hydrateCatalog(settings.syspromptSnippetDatabase, record.syspromptSnippetStates, snippetKey);
-    alignWizardScopes(settings);
+    alignWizardCollectionScopes(settings.gameSystems, settings.customSyspromptLibrary, settings.customFields, true);
     return true;
 }
 

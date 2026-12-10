@@ -17,7 +17,10 @@ export function createCharacterCreatorStateReader({ read = readStateComponent, i
             const campaign = local('campaign-config', ['modules', 'setup']);
             const scheduler = local('scheduler', ['useDdMmYyFormat', 'use24hTime', 'initialDate', 'initialTime']);
             // Creation needs prompt/template bodies, unlike the metadata-only module panel.
-            const definitions = { trackerModuleDatabase: global.trackerModuleDatabase, gameSystemDatabase: global.gameSystemDatabase };
+            const definitions = structuredClone({
+                trackerModuleDatabase: global.trackerModuleDatabase,
+                gameSystemDatabase: global.gameSystemDatabase,
+            });
             applyChatSetup(definitions, campaign.setup);
             return Object.freeze({ ...Object.fromEntries(preferences.map(key => [key, global[key]])), ...scheduler,
                 modules: Object.freeze({ ...defaultModules, ...campaign.modules }), customFields: definitions.customFields });

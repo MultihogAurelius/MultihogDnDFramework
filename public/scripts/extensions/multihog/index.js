@@ -280,7 +280,9 @@ export async function openCommittedChat(identity) {
     resetServerGenerationProgress();
     loadChatState(resolvedId);
     if (!resolvedId) {
-        updateUIMemo('');
+        resetTrackerHistorySelection();
+        syncMemoView();
+        void trackerPanel?.renderRouter();
         loadAdventureCompanionForChat(null);
     }
     syncAllNarratorTogglesForUnlockState();

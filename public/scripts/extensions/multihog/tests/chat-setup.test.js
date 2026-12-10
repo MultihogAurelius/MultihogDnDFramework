@@ -405,4 +405,42 @@ describe('per-chat Control Room and tracker setup', () => {
         expect(settings.trackerModuleDatabase.map(f => f.tag)).toEqual(['BAR']);
         expect(settings.trackerModuleDatabase[0].prompt).toBe('revised');
     });
+
+    it('applyChatSetup does not mutate frozen catalog databases while aligning wizard scopes', () => {
+        const deepFreeze = value => {
+            if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+                for (const child of Object.values(value)) deepFreeze(child);
+                Object.freeze(value);
+            }
+            return value;
+        };
+        const settings = {
+            gameSystemDatabase: deepFreeze([{
+                id: 'stress-system',
+                name: 'Stress',
+                scope: 'global',
+                globalEnabled: true,
+                customFieldTag: 'STRESS',
+                syspromptLibraryId: 'stress-rules',
+            }]),
+            trackerModuleDatabase: deepFreeze([{
+                tag: 'STRESS',
+                label: 'Stress',
+                scope: 'chat',
+                origin: 'wizard',
+            }]),
+            syspromptSnippetDatabase: deepFreeze([{
+                id: 'stress-rules',
+                tag: 'stress_rules',
+                content: 'Apply stress.',
+                scope: 'chat',
+                origin: 'wizard',
+            }]),
+        };
+
+        expect(applyChatSetup(settings, {})).toBe(true);
+        expect(settings.gameSystems[0]).toMatchObject({ id: 'stress-system', scope: 'global', enabled: true });
+        expect(settings.customFields[0]).toMatchObject({ tag: 'STRESS', scope: 'global', enabled: true, _chatSetupMember: true });
+        expect(settings.customSyspromptLibrary[0]).toMatchObject({ id: 'stress-rules', scope: 'global', enabled: true, _chatSetupMember: true });
+    });
 });

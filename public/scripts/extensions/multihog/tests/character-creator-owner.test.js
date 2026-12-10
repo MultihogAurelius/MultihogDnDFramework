@@ -31,6 +31,31 @@ it('creation reads only owning components and preserves enabled custom prompt bo
     documents['campaign-config'].setup = {}; expect(reader.configuration().customFields[0].enabled).toBe(false);
     chatId = 'first'; expect(reader.panelOpen()).toBe(true);
 });
+it('creation handles frozen component views containing global game systems and linked fields', () => {
+    const deepFreeze = value => {
+        if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+            for (const child of Object.values(value)) deepFreeze(child);
+            Object.freeze(value);
+        }
+        return value;
+    };
+    const documents = {
+        'global-config': {
+            trackerModuleDatabase: [{ id: 'stress-field', tag: 'STRESS', scope: 'chat', prompt: 'Stress track', template: 'Stress: 0' }],
+            gameSystemDatabase: [{ id: 'stress-system', name: 'Stress', scope: 'global', globalEnabled: true, customFieldTag: 'STRESS' }],
+        },
+        'campaign-config': { modules: { character: true }, setup: { customFieldStates: {}, gameSystemStates: {} } },
+        scheduler: { use24hTime: false, useDdMmYyFormat: false, initialDate: 'Day 1', initialTime: '08:00 AM' },
+    };
+    const read = vi.fn((component, options) => deepFreeze({
+        scopeId: 'first',
+        value: Object.fromEntries(options.fields.map(key => [key, structuredClone(documents[component][key])])),
+    }));
+    const reader = createCharacterCreatorStateReader({ read, identity: () => ({ state: 'loaded', chatId: 'first' }) });
+    const view = reader.configuration();
+    expect(view.customFields).toHaveLength(1);
+    expect(view.customFields[0]).toMatchObject({ tag: 'STRESS', scope: 'global', enabled: true, prompt: 'Stress track' });
+});
 it('same-name overwrite preserves immutable ID and unknown metadata without mutating the captured catalog', async () => {
     const f = fixture(), editor = await createCharacterPresetEditor(f.options);
     const result = await editor.submit({ type: 'save', name: ' hero ', data: { level: '7' } });

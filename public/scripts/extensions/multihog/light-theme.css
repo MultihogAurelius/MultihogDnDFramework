@@ -453,6 +453,30 @@ body.rt-theme-light-active #rpg_tracker_light_brightness_row {
     color: var(--rt-text);
 }
 
+.rpg-tracker-panel.rt-theme-light .rt-tutorial-msg-action-btn {
+    color: var(--rt-text-muted);
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-tutorial-msg-action-btn:hover:not(:disabled),
+.rpg-tracker-panel.rt-theme-light .rt-tutorial-msg-action-btn:focus-visible:not(:disabled) {
+    background: rgba(15, 17, 21, 0.06);
+    border-color: var(--rt-light-line-strong);
+    color: var(--rt-text);
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-tutorial-msg-action-delete:hover:not(:disabled),
+.rpg-tracker-panel.rt-theme-light .rt-tutorial-msg-action-delete:focus-visible:not(:disabled) {
+    background: rgba(220, 38, 38, 0.1);
+    border-color: rgba(220, 38, 38, 0.35);
+    color: #b91c1c;
+}
+
+.rpg-tracker-panel.rt-theme-light .rt-tutorial-msg-edit-input {
+    background: var(--rt-bg);
+    border-color: var(--rt-light-line-strong);
+    color: var(--rt-text);
+}
+
 .rpg-tracker-panel.rt-theme-light .rt-tutorial-input {
     background: var(--rt-bg);
     border-color: var(--rt-light-line-strong);

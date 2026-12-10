@@ -80,6 +80,23 @@ function resolveActiveChatId() {
     return identity.state === 'loaded' ? identity.chatId : null;
 }
 
+function transcriptByteLength(history) {
+    return new TextEncoder().encode(JSON.stringify(history)).byteLength;
+}
+
+/**
+ * @param {unknown} history
+ * @returns {Array<{role:'user'|'assistant', content:string}>}
+ */
+function normalizeEditableHistory(history) {
+    const result = (Array.isArray(history) ? history : [])
+        .filter(message => message && ['user', 'assistant'].includes(message.role) && typeof message.content === 'string')
+        .slice(-MAX_TRANSCRIPT_MESSAGES)
+        .map(message => ({ ...message, role: message.role, content: message.content }));
+    while (result.length && transcriptByteLength(result) > MAX_TRANSCRIPT_BYTES) result.shift();
+    return result;
+}
+
 /**
  * @returns {Record<string, any>}
  */
@@ -87,7 +104,7 @@ function boundTranscript(history) {
     const result = (Array.isArray(history) ? history : [])
         .filter(message => message && ['user', 'assistant'].includes(message.role) && typeof message.content === 'string')
         .slice(-MAX_TRANSCRIPT_MESSAGES).map(message => ({ role: message.role, content: message.content }));
-    while (result.length && new TextEncoder().encode(JSON.stringify(result)).byteLength > MAX_TRANSCRIPT_BYTES) result.shift();
+    while (result.length && transcriptByteLength(result) > MAX_TRANSCRIPT_BYTES) result.shift();
     return result;
 }
 
@@ -129,8 +146,13 @@ function loadCompanionForChat(chatId) {
     });
     _prefs.companion.lookback = Math.max(0, Math.min(100, Number(preferences.lookback ?? 5) || 0));
     _prefs.companion.lookbackAll = !!preferences.lookbackAll;
-    const transcript = chatId ? readStateComponent('companion', { chatId, fields: ['adventureCompanion'] }).value.adventureCompanion : null;
+    const component = chatId ? readStateComponent('companion', { chatId, fields: ['adventureCompanion'] }) : null;
+    _companionRevision = component ? component.revision : null;
+    const transcript = component?.value?.adventureCompanion || null;
     _prefs.companion = companionWithPreservedLookback(transcript?.history || []);
+    if (_editState && (_editState.chatId !== (chatId || null) || _editState.revision !== _companionRevision)) {
+        _editState = null;
+    }
 }
 
 /**
@@ -139,6 +161,7 @@ function loadCompanionForChat(chatId) {
  */
 export function loadAdventureCompanionForChat(chatId) {
     companionSession?.detach();
+    _editState = null;
     setBusy(false);
     loadCompanionForChat(chatId || null);
     if (_chatOpen) {
@@ -150,6 +173,11 @@ export function loadAdventureCompanionForChat(chatId) {
 
 /** @type {ChatPrefs} */
 let _prefs = loadPrefs();
+/** @type {number|null} */
+let _companionRevision = null;
+let _mutatingTranscript = false;
+/** @type {{ chatId: string, index: number, revision: number, role: 'user'|'assistant', originalContent: string, draft: string }|null} */
+let _editState = null;
 // Hydrate the active campaign transcript. Safe if settings are not ready yet.
 try {
     loadCompanionForChat(resolveActiveChatId());
@@ -538,23 +566,61 @@ function welcomeHtml() {
         </div>`;
 }
 
-function renderTranscript() {
+function autoSizeEditTextarea(textarea) {
+    if (!textarea || typeof textarea.style !== 'object') return;
+    textarea.style.height = 'auto';
+    textarea.style.height = `${Math.min(Math.max(textarea.scrollHeight || 0, 64), 280)}px`;
+}
+
+function renderTranscript({ preserveScroll = false } = {}) {
     const box = getMessageEl();
     if (!box) return;
+    const prevScrollTop = box.scrollTop;
     const history = activeModePrefs().history;
+    const activeChatId = resolveActiveChatId();
+    if (_editState && (_editState.chatId !== activeChatId || _editState.index < 0 || _editState.index >= history.length)) {
+        _editState = null;
+    }
     if (history.length === 0) {
+        _editState = null;
         box.innerHTML = welcomeHtml();
+        syncTranscriptControlStates();
         return;
     }
     const label = botLabel();
-    box.innerHTML = history.map((m) => {
+    const locked = _busy || _mutatingTranscript;
+    const disabledAttr = locked ? ' disabled' : '';
+    box.innerHTML = history.map((m, index) => {
         const isUser = m.role === 'user';
         const cls = isUser ? 'rt-tutorial-msg-user' : 'rt-tutorial-msg-bot';
         const who = isUser ? 'You' : label;
+        const isEditing = _editState?.index === index;
+        const header = `
+            <div class="rt-tutorial-msg-header">
+                <div class="rt-tutorial-msg-label">${escapeHtml(who)}</div>
+                ${isEditing ? '' : `<div class="rt-tutorial-msg-actions">
+                    <button type="button" class="rt-tutorial-msg-action-btn" data-rt-msg-action="edit" data-msg-index="${index}" title="Edit message" aria-label="Edit ${escapeHtml(who)} message"${disabledAttr}><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
+                    <button type="button" class="rt-tutorial-msg-action-btn rt-tutorial-msg-action-delete" data-rt-msg-action="delete" data-msg-index="${index}" title="Delete message" aria-label="Delete ${escapeHtml(who)} message"${disabledAttr}><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+                </div>`}
+            </div>`;
+        if (isEditing) {
+            const saveDisabled = locked || !String(_editState.draft ?? '').trim() ? ' disabled' : '';
+            return `<div class="rt-tutorial-msg ${cls} rt-tutorial-msg-editing" data-msg-index="${index}">${header}<div class="rt-tutorial-msg-editor"><textarea class="rt-tutorial-msg-edit-input" rows="3" aria-label="Edit ${escapeHtml(who)} message"${disabledAttr}>${escapeHtml(_editState.draft)}</textarea><div class="rt-tutorial-msg-edit-controls"><button type="button" class="rpg-tracker-nav-btn rt-tutorial-msg-edit-cancel" data-rt-msg-action="cancel-edit" title="Cancel (Esc)"${disabledAttr}>Cancel</button><button type="button" class="rpg-tracker-nav-btn rt-tutorial-msg-edit-save" data-rt-msg-action="save-edit" title="Save (Ctrl+Enter)"${saveDisabled}>Save</button></div></div></div>`;
+        }
         const body = isUser ? escapeHtml(m.content).replace(/\n/g, '<br>') : formatBotHtml(m.content);
-        return `<div class="rt-tutorial-msg ${cls}"><div class="rt-tutorial-msg-label">${escapeHtml(who)}</div><div class="rt-tutorial-msg-body">${body}</div></div>`;
+        return `<div class="rt-tutorial-msg ${cls}" data-msg-index="${index}">${header}<div class="rt-tutorial-msg-body">${body}</div></div>`;
     }).join('');
-    box.scrollTop = box.scrollHeight;
+    box.scrollTop = preserveScroll ? prevScrollTop : box.scrollHeight;
+    if (_editState) {
+        const textarea = box.querySelector('.rt-tutorial-msg-edit-input');
+        if (textarea) {
+            autoSizeEditTextarea(textarea);
+            textarea.focus?.();
+            const len = typeof textarea.value === 'string' ? textarea.value.length : String(_editState.draft ?? '').length;
+            textarea.setSelectionRange?.(len, len);
+        }
+    }
+    syncTranscriptControlStates();
 }
 
 /** Mobile keyboards obscure most of the CHAT panel, so only autofocus on desktop. */
@@ -564,26 +630,57 @@ function shouldAutoFocusChatInput() {
         && window.matchMedia('(max-width: 600px) and (hover: none) and (pointer: coarse)').matches);
 }
 
-function setBusy(busy) {
-    _busy = busy;
+function syncTranscriptControlStates() {
     const root = chatUiRoot();
     if (!root) return;
-    const send = root?.querySelector('#rt-tutorial-send');
-    const input = root?.querySelector('#rt-tutorial-input');
-    if (send instanceof HTMLButtonElement) {
-        send.disabled = busy;
-        send.textContent = busy ? '…' : '▶';
+    const locked = _busy || _mutatingTranscript;
+    const send = root.querySelector('#rt-tutorial-send');
+    const input = root.querySelector('#rt-tutorial-input');
+    const clearBtn = root.querySelector('#rt-tutorial-clear');
+    if (send && 'disabled' in send) {
+        send.disabled = locked;
+        send.textContent = _busy ? '…' : '▶';
     }
-    if (input instanceof HTMLTextAreaElement) input.disabled = busy;
+    if (input && 'disabled' in input) input.disabled = locked;
+    if (clearBtn && 'disabled' in clearBtn) clearBtn.disabled = locked;
+
+    const messagesBox = root.querySelector('#rt-tutorial-messages');
+    messagesBox?.querySelectorAll?.('.rt-tutorial-msg-action-btn')?.forEach((btn) => {
+        if ('disabled' in btn) btn.disabled = locked;
+    });
+    const editor = messagesBox?.querySelector?.('.rt-tutorial-msg-editor');
+    if (editor) {
+        const editInput = editor.querySelector('.rt-tutorial-msg-edit-input');
+        const cancelBtn = editor.querySelector('.rt-tutorial-msg-edit-cancel');
+        const saveBtn = editor.querySelector('.rt-tutorial-msg-edit-save');
+        if (editInput && 'disabled' in editInput) editInput.disabled = locked;
+        if (cancelBtn && 'disabled' in cancelBtn) cancelBtn.disabled = locked;
+        if (saveBtn && 'disabled' in saveBtn) {
+            const draft = typeof editInput?.value === 'string' ? editInput.value : String(_editState?.draft ?? '');
+            saveBtn.disabled = locked || !draft.trim();
+        }
+    }
+}
+
+function setBusy(busy) {
+    _busy = busy;
+    if (busy && _editState) {
+        _editState = null;
+        renderTranscript({ preserveScroll: true });
+    }
+    const root = chatUiRoot();
+    if (!root) return;
+    const input = root?.querySelector('#rt-tutorial-input');
+    syncTranscriptControlStates();
     syncLookbackUi();
     const modeBtns = _panel?.querySelectorAll('#rt-panel-mode-tracker, #rt-panel-mode-agent');
     modeBtns?.forEach((btn) => {
         if (btn instanceof HTMLButtonElement) btn.disabled = _detachedChatPanel ? false : busy;
     });
     // Re-focus after re-enable: disabling the textarea drops the caret.
-    if (!busy && _chatOpen && input instanceof HTMLTextAreaElement && shouldAutoFocusChatInput()) {
+    if (!busy && !_mutatingTranscript && !_editState && _chatOpen && input instanceof HTMLTextAreaElement && shouldAutoFocusChatInput()) {
         requestAnimationFrame(() => {
-            if (!_busy && _chatOpen) input.focus();
+            if (!_busy && !_mutatingTranscript && !_editState && _chatOpen) input.focus();
         });
     }
 }
@@ -892,6 +989,7 @@ export function closeAdventureCompanion() {
         return;
     }
     companionSession?.detach();
+    _editState = null;
     setBusy(false);
     if (_detachedChatPanel) reattachAdventureCompanion({ refresh: false, force: true });
     _chatOpen = false;
@@ -1015,7 +1113,7 @@ function session() {
 }
 
 async function sendMessage() {
-    if (!_panel || _busy) return;
+    if (!_panel || _busy || _mutatingTranscript) return;
     const input = chatUiRoot()?.querySelector('#rt-tutorial-input');
     const text = (input?.value || '').trim();
     if (!text) return;
@@ -1030,15 +1128,178 @@ async function sendMessage() {
     }
 }
 
-async function clearChat() {
-    if (_busy) return;
+function startEditMessage(index) {
+    if (_busy || _mutatingTranscript) return;
     const chatId = resolveActiveChatId();
+    if (!chatId) return;
     const component = readStateComponent('companion', { chatId, fields: ['adventureCompanion'] });
+    if (_companionRevision !== null && component.revision !== _companionRevision) {
+        loadCompanionForChat(chatId);
+        renderTranscript({ preserveScroll: true });
+        toastr.warning('Companion transcript updated. Please try editing again.', 'CHAT');
+        return;
+    }
+    const history = normalizeEditableHistory(component.value.adventureCompanion?.history || []);
+    if (!Number.isInteger(index) || index < 0 || index >= history.length) return;
+    _editState = {
+        chatId,
+        index,
+        revision: component.revision,
+        role: history[index].role,
+        originalContent: history[index].content,
+        draft: history[index].content,
+    };
+    renderTranscript({ preserveScroll: true });
+}
+
+function cancelEditMessage() {
+    if (!_editState || _mutatingTranscript) return;
+    _editState = null;
+    renderTranscript({ preserveScroll: true });
+}
+
+/**
+ * Edit an acknowledged Adventure Companion transcript message (user or assistant)
+ * and commit the updated transcript through the `companion` component.
+ *
+ * @param {number} index
+ * @param {string} content
+ * @param {{ expectedRevision?: number, expectedRole?: 'user'|'assistant' }} [options]
+ * @returns {Promise<boolean>}
+ */
+export async function editAdventureCompanionMessage(index, content, { expectedRevision, expectedRole } = {}) {
+    if (_busy || _mutatingTranscript) return false;
+    const nextContent = String(content ?? '').trim();
+    if (!nextContent) {
+        toastr.warning('Message cannot be empty. Delete the message instead.', 'CHAT');
+        return false;
+    }
+    const chatId = resolveActiveChatId();
+    if (!chatId) return false;
+    const component = readStateComponent('companion', { chatId, fields: ['adventureCompanion'] });
+    const revision = expectedRevision ?? _companionRevision ?? component.revision;
+    if (component.revision !== revision) {
+        toastr.error('Companion transcript changed. Reopen the editor before saving.', 'CHAT');
+        return false;
+    }
+    const history = normalizeEditableHistory(component.value.adventureCompanion?.history || []);
+    if (!Number.isInteger(index) || index < 0 || index >= history.length
+        || (expectedRole && history[index].role !== expectedRole)) {
+        toastr.error('Companion message could not be matched. Reopen the editor before saving.', 'CHAT');
+        return false;
+    }
+    if (history[index].content === nextContent) {
+        if (_editState?.index === index) {
+            _editState = null;
+            renderTranscript({ preserveScroll: true });
+        }
+        return true;
+    }
+    const nextHistory = history.map((msg, i) => (i === index ? { ...msg, content: nextContent } : msg));
+    if (transcriptByteLength(nextHistory) > MAX_TRANSCRIPT_BYTES) {
+        toastr.error('Edited message exceeds the Companion transcript size limit.', 'CHAT');
+        return false;
+    }
+    _mutatingTranscript = true;
+    syncTranscriptControlStates();
+    try {
+        await commitCampaignValues(
+            { adventureCompanion: { ...component.value.adventureCompanion, history: nextHistory } },
+            { chatId, component: 'companion', expectedRevision: revision },
+        );
+        _editState = null;
+        if (resolveActiveChatId() === chatId) {
+            loadCompanionForChat(chatId);
+            renderTranscript({ preserveScroll: true });
+        }
+        return true;
+    } catch (error) {
+        toastr.error(error.message || 'Companion message was not saved.', 'CHAT');
+        return false;
+    } finally {
+        _mutatingTranscript = false;
+        syncTranscriptControlStates();
+    }
+}
+
+async function saveEditMessage() {
+    if (!_editState) return false;
+    if (_editState.chatId !== resolveActiveChatId()) {
+        _editState = null;
+        renderTranscript({ preserveScroll: true });
+        return false;
+    }
+    const editInput = chatUiRoot()?.querySelector('.rt-tutorial-msg-edit-input');
+    const draft = typeof editInput?.value === 'string' ? editInput.value : _editState.draft;
+    return editAdventureCompanionMessage(_editState.index, draft, {
+        expectedRevision: _editState.revision,
+        expectedRole: _editState.role,
+    });
+}
+
+/**
+ * Delete an acknowledged Adventure Companion transcript message (user or assistant)
+ * and commit the updated transcript through the `companion` component.
+ *
+ * @param {number} index
+ * @param {{ expectedRevision?: number }} [options]
+ * @returns {Promise<boolean>}
+ */
+export async function deleteAdventureCompanionMessage(index, { expectedRevision } = {}) {
+    if (_busy || _mutatingTranscript) return false;
+    const chatId = resolveActiveChatId();
+    if (!chatId) return false;
+    const component = readStateComponent('companion', { chatId, fields: ['adventureCompanion'] });
+    const revision = expectedRevision ?? _companionRevision ?? component.revision;
+    if (component.revision !== revision) {
+        toastr.error('Companion transcript changed. Refreshing before deleting.', 'CHAT');
+        loadCompanionForChat(chatId);
+        renderTranscript({ preserveScroll: true });
+        return false;
+    }
+    const history = normalizeEditableHistory(component.value.adventureCompanion?.history || []);
+    if (!Number.isInteger(index) || index < 0 || index >= history.length) return false;
+    const nextHistory = history.filter((_, i) => i !== index);
+    _mutatingTranscript = true;
+    syncTranscriptControlStates();
+    try {
+        await commitCampaignValues(
+            { adventureCompanion: { ...component.value.adventureCompanion, history: nextHistory } },
+            { chatId, component: 'companion', expectedRevision: component.revision },
+        );
+        _editState = null;
+        if (resolveActiveChatId() === chatId) {
+            loadCompanionForChat(chatId);
+            renderTranscript({ preserveScroll: true });
+        }
+        return true;
+    } catch (error) {
+        toastr.error(error.message || 'Companion message was not deleted.', 'CHAT');
+        return false;
+    } finally {
+        _mutatingTranscript = false;
+        syncTranscriptControlStates();
+    }
+}
+
+async function clearChat() {
+    if (_busy || _mutatingTranscript) return;
+    const chatId = resolveActiveChatId();
+    if (!chatId) return;
+    const component = readStateComponent('companion', { chatId, fields: ['adventureCompanion'] });
+    _mutatingTranscript = true;
+    syncTranscriptControlStates();
     try {
         await commitCampaignValues({ adventureCompanion: { ...component.value.adventureCompanion, history: [] } },
             { chatId, component: 'companion', expectedRevision: component.revision });
+        _editState = null;
         if (resolveActiveChatId() === chatId) { loadCompanionForChat(chatId); renderTranscript(); }
-    } catch (error) { toastr.error(error.message || 'Companion transcript was not cleared.', 'CHAT'); }
+    } catch (error) {
+        toastr.error(error.message || 'Companion transcript was not cleared.', 'CHAT');
+    } finally {
+        _mutatingTranscript = false;
+        syncTranscriptControlStates();
+    }
 }
 
 export function bindAdventureCompanion(panel) {
@@ -1126,6 +1387,51 @@ function bindAdventureCompanionControls(panel) {
         clearBtn.addEventListener('click', (e) => {
             e.stopPropagation();
             void clearChat().catch(() => {}); // The persistence boundary reports the error.
+        });
+    }
+
+    const messagesBox = panel.querySelector('#rt-tutorial-messages');
+    if (messagesBox && !messagesBox.dataset.rtTutorialBound) {
+        messagesBox.dataset.rtTutorialBound = '1';
+        messagesBox.addEventListener('click', (e) => {
+            const target = e.target instanceof Element ? e.target : null;
+            const button = target?.closest?.('button[data-rt-msg-action]');
+            if (!button || button.disabled) return;
+            e.stopPropagation();
+            const action = button.dataset?.rtMsgAction;
+            const index = Number.parseInt(String(button.dataset?.msgIndex ?? ''), 10);
+            if (action === 'edit') {
+                startEditMessage(index);
+            } else if (action === 'delete') {
+                void deleteAdventureCompanionMessage(index).catch(() => {});
+            } else if (action === 'save-edit') {
+                void saveEditMessage().catch(() => {});
+            } else if (action === 'cancel-edit') {
+                cancelEditMessage();
+            }
+        });
+        messagesBox.addEventListener('input', (e) => {
+            const target = e.target;
+            if (!target?.classList?.contains?.('rt-tutorial-msg-edit-input') || !_editState) return;
+            _editState.draft = String(target.value ?? '');
+            autoSizeEditTextarea(target);
+            const saveBtn = messagesBox.querySelector('.rt-tutorial-msg-edit-save');
+            if (saveBtn && 'disabled' in saveBtn) {
+                saveBtn.disabled = _mutatingTranscript || !_editState.draft.trim();
+            }
+        });
+        messagesBox.addEventListener('keydown', (e) => {
+            const target = e.target;
+            if (!target?.classList?.contains?.('rt-tutorial-msg-edit-input')) return;
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                cancelEditMessage();
+            } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                e.preventDefault();
+                e.stopPropagation();
+                void saveEditMessage().catch(() => {});
+            }
         });
     }
 

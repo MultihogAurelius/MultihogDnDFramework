@@ -1113,6 +1113,122 @@
     margin-bottom: 4px;
 }
 
+.rt-tutorial-msg-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 4px;
+}
+
+.rt-tutorial-msg-header .rt-tutorial-msg-label {
+    margin-bottom: 0;
+    min-width: 0;
+}
+
+.rt-tutorial-msg-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    flex-shrink: 0;
+    opacity: 0.48;
+    transition: opacity 0.15s ease;
+}
+
+.rt-tutorial-msg:hover .rt-tutorial-msg-actions,
+.rt-tutorial-msg:focus-within .rt-tutorial-msg-actions {
+    opacity: 1;
+}
+
+@media (hover: none), (pointer: coarse) {
+    .rt-tutorial-msg-actions {
+        opacity: 0.85;
+    }
+}
+
+.rt-tutorial-msg-action-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--rt-text, #e0e0e0);
+    font-size: 0.78em;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.rt-tutorial-msg-action-btn:hover:not(:disabled),
+.rt-tutorial-msg-action-btn:focus-visible:not(:disabled) {
+    background: rgba(255, 255, 255, 0.1);
+    border-color: rgba(255, 255, 255, 0.18);
+}
+
+.rt-tutorial-msg-action-delete:hover:not(:disabled),
+.rt-tutorial-msg-action-delete:focus-visible:not(:disabled) {
+    background: rgba(235, 87, 87, 0.18);
+    border-color: rgba(235, 87, 87, 0.4);
+    color: #ff8a8a;
+}
+
+.rt-tutorial-msg-action-btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+}
+
+.rt-tutorial-msg-editing {
+    width: 92%;
+    box-sizing: border-box;
+}
+
+.rt-tutorial-msg-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.rt-tutorial-msg-edit-input {
+    width: 100%;
+    min-height: 64px;
+    max-height: 280px;
+    resize: vertical;
+    border-radius: 6px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(0, 0, 0, 0.28);
+    color: var(--rt-text, #e0e0e0);
+    padding: 7px 9px;
+    font-family: inherit;
+    font-size: 0.95em;
+    line-height: 1.4;
+    outline: none;
+    box-sizing: border-box;
+}
+
+.rt-tutorial-msg-edit-input:focus {
+    border-color: var(--rt-accent-dim, rgba(100, 160, 255, 0.45));
+}
+
+.rt-tutorial-msg-edit-controls {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+}
+
+.rt-tutorial-msg-edit-save {
+    background: var(--rt-accent-bg, rgba(100, 160, 255, 0.16));
+    border-color: var(--rt-accent-dim, rgba(100, 160, 255, 0.35));
+}
+
+.rt-tutorial-msg-edit-save:disabled,
+.rt-tutorial-msg-edit-cancel:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
 .rt-tutorial-msg-body code {
     font-family: Consolas, Monaco, monospace;
     font-size: 0.9em;

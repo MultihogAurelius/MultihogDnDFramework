@@ -29,7 +29,7 @@ import { router as contentManagerRouter } from './endpoints/content-manager.js';
 import { router as settingsRouter } from './endpoints/settings.js';
 import { router as backgroundsRouter } from './endpoints/backgrounds.js';
 import { router as spritesRouter } from './endpoints/sprites.js';
-import { workflowRouter as imageWorkflowRouter } from './endpoints/stable-diffusion.js';
+import { router as stableDiffusionRouter, workflowRouter as imageWorkflowRouter } from './endpoints/stable-diffusion.js';
 import { router as hordeRouter } from './endpoints/horde.js';
 import { router as classifyRouter } from './endpoints/classify.js';
 import { router as searchRouter } from './endpoints/search.js';
@@ -153,6 +153,7 @@ export function setupPrivateEndpoints(app) {
     app.use('/api/app-state', appStateRouter);
     app.use('/api/multihog', multihogRouter);
     app.use('/api/generation', generationRouter);
+    app.use('/api/sd', stableDiffusionRouter);
     app.use('/api/multihog/images/workflows', imageWorkflowRouter);
     app.use('/api/horde', hordeRouter);
     app.use('/api/extra/classify', classifyRouter);

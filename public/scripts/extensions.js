@@ -163,7 +163,11 @@ export const extension_settings = {
     /** @type {Record<string, string[]>} */
     preset_allowed_regex: {},
     tts: {},
-    sd: {},
+    sd: {
+        prompts: {},
+        character_prompts: {},
+        character_negative_prompts: {},
+    },
     objective: {},
     quickReply: {},
     randomizer: {

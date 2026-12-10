@@ -1,6 +1,6 @@
 import fetch from 'node-fetch';
 import express from 'express';
-import { AIHorde } from '@zeldafan0225/ai_horde';
+import { AIHorde, ModelGenerationInputStableSamplers } from '@zeldafan0225/ai_horde';
 import { getVersion, delay, Cache } from '../util.js';
 import { readSecret, SECRET_KEYS } from './secrets.js';
 
@@ -208,6 +208,27 @@ router.post('/generate-text', async (request, response) => {
     } catch (error) {
         console.error(error);
         return response.send({ error: true });
+    }
+});
+
+router.post('/sd-samplers', async (_, response) => {
+    try {
+        const samplers = Object.values(ModelGenerationInputStableSamplers);
+        response.send(samplers);
+    } catch (error) {
+        console.error(error);
+        response.sendStatus(500);
+    }
+});
+
+router.post('/sd-models', async (_, response) => {
+    try {
+        const ai_horde = await getHordeClient();
+        const models = await ai_horde.getModels();
+        response.send(models);
+    } catch (error) {
+        console.error(error);
+        response.sendStatus(500);
     }
 });
 

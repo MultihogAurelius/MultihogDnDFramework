@@ -2,6 +2,7 @@ import { eventSource, event_types } from '../../../../events.js';
 import { Popup, POPUP_RESULT, POPUP_TYPE } from '../../../../popup.js';
 import { commitGlobalValues, readStateComponent } from '../state/sqlite-state-store.js';
 import { getSettingsOverlayAppearance, openSettingsOverlay } from './settings-overlay.js';
+import { applySettingsThemeToPopup } from './settings-popup.js';
 
 const NOTICE_FIELD = 'sillyTavernChangesNoticeSeen';
 
@@ -32,6 +33,7 @@ async function showSillyTavernChangesNotice() {
         },
     });
     popup.dlg.classList.add('rt-help-popup', `rt-so-mode-${getSettingsOverlayAppearance()}`);
+    applySettingsThemeToPopup(popup);
     popup.dlg.setAttribute('aria-label', content.querySelector('h3').textContent);
 
     if (await popup.show() === POPUP_RESULT.CUSTOM1) {

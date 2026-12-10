@@ -1,4 +1,5 @@
 import { Popup } from '../../popup.js';
+import { showSettingsConfirmPopup, withSettingsPopupTheme } from './src/ui/settings-popup.js';
 import { refreshSettingsView } from '../../multihog/settings-view.js';
 import { registerLayoutResetCommand } from '../../multihog/layout-reset-command.js';
 import { refreshAll, refreshRenderedView, syncMemoView } from '../../multihog/tracker-view.js';
@@ -222,7 +223,7 @@ async function confirmAndPurgeWorldHistory() {
                 <p>If any inspected entry or state changes while this dialog is open, the purge is rejected.</p>
             </div>`;
         const choice = await Popup.show.confirm('Purge World History for this Campaign?', body,
-            { okButton: 'Purge', cancelButton: 'Cancel' });
+            withSettingsPopupTheme({ okButton: 'Purge', cancelButton: 'Cancel' }));
         if (choice !== 1 || !task.isCurrent()) return;
         const result = await task.purge();
         if (result.detached || !task.isCurrent()) return;
@@ -981,7 +982,7 @@ export const multihogReady = (async function init() {
                 `;
 
             let description = '';
-            const inputResult = await Popup.show.confirm('Describe Your Custom Field', inputContent, {
+            const inputResult = await showSettingsConfirmPopup('Describe Your Custom Field', inputContent, {
                 okButton: 'Generate', cancelButton: 'Cancel',
                 onClosing: popup => {
                     description = popup.content.querySelector('#rt_ai_field_desc')?.value?.trim() || '';
@@ -1018,7 +1019,7 @@ export const multihogReady = (async function init() {
                         </div>
                     `;
 
-                const approved = await Popup.show.confirm('Accept Custom Field?', previewContent, {
+                const approved = await showSettingsConfirmPopup('Accept Custom Field?', previewContent, {
                     onOpen: popup => {
                         const renderView = popup.content.querySelector('#rt_ai_cfe_preview_view');
                         if (renderView) renderView.innerHTML = renderCustomFieldPreview(parsed);
@@ -1106,7 +1107,7 @@ export const multihogReady = (async function init() {
                 });
             }, 100);
 
-            const result = await Popup.show.confirm('📥 Import Custom Module(s)', content, { okButton: 'Import', cancelButton: 'Cancel' });
+            const result = await showSettingsConfirmPopup('📥 Import Custom Module(s)', content, { okButton: 'Import', cancelButton: 'Cancel' });
             document.body.removeChild(fileInput);
 
             if (result && pastedValue.trim()) {
@@ -1133,10 +1134,7 @@ export const multihogReady = (async function init() {
 
             const escapeHtml = (unsafe) => (unsafe || '').replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
 
-            const panel = document.getElementById('rpg_tracker_memo_panel');
-            const themeClass = panel ? Array.from(panel.classList).find(c => c.startsWith('rt-theme-')) || 'rt-theme-native' : 'rt-theme-native';
-
-            let html = `<div class="rpg-tracker-panel rt-tag-library-modal ${themeClass}" style="display:flex; flex-direction:column; gap:8px; max-height:60vh; overflow-y:auto; padding-right:10px; position:relative; top:auto; right:auto; width:100%; height:auto; background:transparent; border:none; box-shadow:none; resize:none;">`;
+            let html = `<div class="rpg-tracker-panel rt-tag-library-modal" style="display:flex; flex-direction:column; gap:8px; max-height:60vh; overflow-y:auto; padding-right:10px; position:relative; top:auto; right:auto; width:100%; height:auto; background:transparent; border:none; box-shadow:none; resize:none;">`;
             html += `<div class="rt-tag-library-tip">
                 💡 Color any tag with a named-color suffix, e.g. <code>((PILLPINK))</code>, <code>((BARRED))</code>, or <code>((PROGRESSGOLDENROD))</code>. For an exact named or hex color, use <code>((TAG - COLOR))</code> (e.g. <code>((PILLS - rebeccapurple))</code> or <code>((PLS - #E5FFCC))</code>). Bar-type tags (<code>((BAR))</code>, <code>((XPBAR))</code>, <code>((PROGRESS))</code>) additionally support a two-color gradient: <code>((BAR - #E5FFCC #003300))</code>.
             </div>`;
@@ -1148,12 +1146,12 @@ export const multihogReady = (async function init() {
                 const rendered = tryRenderMarker(item, 'TAGLIB', '', i) || `<i>(Failed to render)</i>`;
                 html += `<div class="rt-tag-library-preview">
                     <code class="rt-tag-library-preview-code">${escapeHtml(item)}</code>
-                    <div>${rendered}</div>
+                    <div class="rt-tag-library-rendered-tray">${rendered}</div>
                 </div>`;
             }
             html += '</div>';
 
-            await Popup.show.confirm('🎨 Rendering Tags Library', html, { okButton: 'Close', cancelButton: false });
+            await showSettingsConfirmPopup('🎨 Rendering Tags Library', html, { okButton: 'Close', cancelButton: false });
         });
 
 
@@ -1574,7 +1572,7 @@ export const multihogReady = (async function init() {
                         <p style="margin-top: 8px; color: #ffa500;">New generations wait until the audit finishes. Switching chats does not cancel it.</p>
                     </div>
                 `;
-            const confirmed = await Popup.show.confirm('📚 Lorebook Agent Full Audit', confirmHtml, {
+            const confirmed = await showSettingsConfirmPopup('📚 Lorebook Agent Full Audit', confirmHtml, {
                 okButton: 'Start Full Audit',
                 cancelButton: 'Cancel'
             });
@@ -1656,7 +1654,7 @@ export const multihogReady = (async function init() {
                 }
             }, 100);
 
-            const choice = await Popup.show.confirm('World Progression', popupBody, { okButton: 'Fire', cancelButton: 'Cancel' });
+            const choice = await showSettingsConfirmPopup('World Progression', popupBody, { okButton: 'Fire', cancelButton: 'Cancel' });
             if (!choice || !task.isCurrent()) return;
             $wpFireWithInstructions.prop('disabled', true).text('Generating…');
             try {

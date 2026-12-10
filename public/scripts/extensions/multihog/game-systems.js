@@ -27,6 +27,7 @@ import { renderMemoAsCards } from './renderer.js';
 import { refreshOrderList } from './ui-editors.js';
 import { getSortableDelay } from '../../utils.js';
 import { Popup, POPUP_RESULT } from '../../popup.js';
+import { showSettingsConfirmPopup, withSettingsPopupTheme } from './src/ui/settings-popup.js';
 import { openManageGameCartridges } from './game-cartridges.js';
 import { flushStateSaves, approveGameSystemValues, manageGameSystemValues, commitControlRoomValues, readStateComponent } from './src/state/sqlite-state-store.js';
 import { resolvePromptSettings } from '../../multihog/managed-main.js';
@@ -422,7 +423,7 @@ export async function showSectionEditor({ mode = 'manual', tag = '', description
         }
     }, 100);
 
-    const confirmed = await Popup.show.confirm(
+    const confirmed = await showSettingsConfirmPopup(
         titleMap[mode] || '📝 Section Editor',
         editorHtml,
         { okButton: mode === 'edit' ? 'Save Changes' : 'Save Section', cancelButton: 'Cancel', ...GS_POPUP_LARGE }
@@ -500,7 +501,7 @@ export async function runAiSectionBuilder(options = {}) {
         if (ta) ta.addEventListener('input', () => { description = ta.value.trim(); });
     }, 100);
 
-    const inputResult = await Popup.show.confirm('✨ AI Section Builder', inputContent, { okButton: 'Generate', cancelButton: 'Cancel', wide: true, large: true });
+    const inputResult = await showSettingsConfirmPopup('✨ AI Section Builder', inputContent, { okButton: 'Generate', cancelButton: 'Cancel', wide: true, large: true });
     if (!inputResult) return;
 
     if (!description) {
@@ -624,7 +625,7 @@ async function promptGameSystemIterationFeedback() {
         }
     }, 100);
 
-    const inputResult = await Popup.show.confirm('✨ Iterate with AI', inputHtml, { okButton: 'Apply Changes', cancelButton: 'Cancel' });
+    const inputResult = await showSettingsConfirmPopup('✨ Iterate with AI', inputHtml, { okButton: 'Apply Changes', cancelButton: 'Cancel' });
     if (!inputResult) return null;
     if (!feedback) {
         const ta = document.getElementById('rt_gs_iterate_feedback');
@@ -1071,7 +1072,7 @@ async function showGameSystemPreview(parsed, { description = '', isEdit = false,
         previewPopupOptions.customButtons = [{ text: 'Back', result: GS_PREVIEW_BACK, icon: 'fa-arrow-left' }];
     }
 
-    const popupResult = await Popup.show.confirm(
+    const popupResult = await showSettingsConfirmPopup(
         isEdit ? '✏️ Edit Game System' : '🧙 Review Generated Game System',
         html,
         previewPopupOptions
@@ -1293,7 +1294,7 @@ async function promptGameSystemWizardDescription(initialDescription = '') {
         syncContextPrefs();
     }, 100);
 
-    const inputResult = await Popup.show.confirm('🧙 Game System Wizard', inputHtml, { okButton: 'Generate', cancelButton: 'Cancel', ...GS_POPUP_LARGE });
+    const inputResult = await showSettingsConfirmPopup('🧙 Game System Wizard', inputHtml, { okButton: 'Generate', cancelButton: 'Cancel', ...GS_POPUP_LARGE });
     if (!inputResult) return null;
     wizard.stageContext(contextPrefs, 0);
     wizard.stagePrompt(systemPrompt, 0);
@@ -1446,7 +1447,7 @@ async function showExportPopup(text) {
             <textarea id="rt-gs-export-text" readonly class="text_pole" rows="20" style="${GS_TEXTAREA_EXPORT_STYLE}">${escapeHtml(text)}</textarea>
         </div>
     `;
-    await Popup.show.confirm('📤 Export Game System', html, { okButton: 'Close', cancelButton: false, ...GS_POPUP_LARGE });
+    await showSettingsConfirmPopup('📤 Export Game System', html, { okButton: 'Close', cancelButton: false, ...GS_POPUP_LARGE });
 }
 
 async function showImportPopup() {
@@ -1461,7 +1462,7 @@ async function showImportPopup() {
         const ta = document.getElementById('rt-gs-import-text');
         if (ta) ta.addEventListener('input', e => { pasted = e.target.value; });
     }, 100);
-    const ok = await Popup.show.confirm('📥 Import Game System', html, { okButton: 'Preview', cancelButton: 'Cancel', ...GS_POPUP_LARGE });
+    const ok = await showSettingsConfirmPopup('📥 Import Game System', html, { okButton: 'Preview', cancelButton: 'Cancel', ...GS_POPUP_LARGE });
     return ok ? pasted.trim() : null;
 }
 
@@ -1636,7 +1637,7 @@ export async function openManageGameSystems() {
             } catch (error) { reportGameSystemSaveError('Game system', error); }
         });
     }
-    await Popup.show.confirm(null, popupContent, { okButton: 'Close', cancelButton: false, ...GS_POPUP_LARGE });
+    await showSettingsConfirmPopup(null, popupContent, { okButton: 'Close', cancelButton: false, ...GS_POPUP_LARGE });
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -1930,7 +1931,7 @@ export async function openSystemPromptControlRoom() {
     button('#rt_cr_btn_reset', () => resetSyspromptLibrary(draftOptions()));
     button('#rt_cr_btn_cartridges', () => externalEditor(openManageGameCartridges));
 
-    const result = await Popup.show.confirm(null, popupContent, {
+    const result = await showSettingsConfirmPopup(null, popupContent, {
         okButton: 'Save',
         cancelButton: 'Cancel',
         onClosing: async (popup) => {
@@ -1945,9 +1946,9 @@ export async function openSystemPromptControlRoom() {
                 } catch (error) { reportGameSystemSaveError('System prompt', error); return false; }
             }
             if (!isDirty()) return true;
-            return await Popup.show.confirm('Discard draft?', 'Discard unsaved changes to the system prompt sections?', {
+            return await Popup.show.confirm('Discard draft?', 'Discard unsaved changes to the system prompt sections?', withSettingsPopupTheme({
                 okButton: 'Discard', cancelButton: 'Keep editing',
-            }) === POPUP_RESULT.AFFIRMATIVE;
+            })) === POPUP_RESULT.AFFIRMATIVE;
         },
         onOpen: () => popupContent.closest('.popup')?.classList.add('rt-cr-dialogue-popup'),
         wide: true,

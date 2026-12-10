@@ -13,6 +13,7 @@
  */
 
 import { readStateComponent, commitGlobalValues } from '../state/sqlite-state-store.js';
+import { syncOpenSettingsPopupsTheme } from './settings-popup.js';
 import {
     clearSettingsSearch,
     handleSettingsSearchKeydown,
@@ -58,6 +59,7 @@ export function applySettingsOverlayAppearance(mode) {
     overlay.querySelectorAll('.rt-so-appearance-btn').forEach((btn) => {
         btn.classList.toggle('active', btn.dataset.mode === resolved);
     });
+    syncOpenSettingsPopupsTheme(resolved);
 }
 
 /**

@@ -1,4 +1,5 @@
 import { Popup, POPUP_TYPE, POPUP_RESULT } from '../../popup.js';
+import { applySettingsThemeToPopup, showSettingsConfirmPopup } from './src/ui/settings-popup.js';
 import { refreshManagedMain } from '../../multihog/main-prompt-runtime.js';
 import { DEFAULT_NPC_SECTIONS, DEFAULT_PC_SECTIONS, getChatSetupItemScope } from './state-manager.js';
 import { getChatIdentity, getChatViewSignal } from '../../chat-state-client.js';
@@ -255,7 +256,7 @@ async function showAiCustomModulePreviewPopup(parsed, settings) {
         </div>
     `;
 
-    const choice = await Popup.show.confirm('🤖 AI Custom Module Preview', body, {
+    const choice = await showSettingsConfirmPopup('🤖 AI Custom Module Preview', body, {
         okButton: actionLabel,
         cancelButton: 'Discard Revise'
     });
@@ -285,7 +286,7 @@ async function promptForAiModuleEditDescription(moduleLabel) {
             return true; // allow close
         },
     });
-    const result = await popup.show();
+    const result = await (applySettingsThemeToPopup(popup), popup.show());
     if (result !== POPUP_RESULT.AFFIRMATIVE) return null;
     return capturedDescription || null;
 }
@@ -298,7 +299,7 @@ async function showAiStockPromptPreviewPopup(displayTag, promptText) {
             <textarea readonly class="text_pole" rows="12" style="font-size:11px; width:100%; resize:vertical; background:rgba(0,0,0,0.1);">${escapeHtml(promptText)}</textarea>
         </div>
     `;
-    const choice = await Popup.show.confirm(`🤖 AI Prompt Preview [${displayTag}]`, body, {
+    const choice = await showSettingsConfirmPopup(`🤖 AI Prompt Preview [${displayTag}]`, body, {
         okButton: 'Apply to Editor',
         cancelButton: 'Discard Changes'
     });
@@ -415,6 +416,7 @@ export function openCustomFieldEditor(id) {
                 <div id="rt_cfe_preview_resizer" class="rt-resizer-br" title="Resize preview from bottom-right"></div>
             </div>
         `;
+    applySettingsThemeToPopup(overlay.querySelector('#rt_cfe_modal'));
     document.body.appendChild(overlay);
     overlay.addEventListener('mousedown', e => e.stopPropagation());
     overlay.addEventListener('click', e => e.stopPropagation());
@@ -711,9 +713,11 @@ export function openPromptEditor(blockTag, title, currentText, defaultText, prom
                     <div id="rt_pe_preview_resizer" class="rt-resizer-br" title="Resize preview from bottom-right"></div>
                 </div>
             `;
-        document.body.appendChild(overlay);
+        applySettingsThemeToPopup(overlay.querySelector('#rt_cfe_modal'));
+    document.body.appendChild(overlay);
     }
 
+    applySettingsThemeToPopup(overlay.querySelector('#rt_pe_modal') || document.getElementById('rt_pe_modal'));
     const titleEl = document.getElementById('rt_pe_title');
     const textEl = /** @type {HTMLTextAreaElement} */ (document.getElementById('rt_pe_text'));
     const templateEl = /** @type {HTMLTextAreaElement} */ (document.getElementById('rt_pe_template'));
@@ -887,7 +891,7 @@ function openShareModal(jsonString) {
                 </div>
             </div>
         `;
-    Popup.show.confirm('📤 Share Custom Module', content, {
+    showSettingsConfirmPopup('📤 Share Custom Module', content, {
         okButton: 'Done',
         cancelButton: false,
     });
@@ -950,7 +954,7 @@ export async function importModulesFromJson(jsonString) {
         const review = inspectCustomModuleImport(jsonString);
         let overwrite = false;
         if (review.conflicts.length) {
-            const choice = await Popup.show.confirm('Import Conflicts',
+            const choice = await showSettingsConfirmPopup('Import Conflicts',
                 `<p>These definitions already exist: ${review.conflicts.map(tag => '[' + tag + ']').join(', ')}.</p><p>Overwrite their definitions or skip them? Existing identity, scope and activation are retained.</p>`,
                 { okButton: 'Overwrite Existing', cancelButton: 'Skip Conflicts' });
             if (choice === null || choice === undefined) return;
@@ -1442,7 +1446,8 @@ async function openSectionEditor(targetType) {
         inner.style.justifyContent = 'center';
         overlay.appendChild(inner);
         
-        document.body.appendChild(overlay);
+        applySettingsThemeToPopup(overlay.querySelector('#rt_cfe_modal'));
+    document.body.appendChild(overlay);
     } else {
         inner = document.getElementById('rt_sec_se_inner');
     }
@@ -1717,5 +1722,6 @@ async function openSectionEditor(targetType) {
     overlay.onclose = () => { closed = true; };
     
     render();
+    applySettingsThemeToPopup(overlay);
     overlay.showModal();
 }

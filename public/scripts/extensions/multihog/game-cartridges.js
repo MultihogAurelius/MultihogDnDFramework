@@ -15,6 +15,7 @@ import { refreshManagedMain } from '../../multihog/main-prompt-runtime.js';
 import { getFactoryCartridgePayload, CARTRIDGE_PAYLOAD_GROUPS } from './src/state/factory-and-diff.js';
 import { escapeHtml } from './memo-processor.js';
 import { Popup } from '../../popup.js';
+import { showSettingsConfirmPopup } from './src/ui/settings-popup.js';
 import { refreshOrderList } from './ui-editors.js';
 import { refreshRenderedView } from '../../multihog/tracker-view.js';
 import { readStateComponent } from './src/state/sqlite-state-store.js';
@@ -183,7 +184,7 @@ export async function loadCartridge(cartridge) {
         });
     }
 
-    const result = await Popup.show.confirm(`🎮 Load Cartridge: ${escapeHtml(cartridge.name)}`, dialog, {
+    const result = await showSettingsConfirmPopup(`🎮 Load Cartridge: ${escapeHtml(cartridge.name)}`, dialog, {
         okButton: 'Load Selected',
         cancelButton: 'Cancel',
         ...GC_POPUP_LARGE,
@@ -261,7 +262,7 @@ function showCartridgeSharePopup(jsonString, cartridgeName) {
                 </div>
             </div>
         `;
-    Popup.show.confirm(`📤 Export Cartridge: ${escapeHtml(cartridgeName)}`, content, {
+    showSettingsConfirmPopup(`📤 Export Cartridge: ${escapeHtml(cartridgeName)}`, content, {
         okButton: 'Done',
         cancelButton: false,
     });
@@ -376,7 +377,7 @@ async function showCartridgeImportPopup() {
         reader.readAsText(file); fileInput.value = '';
     });
     let result;
-    try { result = await Popup.show.confirm('📥 Import Game Cartridge', dialog, { okButton: 'Import', cancelButton: 'Cancel' }); }
+    try { result = await showSettingsConfirmPopup('📥 Import Game Cartridge', dialog, { okButton: 'Import', cancelButton: 'Cancel' }); }
     finally {
         alive = false; if (reader?.readyState === FileReader.LOADING) reader.abort(); fileInput.remove();
     }
@@ -438,7 +439,7 @@ async function promptCartridgeMeta({ title, okButton, initialName = '', initialD
         if (iconEl) iconEl.addEventListener('input', () => { values.icon = iconEl.value; });
     }
 
-    const result = await Popup.show.confirm(title, dialog, { okButton, cancelButton: 'Cancel', wide: true });
+    const result = await showSettingsConfirmPopup(title, dialog, { okButton, cancelButton: 'Cancel', wide: true });
     if (!result) return null;
     if (!values.name.trim()) {
         toastr['warning']('Please enter a name for the cartridge.', 'Game Cartridges');
@@ -564,6 +565,6 @@ export async function openManageGameCartridges() {
             dialog.querySelectorAll('button').forEach(item => { item.disabled = !!signal?.aborted; });
         }
     });
-    await Popup.show.confirm('🎮 Manage Game Cartridges', dialog, { okButton: 'Close', cancelButton: false, ...GC_POPUP_LARGE });
+    await showSettingsConfirmPopup('🎮 Manage Game Cartridges', dialog, { okButton: 'Close', cancelButton: false, ...GC_POPUP_LARGE });
     if (!signal?.aborted) refreshSettingsView();
 }

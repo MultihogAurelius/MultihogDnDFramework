@@ -3744,31 +3744,40 @@
     --rt-tag-card-border: #424a5a;
     --rt-tag-code-color: #ffe2a1;
     --rt-tag-code-surface: #242d3e;
+    --rt-tag-tip-fg: #e8eaef;
 }
 
-body:has(.rt-settings-overlay.rt-so-mode-light) .rt-tag-library-modal,
-.rt-tag-library-modal.rt-theme-light {
-    --rt-tag-card-surface: #eef0f4;
-    --rt-tag-card-border: #bac3d1;
-    --rt-tag-code-color: #23334b;
-    --rt-tag-code-surface: #dce3ed;
+.rt-settings-popup[data-rt-theme="light"] .rt-tag-library-modal {
+    --rt-tag-card-surface: #ffffff;
+    --rt-tag-card-border: #cbd5e1;
+    --rt-tag-code-color: #1e293b;
+    --rt-tag-code-surface: #e2e8f0;
+    --rt-tag-tip-fg: #0f172a;
 }
 
 .rt-tag-library-modal .rt-tag-library-preview,
 .rt-tag-library-modal .rt-tag-library-tip {
-    padding: 8px;
+    padding: 10px;
     border: 1px solid var(--rt-tag-card-border);
-    border-radius: 6px;
+    border-radius: 8px;
     background: var(--rt-tag-card-surface);
 }
 
 .rt-tag-library-modal .rt-tag-library-tip {
     font-size: 0.85em;
+    line-height: 1.5;
+    color: var(--rt-tag-tip-fg);
+}
+
+.rt-settings-popup[data-rt-theme="light"] .rt-tag-library-modal .rt-tag-library-tip {
+    background: #f1f5f9;
 }
 
 .rt-tag-library-modal .rt-tag-library-preview-code {
     display: block;
-    margin-bottom: 6px;
+    margin-bottom: 8px;
+    padding: 4px 8px;
+    border-radius: 4px;
     font-size: 0.875em;
     font-weight: 600;
     overflow-wrap: anywhere;
@@ -3778,6 +3787,26 @@ body:has(.rt-settings-overlay.rt-so-mode-light) .rt-tag-library-modal,
 .rt-tag-library-modal .rt-tag-library-preview-code {
     color: var(--rt-tag-code-color);
     background-color: var(--rt-tag-code-surface);
+}
+
+.rt-tag-library-modal .rt-tag-library-tip code {
+    padding: 1px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--rt-tag-card-border);
+}
+
+.rt-tag-library-modal .rt-tag-library-rendered-tray {
+    background: #161a23;
+    color: #e8eaef;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 6px;
+    padding: 8px 10px;
+}
+
+.rt-settings-popup[data-rt-theme="light"] .rt-tag-library-modal .rt-tag-library-rendered-tray {
+    background: #161a23;
+    color: #e8eaef;
+    border-color: #cbd5e1;
 }
 
 /* Objective checkboxes */
@@ -11283,4 +11312,195 @@ dialog.popup.rt-help-popup {
     .rt-st-module-actions-secondary {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
+}
+
+/* ============================================================================
+   Multihog Settings Popups — Atomic Light & Dark Themes (.rt-settings-popup)
+   ============================================================================ */
+.rt-settings-popup {
+    --rt-sp-bg: #141820;
+    --rt-sp-surface: #1c2230;
+    --rt-sp-surface-muted: #10141c;
+    --rt-sp-border: rgba(255, 255, 255, 0.14);
+    --rt-sp-fg: #e8eaef;
+    --rt-sp-fg-muted: rgba(232, 234, 239, 0.78);
+    --rt-sp-input-bg: #0e1218;
+    --rt-sp-input-border: rgba(255, 255, 255, 0.18);
+    --rt-sp-accent: #6ea8ff;
+    --rt-sp-btn-bg: rgba(255, 255, 255, 0.08);
+    --rt-sp-btn-hover: rgba(255, 255, 255, 0.15);
+    --rt-sp-btn-fg: #e8eaef;
+    --SmartThemeBodyColor: var(--rt-sp-fg);
+    --SmartThemeEmColor: var(--rt-sp-fg);
+    --SmartThemeQuoteColor: var(--rt-sp-fg-muted);
+    --SmartThemeBorderColor: var(--rt-sp-border);
+    --SmartThemeBlurTintColor: var(--rt-sp-bg);
+    --SmartThemeBotMesBlurTintColor: var(--rt-sp-bg);
+    --SmartThemeUserMesBlurTintColor: var(--rt-sp-surface);
+    --SmartThemeCheckboxTickColor: var(--rt-sp-accent);
+    background: var(--rt-sp-bg) !important;
+    background-color: var(--rt-sp-bg) !important;
+    color: var(--rt-sp-fg) !important;
+    border: 1px solid var(--rt-sp-border) !important;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(0, 0, 0, 0.4) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+}
+
+.rt-settings-popup,
+.rt-settings-popup[opening],
+.rt-settings-popup[closing],
+.rt-settings-popup::backdrop,
+.rt-settings-popup[opening]::backdrop,
+.rt-settings-popup[closing]::backdrop {
+    animation: none !important;
+    transition: none !important;
+}
+
+.rt-settings-popup[open] {
+    opacity: 1 !important;
+}
+
+.rt-settings-popup * {
+    transition: none !important;
+}
+
+.rt-settings-popup::backdrop {
+    background: rgba(0, 0, 0, 0.55) !important;
+}
+
+.rt-settings-popup[data-rt-theme="light"]::backdrop {
+    background: rgba(15, 23, 42, 0.42) !important;
+    backdrop-filter: blur(2px) !important;
+    -webkit-backdrop-filter: blur(2px) !important;
+}
+
+.rt-settings-popup[data-rt-theme="light"] {
+    --rt-sp-bg: #f3f5f8;
+    --rt-sp-surface: #ffffff;
+    --rt-sp-surface-muted: #e9edf3;
+    --rt-sp-border: rgba(15, 23, 42, 0.14);
+    --rt-sp-fg: #0f172a;
+    --rt-sp-fg-muted: #475569;
+    --rt-sp-input-bg: #ffffff;
+    --rt-sp-input-border: rgba(15, 23, 42, 0.22);
+    --rt-sp-accent: #2563eb;
+    --rt-sp-btn-bg: #e2e8f0;
+    --rt-sp-btn-hover: #cbd5e1;
+    --rt-sp-btn-fg: #0f172a;
+    box-shadow: 0 20px 55px rgba(15, 23, 42, 0.22), 0 0 0 1px rgba(15, 23, 42, 0.06) !important;
+}
+
+.rt-settings-popup .popup-body,
+.rt-settings-popup .popup-content {
+    background: transparent !important;
+    color: var(--rt-sp-fg);
+}
+
+.rt-settings-popup :is(h1, h2, h3, h4, b, strong, label, p, summary, .checkbox_label) {
+    color: var(--rt-sp-fg);
+}
+
+.rt-settings-popup small {
+    color: var(--rt-sp-fg-muted);
+}
+
+.rt-settings-popup .menu_button,
+.rt-settings-popup button.menu_button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    background: var(--rt-sp-btn-bg);
+    color: var(--rt-sp-btn-fg);
+    border: 1px solid var(--rt-sp-border);
+    transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease !important;
+}
+
+.rt-settings-popup .menu_button:hover,
+.rt-settings-popup button.menu_button:hover {
+    background: var(--rt-sp-btn-hover);
+    filter: none;
+}
+
+.rt-settings-popup[data-rt-theme="light"] :is(input:not([type="checkbox"]):not([type="radio"]), textarea, select, .text_pole) {
+    background: var(--rt-sp-input-bg) !important;
+    color: var(--rt-sp-fg) !important;
+    border: 1px solid var(--rt-sp-input-border) !important;
+    box-shadow: none !important;
+}
+
+.rt-settings-popup[data-rt-theme="light"] input[type="checkbox"] {
+    background-color: var(--rt-sp-input-bg) !important;
+    border: 1px solid rgba(15, 23, 42, 0.28) !important;
+    box-shadow: none !important;
+    filter: none !important;
+    accent-color: var(--rt-sp-accent);
+}
+
+.rt-settings-popup[data-rt-theme="light"] input[type="checkbox"]::before {
+    box-shadow: inset 1em 1em var(--rt-sp-accent) !important;
+}
+
+.rt-settings-popup[data-rt-theme="light"] .popup-button-ok {
+    background: #2563eb !important;
+    color: #ffffff !important;
+    border-color: #1d4ed8 !important;
+}
+
+.rt-settings-popup[data-rt-theme="light"] .popup-button-ok:hover {
+    background: #1d4ed8 !important;
+}
+
+.rt-settings-popup[data-rt-theme="light"] .popup-button-cancel,
+.rt-settings-popup[data-rt-theme="light"] .popup-button-close {
+    background: #e2e8f0 !important;
+    color: #0f172a !important;
+    border-color: rgba(15, 23, 42, 0.2) !important;
+}
+
+.rt-settings-popup[data-rt-theme="light"] .popup-button-cancel:hover,
+.rt-settings-popup[data-rt-theme="light"] .popup-button-close:hover {
+    background: #cbd5e1 !important;
+}
+
+/* Normalize inline dark-alpha card/panel styling inside Settings sub-modals in Light Mode */
+.rt-settings-popup[data-rt-theme="light"] [style*="border: 1px solid rgba(255,255,255"],
+.rt-settings-popup[data-rt-theme="light"] [style*="border:1px solid rgba(255,255,255"],
+.rt-settings-popup[data-rt-theme="light"] [style*="border: 1px solid rgba(255, 255, 255"] {
+    border-color: var(--rt-sp-border) !important;
+}
+
+.rt-settings-popup[data-rt-theme="light"] [style*="background: rgba(255,255,255"],
+.rt-settings-popup[data-rt-theme="light"] [style*="background:rgba(255,255,255"],
+.rt-settings-popup[data-rt-theme="light"] [style*="background: rgba(255, 255, 255"] {
+    background: var(--rt-sp-surface) !important;
+}
+
+.rt-settings-popup[data-rt-theme="light"] :not(.rt-tag-library-rendered-tray):not(.rpg-tracker-render-view)[style*="background: rgba(0,0,0,0.2"],
+.rt-settings-popup[data-rt-theme="light"] :not(.rt-tag-library-rendered-tray):not(.rpg-tracker-render-view)[style*="background:rgba(0,0,0,0.2"],
+.rt-settings-popup[data-rt-theme="light"] :not(.rt-tag-library-rendered-tray):not(.rpg-tracker-render-view)[style*="background: rgba(0,0,0,0.1"],
+.rt-settings-popup[data-rt-theme="light"] :not(.rt-tag-library-rendered-tray):not(.rpg-tracker-render-view)[style*="background:rgba(0,0,0,0.1"] {
+    background: var(--rt-sp-surface-muted) !important;
+    color: var(--rt-sp-fg) !important;
+}
+
+.rt-settings-popup[data-rt-theme="light"] :not(.rt-tag-library-rendered-tray):not(.rpg-tracker-render-view) [style*="opacity: 0.5"],
+.rt-settings-popup[data-rt-theme="light"] :not(.rt-tag-library-rendered-tray):not(.rpg-tracker-render-view) [style*="opacity:0.5"],
+.rt-settings-popup[data-rt-theme="light"] :not(.rt-tag-library-rendered-tray):not(.rpg-tracker-render-view) [style*="opacity: 0.6"],
+.rt-settings-popup[data-rt-theme="light"] :not(.rt-tag-library-rendered-tray):not(.rpg-tracker-render-view) [style*="opacity:0.6"],
+.rt-settings-popup[data-rt-theme="light"] :not(.rt-tag-library-rendered-tray):not(.rpg-tracker-render-view) [style*="opacity: 0.7"],
+.rt-settings-popup[data-rt-theme="light"] :not(.rt-tag-library-rendered-tray):not(.rpg-tracker-render-view) [style*="opacity:0.7"],
+.rt-settings-popup[data-rt-theme="light"] :not(.rt-tag-library-rendered-tray):not(.rpg-tracker-render-view) [style*="opacity: 0.75"],
+.rt-settings-popup[data-rt-theme="light"] :not(.rt-tag-library-rendered-tray):not(.rpg-tracker-render-view) [style*="opacity:0.75"],
+.rt-settings-popup[data-rt-theme="light"] :not(.rt-tag-library-rendered-tray):not(.rpg-tracker-render-view) [style*="opacity: 0.8"],
+.rt-settings-popup[data-rt-theme="light"] :not(.rt-tag-library-rendered-tray):not(.rpg-tracker-render-view) [style*="opacity:0.8"] {
+    opacity: 0.9 !important;
+    color: var(--rt-sp-fg-muted) !important;
+}
+
+.rt-settings-popup[data-rt-theme="light"] .rpg-tracker-render-view {
+    background: #161a23 !important;
+    color: #e8eaef !important;
+    border: 1px solid var(--rt-sp-border) !important;
 }

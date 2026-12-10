@@ -1,4 +1,5 @@
 import { escapeHtml } from '../extensions/multihog/memo-processor.js';
+import { showSettingsConfirmPopup } from '../extensions/multihog/src/ui/settings-popup.js';
 
 /** Shared Popup options for long help/docs dialogs (scrollable on mobile). */
 const RT_HELP_POPUP_OPTS = { okButton: 'Got it', cancelButton: false, allowVerticalScrolling: true };
@@ -51,7 +52,7 @@ export async function showRngExplanation() {
                     </ul>`
     )}
             </div>`;
-    await Popup.show.confirm('🎲 RNG Systems Explained', popupBody, RT_HELP_POPUP_OPTS);
+    await showSettingsConfirmPopup('🎲 RNG Systems Explained', popupBody, RT_HELP_POPUP_OPTS);
 }
 
 /**
@@ -71,7 +72,7 @@ export async function showNarrativePacingExplanation() {
                 ${card('High-Agency Mode', 'Keeps outputs short to moderate in length. Also does not have the instruction of lightly expanding on your actions, likely leaving more room for you to respond and direct the scene.')}
                 ${card('Downtime/Slice of Life Mode', 'Uses a relaxed pace and avoids forcing action-heavy or “save the world” plots. Best for everyday life, character moments, and low-stakes roleplay.')}
             </div>`;
-    await Popup.show.confirm('Narrative Pacing Explained', popupBody, RT_HELP_POPUP_OPTS);
+    await showSettingsConfirmPopup('Narrative Pacing Explained', popupBody, RT_HELP_POPUP_OPTS);
 }
 
 export async function showQuestsHardcoreExplanation() {
@@ -88,7 +89,7 @@ export async function showQuestsHardcoreExplanation() {
     )}
                 ${card('🎭', 'Frustration', `Requires Deadlines. A sub-mode where quests <em>don't</em> auto-fail at the deadline. Instead, each quest giver has an NPC happiness level that starts high and quickly drops the longer you leave it past due. The rate of decline depends on the NPC's personality, which the model infers from their archetype and tone. You can still turn the quest in late — but the reception won't be warm.`, true)}
             </div>`;
-    await Popup.show.confirm('📋 Quest Mechanics Explained', popupBody, RT_HELP_POPUP_OPTS);
+    await showSettingsConfirmPopup('📋 Quest Mechanics Explained', popupBody, RT_HELP_POPUP_OPTS);
 }
 
 export async function showComponentsExplanation() {
@@ -122,7 +123,7 @@ export async function showComponentsExplanation() {
         `Tracks friendship, affection, or general reputation deltas between the user and NPCs. Automatically calculates shifts from the chat tone/actions, and visualizes them using custom tracking bars.`
     )}
             </div>`;
-    await Popup.show.confirm('🧩 Components Explained', popupBody, RT_HELP_POPUP_OPTS);
+    await showSettingsConfirmPopup('🧩 Components Explained', popupBody, RT_HELP_POPUP_OPTS);
 }
 
 /**
@@ -134,7 +135,7 @@ export async function showSettingsHelpPopup(message, title = 'ℹ️ Help') {
     if (!text) return;
     const { Popup } = await import('../popup.js');
     const popupBody = `<div style="font-size: 0.92em; line-height: 1.55; max-width: 480px; text-align: left;">${escapeHtml(text).replace(/\n/g, '<br>')}</div>`;
-    await Popup.show.confirm(title, popupBody, RT_HELP_POPUP_OPTS);
+    await showSettingsConfirmPopup(title, popupBody, RT_HELP_POPUP_OPTS);
 }
 
 /** Wire tap/click on settings ? icons; prevents accidental checkbox toggles inside labels. */
@@ -247,5 +248,5 @@ export async function showLorebookAgentDocumentation() {
                             </ul>
                         </div>
                     `;
-    await Popup.show.confirm('📖 Lorebook Agent Documentation', content, RT_HELP_POPUP_OPTS);
+    await showSettingsConfirmPopup('📖 Lorebook Agent Documentation', content, RT_HELP_POPUP_OPTS);
 }

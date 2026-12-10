@@ -1,4 +1,5 @@
 import { Popup, POPUP_TYPE, POPUP_RESULT as PR } from '../popup.js';
+import { applySettingsThemeToPopup } from '../extensions/multihog/src/ui/settings-popup.js';
 import { buildCyoaPrompt, DEFAULT_CYOA_SLOTS } from '../extensions/multihog/constants.js';
 import { escapeHtml } from '../extensions/multihog/memo-processor.js';
 import { createCyoaConfigurationEditor } from './cyoa-configuration-editor.js';
@@ -154,6 +155,7 @@ function showCyoaPresetExportPopup(presetName, visibleSlots = null) {
                 <button id="cyoa-preset-export-download" class="menu_button interactable" style="flex:1;"><i class="fa-solid fa-file-download"></i> Export .json</button>
             </div>
         </div>`, POPUP_TYPE.CONFIRM, '', { okButton: 'Done', cancelButton: false });
+    applySettingsThemeToPopup(popup);
         popup.dlg.querySelector('#cyoa-preset-export-copy')?.addEventListener('click', async () => {
             try {
                 await navigator.clipboard.writeText(json);
@@ -181,6 +183,7 @@ function showCyoaPresetExportPopup(presetName, visibleSlots = null) {
 async function importCyoaPresets(editor, saveOperation) {
     const popup = new Popup('<div style="min-width:360px;">Paste an exported CYOA preset.<textarea id="cyoa-preset-import-json" rows="12" class="text_pole" style="width:100%;font-family:monospace;"></textarea></div>',
         POPUP_TYPE.CONFIRM, '', { okButton: 'Import', cancelButton: 'Cancel' });
+    applySettingsThemeToPopup(popup);
     const field = popup.dlg.querySelector('#cyoa-preset-import-json');
     const result = await popup.show();
     if ((result !== PR.YES && result !== 1) || !field.value.trim() || !editor.isCurrent()) return null;
@@ -308,6 +311,7 @@ export async function showCyoaSettingsPopup() {
     </div>`;
 
     const popup = new Popup(html, POPUP_TYPE.CONFIRM, '', { okButton: 'Apply', cancelButton: 'Cancel' });
+    applySettingsThemeToPopup(popup);
 
     // popup.dlg is the actual <dialog> element — available immediately after construction,
     // persists on the object even after ST removes the element from the document.

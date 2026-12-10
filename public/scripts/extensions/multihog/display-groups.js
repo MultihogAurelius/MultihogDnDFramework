@@ -1,4 +1,5 @@
 import { BLOCK_ICONS, BLOCK_ORDER } from './constants.js';
+import { applySettingsThemeToPopup } from './src/ui/settings-popup.js';
 import { escapeHtml } from './memo-processor.js';
 import { createDisplayGroupController } from './src/features/display-group-controller.js';
 import {
@@ -29,7 +30,8 @@ function knownDisplayGroupModules(settings) {
 export async function openDisplayGroupsManager({ onCommitted = () => {}, popupService } = {}) {
     const controller = createDisplayGroupController();
     let settings = controller.snapshot().value;
-    const { Popup, POPUP_RESULT } = popupService || await import('../../popup.js');
+    const popupModule = popupService || await import('../../popup.js');
+    const { Popup, POPUP_RESULT, POPUP_TYPE, PopupUtils } = popupModule;
     // Assigned when the editor opens. The footer's Done button invokes it so
     // an open edit is never lost merely because the manager is closed.
     let saveOpenEditor = null;
@@ -56,6 +58,7 @@ export async function openDisplayGroupsManager({ onCommitted = () => {}, popupSe
         </div>`;
 
     const bindControls = popup => {
+        applySettingsThemeToPopup(popup);
         const root = popup.content.querySelector('#rt-display-groups-manager');
         const list = root?.querySelector('#rt-display-groups-list');
         const editor = root?.querySelector('#rt-display-group-editor');
@@ -233,7 +236,7 @@ export async function openDisplayGroupsManager({ onCommitted = () => {}, popupSe
         renderList();
     };
 
-    await Popup.show.confirm('🗂️ Display Groups', html, {
+    const popupOptions = {
         okButton: 'Done',
         cancelButton: 'Cancel',
         onOpen: bindControls,
@@ -244,6 +247,13 @@ export async function openDisplayGroupsManager({ onCommitted = () => {}, popupSe
         },
         wider: true,
         allowVerticalScrolling: true,
-    });
+    };
+    if (typeof Popup === 'function' && typeof PopupUtils?.BuildTextWithHeader === 'function' && POPUP_TYPE?.CONFIRM != null) {
+        const popup = new Popup(PopupUtils.BuildTextWithHeader('🗂️ Display Groups', html), POPUP_TYPE.CONFIRM, '', popupOptions);
+        applySettingsThemeToPopup(popup);
+        await popup.show();
+    } else {
+        await Popup.show.confirm('🗂️ Display Groups', html, popupOptions);
+    }
     controller.close();
 }

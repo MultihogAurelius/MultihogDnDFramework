@@ -534,6 +534,7 @@ const CARTRIDGE_PAYLOAD_KEYS = [
     'rngToolD20',
     'rngToolD100',
     'rngQueueD20',
+    'allToolsRng',
     'rngQueueD100',
     'use24hTime',
     'useDdMmYyFormat',
@@ -605,7 +606,7 @@ export const CARTRIDGE_PAYLOAD_GROUPS = [
         keys: [
             'systemPromptTemplate', 'modules', 'blockOrder', 'stockPrompts',
             'syspromptModules', 'narrativePacing', 'syspromptSectionOrder', 'customSyspromptLibrary',
-            'rngEnabled', 'diceFunctionTool', 'diceD100Mode',
+            'rngEnabled', 'allToolsRng', 'diceFunctionTool', 'diceD100Mode',
             'rngToolD20', 'rngToolD100', 'rngQueueD20', 'rngQueueD100',
             'use24hTime', 'useDdMmYyFormat',
         ],

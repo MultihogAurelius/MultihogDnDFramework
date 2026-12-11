@@ -5,7 +5,7 @@ import { normalizeLocationPath } from '../../multihog/location-path.js';
 import { findMemoActorId, memoActorSelector } from '../../multihog/memo-actor-identity.js';
 import { captureVisualScan, readScopedVisualCatalog } from '../../multihog/visual-catalog.js';
 import { refreshDatabaseCampaign } from './src/state/sqlite-state-store.js';
-import { getChatIdentity } from '../../chat-state-client.js';
+import { getChatIdentity, getChatViewSignal } from '../../chat-state-client.js';
 import { runImageGeneration } from '../../multihog/image-generation-client.js';
 import { resolveImageSubjectContext } from '../../multihog/visual-subject-client.js';
 import { createVisualReferenceEditor } from '../../multihog/visual-reference-editor.js';
@@ -178,12 +178,18 @@ export async function showPortraitPromptPopup(prompt, entityName, localApply, re
  */
 export async function generatePortraitDirect(prompt, entityName, opts = {}) {
     const context = opts.context || captureImageContext();
+    const viewSignal = getChatViewSignal();
     const source = context.source === 'native' ? 'native' : 'pollinations';
     const externalSignal = opts.signal;
     const allowFallback = opts.allowFallback !== false;
 
     if (source === 'pollinations' && !await ensurePollinationsKey()) throw new Error('Pollinations API key is required');
+    const identity = getChatIdentity();
+    if (context.chatId && (viewSignal.aborted || identity.state !== 'loaded' || identity.chatId !== context.chatId)) {
+        throw Object.assign(new Error('The campaign changed before the image was queued.'), { code: 'CAMPAIGN_CHANGED' });
+    }
     const job = await runImageGeneration({ ...context, source, imageType: context.imageType || 'portrait',
+        ...(context.target ? { expectedChatRevision: identity.revision } : {}),
         ...(opts.preview ? { target: null, expectedVisualRevision: null } : {}), prompt, allowFallback, signal: externalSignal,
         headers: getRequestHeaders() });
     if (context.target && !opts.preview) await refreshDatabaseCampaign(context.chatId);
@@ -726,7 +732,7 @@ export function triggerBackgroundPortraitGeneration(name, refresh, selector = nu
                     applied = true;
                     break;
                 } catch (err) {
-                    if (err?.code !== 'REVISION_CONFLICT' || attempt >= REVISION_CONFLICT_RETRIES) throw err;
+                    if (!['REVISION_CONFLICT', 'CHAT_CHANGED'].includes(err?.code) || attempt >= REVISION_CONFLICT_RETRIES) throw err;
                     await waitForRevisionConflictRetry(err, sourceChatId, assertScanCurrent);
                 }
             }
@@ -1134,7 +1140,7 @@ export function triggerBackgroundLocationGeneration(locationPath, refresh, opts 
                     applied = true;
                     break;
                 } catch (err) {
-                    if (err?.code !== 'REVISION_CONFLICT' || attempt >= REVISION_CONFLICT_RETRIES) throw err;
+                    if (!['REVISION_CONFLICT', 'CHAT_CHANGED'].includes(err?.code) || attempt >= REVISION_CONFLICT_RETRIES) throw err;
                     await waitForRevisionConflictRetry(err, chatId, assertScanCurrent);
                 }
             }

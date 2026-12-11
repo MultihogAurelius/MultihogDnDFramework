@@ -519,6 +519,7 @@ You may be asked to use Markers: ((PLS)), ((B)), ((XB)), ((BDG)), ((HGT)). These
         rngToolD100: false,
 
         rngQueueD20: true,
+        allToolsRng: false,
 
         rngQueueD100: false,
 

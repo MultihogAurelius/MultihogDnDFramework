@@ -40,13 +40,14 @@ export function buildManagedMainPrompt(rawText, values = {}) {
         }
         const tag = key.slice(5);
         if (tag === 'CYOA_mode') return '';
+        if (settings.allToolsRng && ['rng_system', 'combat'].includes(tag)) return transformBaseSectionContent(tag, '', settings);
         const override = findActiveUnlockedBaseOverride(library, tag);
         if (override) return override.enabled && !isBlankSectionContent(override.content) ? override.content : '';
         return isBaseSectionEnabled(tag, settings) ? transformBaseSectionContent(tag, base.get(tag) || '', settings) : '';
     }).filter(Boolean);
     let content = pieces.join('\n\n');
     if (content.includes('{{modulesText}}')) content = content.replace('{{modulesText}}', buildModulesInstructionText(settings));
-    if (!settings.rngEnabled) {
+    if (!settings.rngEnabled && !settings.allToolsRng) {
         content = content.replace(/.*RollTheDice(?:D100)?.*\n?/gi, '')
             .replace(/.*\[RNG_QUEUE(?:_d100)?\s+v[\d.]+[^\]]*\].*\n?/gi, '');
     }

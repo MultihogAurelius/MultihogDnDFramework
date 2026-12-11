@@ -1,8 +1,79 @@
 import { isCombatMemoActive } from './combat-state.js';
 import { findActiveUnlockedBaseOverride } from '../extensions/multihog/src/state/section-enabled.js';
 
+const ALL_TOOLS_DICE_DEFINITIONS = [
+    {
+        'type': 'function',
+        'function': {
+            'name': 'RollTheDice',
+            'description': 'Rolls dice against a target number and returns the result with pass/fail. Use for ALL targeted checks: attacks (dc = target AC), skill checks, saving throws, and percentage / existence checks (1d100, compare lte). Never use for flat untargeted rolls like damage, healing, or initiative (use RollFlat). Each invocation takes ONE formula; issue parallel calls in the same turn for multiple rolls.',
+            'parameters': {
+                'type': 'object',
+                'properties': {
+                    'who': {
+                        'type': 'string',
+                        'description': 'The name of the persona rolling the dice',
+                    },
+                    'for': {
+                        'type': 'string',
+                        'description': 'What is being rolled for, 1-3 words (e.g. \'Longsword attack\', \'Ref save\', \'Stealth check\')',
+                    },
+                    'formula': {
+                        'type': 'string',
+                        'description': 'A SINGLE dice formula, e.g. "1d20+5", "1d100", "2d20kh1+4" (advantage), "2d20kl1+4" (disadvantage), "1d20+1d4+2". Provide EXACTLY ONE formula per call — never comma-join formulas. Issue multiple parallel calls in the same turn for multiple rolls.',
+                    },
+                    'dc': {
+                        'type': 'number',
+                        'description': 'Target number anchored BEFORE rolling. For attacks: target AC. For checks/saves (compare=gte): Difficulty Class (roll >= dc = SUCCESS). For 1d100 percentage/existence checks (compare=lte): trigger % chance (roll <= dc = HIT).',
+                    },
+                    'compare': {
+                        'type': 'string',
+                        'description': 'Optional. "gte" (default for non-d100): roll >= dc = SUCCESS. "lte" (default for 1d100): roll <= dc% = HIT.',
+                    },
+                },
+                'required': [
+                    'who',
+                    'for',
+                    'formula',
+                    'dc',
+                ],
+            },
+        },
+    },
+    {
+        'type': 'function',
+        'function': {
+            'name': 'RollFlat',
+            'description': 'Rolls dice and returns the numeric total with NO target DC. Use ONLY for untargeted rolls: weapon/spell damage, healing, initiative, fall/trap damage, and random durations or quantities. NEVER use for skill checks, saves, attacks, or % checks (use RollTheDice). Each invocation takes ONE formula; issue parallel calls in the same turn alongside RollTheDice when bundling attacks and damage.',
+            'parameters': {
+                'type': 'object',
+                'properties': {
+                    'who': {
+                        'type': 'string',
+                        'description': 'The name of the persona or source rolling the dice',
+                    },
+                    'for': {
+                        'type': 'string',
+                        'description': 'What is being rolled for, 1-3 words (e.g. \'Longsword damage\', \'Initiative\', \'Healing potion\')',
+                    },
+                    'formula': {
+                        'type': 'string',
+                        'description': 'A SINGLE dice formula, e.g. "1d20+2", "1d12+4", "2d8+5", "6d6". Provide EXACTLY ONE formula per call — never comma-join formulas.',
+                    },
+                },
+                'required': [
+                    'who',
+                    'for',
+                    'formula',
+                ],
+            },
+        },
+    },
+];
+
 /** Definitions are frozen with the committed prompt, never toggled by browser events. */
 export function buildDiceToolDefinitions(settings) {
+    if (settings.allToolsRng) return settings.enabled === false ? [] : structuredClone(ALL_TOOLS_DICE_DEFINITIONS);
     const definitions = [];
     const managedCombat = settings.enabled !== false && !settings.paused && !settings.customSysprompt
         && settings.rngEnabled && settings.diceFunctionTool

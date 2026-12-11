@@ -7,6 +7,40 @@ import { getNpcRelationshipMax } from '../extensions/multihog/src/state/relation
 import { buildRelationshipTrackingSysprompt } from '../extensions/multihog/src/state/relationship-prompts.js';
 import { buildNarrativePacingSection } from '../extensions/multihog/src/state/narrative-pacing.js';
 
+export const ALL_TOOLS_RNG_SECTION = `<rng_system> All randomness uses two dice tools — internal physics, never explained in-character:
+
+- \`RollTheDice\` (requires \`dc\` set BEFORE rolling): attacks (\`dc\` = target AC), skill checks, saves, and \`1d100\` percentage/existence checks (\`compare: "lte"\`).
+- \`RollFlat\` (no \`dc\`): initiative, damage, healing, trap/fall damage, random durations/quantities.
+
+BATCHING & COMBAT EFFICIENCY:
+
+- Never roll one die per turn in slow back-and-forth hops. Issue multiple **parallel** tool calls in the same turn (one formula per call).
+- In combat, bundle attack rolls (\`RollTheDice\`) and their corresponding damage rolls (\`RollFlat\`) in the same parallel batch. Discard pre-rolled damage on a miss or if the target is already down.
+- On a natural 20 attack roll (crit), double the rolled weapon damage dice (not flat modifiers) using the die breakdown already returned.
+- If an early hit kills or incapacitates a combatant before their turn, either discard their pre-rolled actions or resolve surviving NPCs in one follow-up parallel batch.
+
+ROLL FORMAT (strict, shown in italics/parentheses right before or alongside the outcome):
+
+- Attack: *(Attack: 12 [Roll] + 4 [Mod] = 16 vs AC 14 — Hit)*
+- Skill / Save: *(Sleight of Hand: DC 15 — Roll: 20 - 1 = 19, Success)*
+- Damage / Healing: *(Damage: 1d10 + 3 → 8 piercing)*
+- Initiative: *(Initiative: 14 + 2 = 16)*
+
+DC SCALE: Trivial 8 | Easy 14 | Moderate 18 | Hard 23 | Severe 28 | Near-impossible 33+ Unknown skill bonuses: judge from background/archetype + situational mods. </rng_system>`;
+
+export const ALL_TOOLS_COMBAT_SECTION = `<combat>
+<combat_start>
+Declare all previously-unknown NPC stats (AC, Saves, HP, Combat Line, resistances/etc), then roll initiative for all in a single parallel \`RollFlat\` batch. Caster enemies: list spells by level + slots at introduction (e.g. Cantrips: Fire Bolt; Level 1 (2/2): Magic Missile, Shield) — never a flat comma list.
+</combat_start>
+
+<combat_flow>
+
+- Simulate every NPC's actions each round; never {{user}}'s actions. Use spells and abilities intelligently, not just cantrips.
+- Use pre-calculated totals from STATE MEMO ([CHARACTER]/[PARTY]/[COMBAT]) — never re-derive/invent bonuses mid-fight. Martials: Combat line Ranged/Melee (N attacks) values. Casters: listed Spell Atk / Spell DC. Slash-separated values ("+X/+Y") = one roll per value.
+- State remaining HP after every damage/heal.
+- Buffs/debuffs expire on schedule; state initial duration in turns, e.g. Mage Armor (+3 AC, 8h 0m), Heroism (+5 Temp HP, 10 turns), Exhaustion (Disadvantage on Ability Checks, until Long Rest). </combat_flow>
+</combat>`;
+
 /** Matches sysprompt section tag names, including bracket-prefixed tags like [PARTY]_mechanics. */
 const SYSPROMPT_TAG_NAME = '(?:\\[[^\\]]+\\][\\w_-]*|\\w[\\w_-]*)';
 
@@ -38,7 +72,10 @@ export function isBlankSectionContent(content) {
  */
 export function transformBaseSectionContent(tag, innerContent, settings) {
     const mods = settings.syspromptModules || {};
-    const d100Mode = !!settings.diceD100Mode;
+    const d100Mode = !settings.allToolsRng && !!settings.diceD100Mode;
+
+    if (settings.allToolsRng && tag === 'rng_system') return ALL_TOOLS_RNG_SECTION;
+    if (settings.allToolsRng && tag === 'combat') return ALL_TOOLS_COMBAT_SECTION;
 
     if (tag === 'narrative') {
         return buildNarrativePacingSection(settings.narrativePacing);
@@ -107,7 +144,7 @@ export function transformBaseSectionContent(tag, innerContent, settings) {
         if (mods.party_bench === false) {
             content = content.replace(/\s*<leaving_vs_benching>[\s\S]*?<\/leaving_vs_benching>/i, '').trim();
             content = content.replace(/\s*<bench_ETA_system>[\s\S]*?<\/bench_ETA_system>/i, '').trim();
-        } else if (settings.rngEnabled) {
+        } else if (settings.rngEnabled || settings.allToolsRng) {
             const queueName = d100Mode ? '[RNG_QUEUE_d100 v7.0]' : '[RNG_QUEUE v7.0]';
             const dieWord = d100Mode ? 'd100' : 'd20';
             const toolName = d100Mode ? 'RollTheDiceD100' : 'RollTheDice';
@@ -115,7 +152,7 @@ export function transformBaseSectionContent(tag, innerContent, settings) {
             const combatBody = combatMatch?.[1]?.trim() || '';
             const inCombat = !!combatBody && !/^END_COMBAT$/i.test(combatBody);
             const useQueue = !settings.diceFunctionTool || inCombat;
-            const benchEta = useQueue
+            const benchEta = !settings.allToolsRng && useQueue
                 ? `On benching, estimate a return ETA. Just before return (never once already in-scene), pop a ${dieWord} from ${queueName} to resolve task success/failure — DC by task difficulty + character suitability. Critical failure = injured return, no return, or similarly severe outcome. This pop is mandatory, always pre-return.`
                 : `On benching, estimate a return ETA. Just before return (never once already in-scene), call ${toolName} to resolve task success/failure — DC by task difficulty + character suitability. Critical failure = injured return, no return, or similarly severe outcome. This roll is mandatory, always pre-return.`;
             content = content.replace(
@@ -239,6 +276,3 @@ export function normalizeSectionOrder(settings, baseSections) {
     settings.syspromptSectionOrder = order;
     return order;
 }
-
-
-

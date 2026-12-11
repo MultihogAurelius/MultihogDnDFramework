@@ -1,10 +1,13 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
-const services = vi.hoisted(() => ({ settings: {}, chatId: '', entries: {}, blocks: {}, resolve: vi.fn(), read: vi.fn(), image: vi.fn(), refresh: vi.fn(), popup: vi.fn() }));
+const services = vi.hoisted(() => ({ settings: {}, chatId: '', revision: 1, entries: {}, blocks: {}, resolve: vi.fn(), read: vi.fn(), image: vi.fn(), refresh: vi.fn(), popup: vi.fn() }));
 vi.mock('../../../../script.js', () => ({ getRequestHeaders: () => ({}) }));
 vi.mock('../../../popup.js', () => ({ callGenericPopup: services.popup, POPUP_TYPE: { CONFIRM: 2, CROP: 5 } }));
 vi.mock('../state-manager.js', () => ({ getSettings: () => services.settings, getActiveChatId: () => services.chatId }));
 vi.mock('../../../multihog/visual-state.js', () => ({ readVisualState: () => services.settings, readVisualChatId: () => services.chatId }));
-vi.mock('../../../chat-state-client.js', () => ({ getChatIdentity: () => ({ state: 'loaded', chatId: services.chatId, revision: 1 }) }));
+vi.mock('../../../chat-state-client.js', () => ({
+    getChatIdentity: () => ({ state: 'loaded', chatId: services.chatId, revision: services.revision }),
+    getChatViewSignal: () => new AbortController().signal,
+}));
 vi.mock('../../../multihog/visual-catalog.js', () => ({ captureVisualScan: () => {
     const chatId = services.chatId;
     return () => {
@@ -29,6 +32,7 @@ describe('automatic art scheduling from scoped catalog identities', () => {
     const npc = (id, label) => ({ id, label, selector: { kind: 'npc', entryId: id } });
     const location = (id, label) => ({ id, label, selector: { kind: 'location', entryId: id } });
     beforeEach(() => {
+        services.revision = 1;
         vi.resetAllMocks();
         services.blocks = {};
         services.chatId = `scan-${++sequence}`;
@@ -238,14 +242,19 @@ describe('automatic art scheduling from scoped catalog identities', () => {
             services.resolve.mockResolvedValueOnce(firstCtx).mockResolvedValueOnce(secondCtx);
             generateVisualPrompt
                 .mockRejectedValueOnce(Object.assign(new Error('The portrait editor context changed.'), { code: 'REVISION_CONFLICT' }))
-                .mockResolvedValueOnce('Dwarf warrior portrait');
+                .mockImplementationOnce(async () => {
+                    services.revision = 4;
+                    return 'Dwarf warrior portrait';
+                });
             services.image.mockResolvedValue({ output: { reference: 'managed-portrait' } });
 
             triggerBackgroundPortraitGeneration('Zephyrus', refresh, { kind: 'player' });
             await vi.advanceTimersByTimeAsync(200);
             expect(services.resolve).toHaveBeenCalledTimes(2);
             expect(generateVisualPrompt).toHaveBeenCalledTimes(2);
-            expect(services.image).toHaveBeenCalledWith(expect.objectContaining({ expectedChatRevision: 3, prompt: 'Dwarf warrior portrait' }));
+            expect(services.image).toHaveBeenCalledWith(expect.objectContaining({
+                expectedChatRevision: 4, expectedVisualRevision: 0, target: secondCtx.target, prompt: 'Dwarf warrior portrait',
+            }));
             expect(globalThis.toastr.error).not.toHaveBeenCalled();
             expect(refresh).toHaveBeenCalledOnce();
         } finally {

@@ -48,6 +48,16 @@ describe('typed portrait previews', () => {
         await expect(generateVisualPrompt('npc', 'Sera', services.context)).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
         expect(services.run).toHaveBeenCalledTimes(1);
     });
+    it('keeps a validated prompt when a story turn saves during generation', async () => {
+        services.assert.mockImplementation(() => {
+            if (services.identity.revision !== 3) throw new Error('The editor context changed.');
+        });
+        services.run.mockImplementationOnce(async () => {
+            services.identity.revision++;
+            return { output: { prompt: 'A captain in blue.' } };
+        });
+        await expect(generateVisualPrompt('npc', 'Sera', services.context)).resolves.toBe('A captain in blue.');
+    });
     it('failed jobs and missing validated output never fall back to raw content', async () => {
         services.run.mockRejectedValueOnce(new Error('Output truncated'));
         await expect(generateVisualPrompt('npc', 'Sera', services.context)).rejects.toThrow('Output truncated');

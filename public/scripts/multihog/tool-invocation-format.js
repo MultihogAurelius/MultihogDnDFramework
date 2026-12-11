@@ -57,8 +57,10 @@ export function resolveToolDisplayName(name, promptSnapshot = null) {
         const required = schema?.function?.parameters?.required;
         const legacyFromSchema = Array.isArray(required) && !required.includes('dc');
         const legacyFromConfig = promptSnapshot?.components?.['global-config']?.value?.legacyDiceNaming === true;
-        return legacyFromSchema || legacyFromConfig ? 'Dice Roll' : 'Dice Roll (with DC)';
+        const allTools = promptSnapshot?.diceTools?.some?.(item => item?.function?.name === 'RollFlat');
+        return (legacyFromSchema || (legacyFromConfig && !allTools)) ? 'Dice Roll' : 'Dice Roll (with DC)';
     }
+    if (name === 'RollFlat') return 'Dice Roll (flat)';
     if (name === 'RollTheDiceD100') return 'Dice Roll d100 (with DC)';
     if (name === 'CreateAreaMap') return 'Map Architect';
     return String(name || '');

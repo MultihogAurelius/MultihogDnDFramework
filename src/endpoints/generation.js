@@ -204,6 +204,10 @@ router.post('/:runId/abort', (request, response) => {
             ...contract,
             ...(request.body?.cancelPostTurn === true ? { cancelPostTurn: true } : {}),
         });
+        if (result.aborted && result.run.selectedVariantId) {
+            try { getChatStateRepository(request.user.directories).reconcileProjections(); }
+            catch { /* The committed reply remains authoritative and its projection stays dirty. */ }
+        }
         response.json(publicActionResult(request, result));
     }
     catch (error) { sendError(response, error); }

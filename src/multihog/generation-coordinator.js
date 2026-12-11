@@ -223,11 +223,12 @@ export class GenerationCoordinator {
 
     #launchJob(job, execute, label, fallbackCode) {
         const controller = new AbortController();
-        const execution = this.#runModeledAgent(job, execute, label, fallbackCode, controller);
-        this.inFlight.set(job.id, { execution, controller, runId: job.runId, type: job.kind });
+        const active = { controller, runId: job.runId, type: job.kind, job, readPendingDraft: null, execution: null };
+        this.inFlight.set(job.id, active);
+        active.execution = this.#runModeledAgent(job, execute, label, fallbackCode, controller, active);
     }
 
-    async #runModeledAgent(job, execute, label, fallbackCode, controller) {
+    async #runModeledAgent(job, execute, label, fallbackCode, controller, active) {
         const upstream = this.provider;
         const recordAccounting = event => this.repository.recordProviderAccounting({
             kind: 'generation', runId: job.runId, jobId: job.id, leaseToken: job.leaseToken,
@@ -269,6 +270,7 @@ export class GenerationCoordinator {
                 readSecret: this.readSecret,
                 tools: this.tools,
                 testHooks: this.testHooks,
+                registerPendingDraft: read => { active.readPendingDraft = read; },
                 signal,
             });
         } catch (error) {
@@ -372,7 +374,12 @@ export class GenerationCoordinator {
     }
 
     abortGeneration(runId, options) {
-        const result = this.repository.abortGeneration(runId, options);
+        const narrator = [...this.inFlight.values()].find(value => value.runId === runId && value.type === NARRATOR_JOB_KIND);
+        const pending = narrator?.readPendingDraft?.();
+        const result = this.repository.abortGeneration(runId, {
+            ...options,
+            pendingDraft: pending ? { ...pending, jobId: narrator.job.id, leaseToken: narrator.job.leaseToken } : null,
+        });
         // Do not cancel anything until the repository accepts the abort. A
         // finalized Narrator's required post-turn work cannot be skipped here.
         for (const value of this.inFlight.values()) {

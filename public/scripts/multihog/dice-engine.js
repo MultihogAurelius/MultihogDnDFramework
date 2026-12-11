@@ -30,7 +30,7 @@ export function secureRollDie(sides) {
     return (buffer[0] % sides) + 1;
 }
 
-export function rollDiceFormula(value, { defaultFormula = '1d20', rollDie = secureRollDie } = {}) {
+export function rollDiceFormula(value, { defaultFormula = '1d20', rollDie = secureRollDie, breakdown = false } = {}) {
     if (!parseDiceFormula(defaultFormula)) throw new TypeError('Invalid default dice formula.');
     const requested = typeof value === 'string' ? value.trim() : defaultFormula;
     // Recover the first valid comma-separated formula, without rolling discarded candidates.
@@ -39,9 +39,15 @@ export function rollDiceFormula(value, { defaultFormula = '1d20', rollDie = secu
     const invalidFormula = formula ? undefined : requested;
     formula ||= defaultFormula;
     const rolls = [];
+    const groups = [];
+    let modifier = 0;
     let total = 0;
     for (const term of parseDiceFormula(formula)) {
-        if (term.constant !== undefined) { total += term.sign * term.constant; continue; }
+        if (term.constant !== undefined) {
+            modifier += term.sign * term.constant;
+            total += term.sign * term.constant;
+            continue;
+        }
         const group = Array.from({ length: term.count }, () => {
             const result = rollDie(term.sides);
             if (!Number.isInteger(result) || result < 1 || result > term.sides) throw new RangeError('Invalid random die result.');
@@ -55,7 +61,12 @@ export function rollDiceFormula(value, { defaultFormula = '1d20', rollDie = secu
                 ? (term.op === 'kl' ? group.slice(0, term.keep) : group.slice(-term.keep))
                 : (term.op === 'dh' ? group.slice(0, Math.max(0, term.count - term.keep)) : group.slice(term.keep));
         }
+        if (breakdown) {
+            const dropped = [...group];
+            for (const result of kept) dropped.splice(dropped.indexOf(result), 1);
+            groups.push({ sides: term.sides, sign: term.sign, kept, dropped });
+        }
         total += term.sign * kept.reduce((sum, n) => sum + n, 0);
     }
-    return { total: String(total), rolls, formula, ...(invalidFormula !== undefined ? { invalidFormula } : {}) };
+    return { total: String(total), rolls, formula, ...(breakdown ? { modifier, groups } : {}), ...(invalidFormula !== undefined ? { invalidFormula } : {}) };
 }

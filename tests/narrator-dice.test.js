@@ -66,6 +66,22 @@ test('dice definitions are frozen with the prompt and server execution needs no 
     expect(chats.getChat(chat.chatId).messages.at(-1).mes).toBe('The lock opens.');
 });
 
+test('the frozen All Tools pair executes targeted and flat rolls through the durable tool pipeline', () => {
+    configure({ allToolsRng: true });
+    queue();
+    const snapshot = repository.getGenerationRun(queued.runId).promptSnapshot;
+    expect(snapshot.diceTools.map(d => d.function.name)).toEqual(['RollTheDice', 'RollFlat']);
+    expect(snapshot.rng).toEqual({});
+    const flat = { id: 'flat-one', name: 'RollFlat', arguments: JSON.stringify({ who: 'Sera', for: 'damage', formula: '2d6+3' }) };
+    const rollDie = jest.fn().mockReturnValueOnce(5).mockReturnValueOnce(6);
+    const executeFlat = toolRequest(flat, rollDie);
+    const flatResult = executeFlat();
+    expect(JSON.parse(flatResult)).toMatchObject({ rolls: [5, 6], modifier: 3, total: 14 });
+    expect(executeFlat()).toBe(flatResult);
+    expect(rollDie).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(toolRequest(call, () => 12)())).toMatchObject({ rolls: [12], modifier: 3, total: 15, dc: 15, outcome: 'SUCCESS' });
+});
+
 test('lost acknowledgement, retry and restart return the same committed random answer', () => {
     queue(); const random = jest.fn(() => 18);
     repository.testHooks.afterCommit = () => { throw new Error('lost dice acknowledgement'); };

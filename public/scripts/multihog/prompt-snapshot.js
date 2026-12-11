@@ -22,6 +22,7 @@ import {
 } from '../extensions/multihog/src/state/section-enabled.js';
 import { MULTIHOG_COMPONENTS } from './schema-registry.js';
 import { resolvePromptSettings } from './managed-main.js';
+import { ALL_TOOLS_COMBAT_SECTION, ALL_TOOLS_RNG_SECTION } from './prompt-sections.js';
 import { RNG_DEFAULTS } from './rng-configuration-contract.js';
 import { scenarioContext } from './scenario-context.js';
 import { LEGACY_PROMPT_IDS, legacyPromptContributions } from './sillytavern-legacy-prompts.js';
@@ -270,9 +271,18 @@ function footerReminder(settings, snapshot) {
 function managedMain(snapshot, settings) {
     // An intentionally empty managed slot must not resurrect native/preset text.
     if (typeof snapshot.managedMain === 'string') return snapshot.managedMain;
-    return text(asObject(asObject(snapshot.profile).config).systemPrompt)
+    let content = text(asObject(asObject(snapshot.profile).config).systemPrompt)
         || text(snapshot.promptManager?.main)
         || (settings.customSysprompt ? text(settings.customSyspromptText) : '');
+    if (settings.allToolsRng) {
+        for (const [pattern, section] of [
+            [/<rng_system>[\s\S]*?<\/rng_system>/i, ALL_TOOLS_RNG_SECTION],
+            [/<combat>[\s\S]*?<\/combat>|(?:<combat_start>[\s\S]*?<\/combat_start>\s*)?<combat_flow>[\s\S]*?<\/combat_flow>/i, ALL_TOOLS_COMBAT_SECTION],
+        ]) {
+            content = pattern.test(content) ? content.replace(pattern, () => section) : [content, section].filter(Boolean).join('\n\n');
+        }
+    }
+    return content;
 }
 
 /**
@@ -321,7 +331,7 @@ export function composePromptContributions(snapshot, options = {}) {
         if (isCyoaEnabled(cyoa)) add('cyoa', buildCyoaModeBlock(cyoa.cyoaConfig));
     }
     const rng = {};
-    if (enabled && settings.rngEnabled && (!settings.diceFunctionTool || isCombatActive(memo))) {
+    if (enabled && !settings.allToolsRng && settings.rngEnabled && (!settings.diceFunctionTool || isCombatActive(memo))) {
         const rngParts = [];
         const frozen = asObject(source.rng);
         if (settings.rngQueueD20 !== false) {

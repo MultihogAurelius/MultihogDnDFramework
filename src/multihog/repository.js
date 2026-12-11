@@ -21,6 +21,7 @@ import { EVOLUTION_SANDBOX_COMPONENTS, inspectEditableMap, prepareEvolutionSandb
 import { inspectWorldHistory, prepareWorldHistoryPurge, worldHistoryToken } from './world-history.js';
 import { captureEvolutionLeaves, recordEvolutionHistory, listEvolutionHistory, prepareEvolutionHistory } from './evolution-history.js';
 import { commitGenerationMutation } from './generation-transaction.js';
+import { commitNarratorMessage } from '../chat-state/message-store.js';
 import { getJobGenerationRun } from './derived-rebuild.js';
 import { isSelectedVariantForChat, recordComponentEffect, recordLoreEffect } from './variant-effects.js';
 import { sanitizeScopeState, writeScopeStateWithinTransaction } from '../lorebooks/scope-state.js';
@@ -3127,7 +3128,8 @@ export class MultihogRepository {
         } });
     }
 
-    abortGeneration(runId, { expectedRevision, mutationId = `generation-abort:${crypto.randomUUID()}`, cancelPostTurn = false } = {}) {
+    abortGeneration(runId, { expectedRevision, mutationId = `generation-abort:${crypto.randomUUID()}`,
+        cancelPostTurn = false, pendingDraft = null } = {}) {
         const now = Date.now();
         const allowPostTurn = cancelPostTurn === true;
         const result = commitGenerationMutation(this, {
@@ -3136,13 +3138,17 @@ export class MultihogRepository {
                 ...(allowPostTurn ? { cancelPostTurn: true } : {}) }, apply: () => {
                 const run = this.getGenerationRun(runId);
                 this.#assertGenerationActionRevision(run, expectedRevision);
-                return this.#abortGenerationWithinTransaction(run, mutationId, now, { cancelPostTurn: allowPostTurn });
+                return this.#abortGenerationWithinTransaction(run, mutationId, now, {
+                    cancelPostTurn: allowPostTurn, preserveReply: true, pendingDraft,
+                });
             } });
         return { ...result, run: this.getGenerationRun(runId) };
     }
 
     /** Caller owns BEGIN IMMEDIATE, receipts and recovery; never opens a nested transaction. */
-    #abortGenerationWithinTransaction(run, mutationId, now, { cancelPostTurn = false } = {}) {
+    #abortGenerationWithinTransaction(run, mutationId, now, {
+        cancelPostTurn = false, preserveReply = false, pendingDraft = null,
+    } = {}) {
         const runId = run.id;
         if (run.mode !== 'manual' && run.mode !== 'rebuild' && !cancelPostTurn && run.selectedVariantId
             && run.jobs.some(job => job.required && !['succeeded', 'waived', 'cancelled'].includes(job.status))) {
@@ -3152,16 +3158,50 @@ export class MultihogRepository {
         const result = this.database.prepare(`UPDATE multihog_generation_runs SET status = 'aborted', updated_at = ?
         WHERE id = ? AND status IN ('queued', 'streaming', 'awaiting_client_tool', 'barrier_failed')`).run(now, runId);
         if (result.changes && !run.selectedVariantId) releaseAbortedNarratorToolEffects(this.database, runId);
+        if (result.changes && preserveReply && run.draftId) this.#saveInterruptedNarratorReply(run, now, pendingDraft);
         this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'cancelled', lease_token = NULL,
         lease_expires_at = NULL, updated_at = ?, completed_at = ? WHERE run_id = ?
         AND status IN ('queued', 'running', 'waiting_retry', 'awaiting_client_tool', 'failed')`).run(now, now, runId);
-        const draft = this.database.prepare('SELECT draft_id FROM multihog_generation_runs WHERE id = ?').get(runId);
-        if (draft?.draft_id) {
-            this.database.prepare('DELETE FROM chat_stream_drafts WHERE draft_id = ?').run(draft.draft_id);
+        if (run.draftId) {
+            this.database.prepare('DELETE FROM chat_stream_drafts WHERE draft_id = ?').run(run.draftId);
+            this.database.prepare('UPDATE multihog_generation_runs SET draft_id = NULL WHERE id = ?').run(runId);
         }
         if (result.changes) this.#recordRunLifecycle(runId, 'generation:failed', mutationId, { status: 'aborted' }, now);
         this.#maintainGenerationHistoryWithinTransaction(now, runId);
         return { aborted: Boolean(result.changes) };
+    }
+
+    #saveInterruptedNarratorReply(run, now, pendingDraft) {
+        const draft = this.database.prepare('SELECT * FROM chat_stream_drafts WHERE draft_id = ?').get(run.draftId);
+        if (!draft || run.selectedVariantId) return;
+        const checkpoint = parse(draft.payload_json, {});
+        const hasPendingText = pendingDraft?.revision === Number(draft.draft_revision)
+            && String(pendingDraft.payload.mes || '').startsWith(String(checkpoint.mes || ''))
+            && this.database.prepare(`SELECT 1 FROM multihog_generation_jobs WHERE id = ? AND run_id = ?
+                AND kind = 'narrator' AND status = 'running' AND lease_token = ? AND lease_expires_at > ?`)
+                .get(pendingDraft.jobId, run.id, pendingDraft.leaseToken, now);
+        if (!hasPendingText && Number(draft.draft_revision) === 1) return;
+        const { interruptMessages, ...payload } = hasPendingText ? pendingDraft.payload : checkpoint;
+        const snapshot = run.promptSnapshot;
+        const prefix = draft.mode === 'continue'
+            ? String(snapshot.continuationPrefix
+                ?? snapshot.chat?.messages?.find(message => message.id === snapshot.targetMessageId)?.payload?.mes ?? '')
+            : '';
+        const text = String(payload.mes || '');
+        if (!text.slice(prefix.length).trim()) return;
+        const chat = this.database.prepare('SELECT id, revision FROM chats WHERE id = ? AND deleted_at IS NULL').get(run.chatId);
+        if (!chat || Number(chat.revision) !== Number(draft.base_chat_revision)) {
+            throw new MultihogStateError('The chat changed during Narrator generation.', 'REVISION_CONFLICT', 409);
+        }
+        payload.extra = { ...payload.extra, streaming: false };
+        payload.gen_finished = now;
+        const { variantId } = commitNarratorMessage(this.database, {
+            runId: run.id, chat, messageId: run.assistantMessageId, mode: draft.mode, payload,
+            interrupts: Array.isArray(interruptMessages) ? interruptMessages : [], now,
+        });
+        this.database.prepare('UPDATE multihog_generation_runs SET selected_variant_id = ? WHERE id = ?').run(variantId, run.id);
+        this.database.prepare('UPDATE chats SET revision = revision + 1, projection_dirty = 1, updated_at = ? WHERE id = ?')
+            .run(now, chat.id);
     }
 
     pruneVariantEffects() {

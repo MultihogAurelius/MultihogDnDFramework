@@ -47,6 +47,7 @@ export const CHAT_SETUP_KEYS = Object.freeze([
     'rngToolD20',
     'rngToolD100',
     'rngQueueD20',
+    'allToolsRng',
     'rngQueueD100',
 
     // State Tracker model and stock modules

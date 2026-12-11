@@ -2118,7 +2118,7 @@ function renderChatStartControls(signal) {
 
     renderSelection();
     panel.append(
-        $('<p>').text(t`When you’re ready with your initial scenario, press Start or alternatively just write “Begin” or similar in the text box at the bottom. Choosing a scenario is optional; the AI can improvise based on your character sheet.`),
+        $('<p>').text(t`When you’re ready with your character and initial scenario, press Start. Or alternatively just write “Begin” or similar in the text box at the bottom. Choosing a scenario is optional; the AI can improvise based on your character sheet.`),
         $('<div>', { class: 'flex-container justifyCenter' }).append(choose, start),
     );
     chatElement.prepend(panel);

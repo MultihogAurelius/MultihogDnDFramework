@@ -71,12 +71,15 @@ test('Control Room HTTP actions acknowledge once and reject a stale review witho
         const cyoaInput = { chatId: chat.chatId, expectedChatRevision: chat.revision,
             expectedGlobalRevision: repo.getComponent('global', 'current', 'global-config').revision,
             expectedCampaignRevision: repo.getComponent('campaign', chat.chatId, 'campaign-config').revision,
-            mutationId: 'cyoa-http', operation: { type: 'settings', values: { buttonColor: '#112233', useXmlTag: false } } };
+            mutationId: 'cyoa-http', operation: { type: 'settings', values: {
+                buttonColor: '#112233', mechColor: '#223344', mechBgColor: '#445566', mechBgOpacity: 0.45, useXmlTag: false,
+            } } };
         const cyoa = await post(cyoaInput, 'cyoa/commit'); expect(cyoa.status).toBe(200);
         expect(await post(cyoaInput, 'cyoa/commit')).toEqual(cyoa);
         expect((await post({ ...cyoaInput, mutationId: 'cyoa-stale' }, 'cyoa/commit')).status).toBe(409);
         expect((await post({ ...cyoaInput, mutationId: 'cyoa-invalid', operation: { type: 'settings', values: { presets: {} } } }, 'cyoa/commit')).status).toBe(400);
-        expect(repo.getComponent('global', 'current', 'global-config').value.cyoaVisualConfig.buttonColor).toBe('#112233');
+        expect(repo.getComponent('global', 'current', 'global-config').value.cyoaVisualConfig)
+            .toMatchObject({ buttonColor: '#112233', mechColor: '#223344', mechBgColor: '#445566', mechBgOpacity: 0.45 });
         expect(repo.getComponent('campaign', chat.chatId, 'campaign-config').value.cyoaConfig.useXmlTag).toBe(false);
         const themeInput = { ...cyoaInput, expectedGlobalRevision: repo.getComponent('global', 'current', 'global-config').revision,
             expectedCampaignRevision: repo.getComponent('campaign', chat.chatId, 'campaign-config').revision,

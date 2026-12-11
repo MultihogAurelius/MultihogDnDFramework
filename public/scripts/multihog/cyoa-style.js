@@ -43,7 +43,7 @@ export function readCyoaStyleSettings(cfg) {
         borderHover,
         choiceAccent,
         mechColor: mechHex,
-        mechBg: cyoaHexToRgba(mechHex, cfg?.mechBgOpacity ?? 0.14),
+        mechBg: cyoaHexToRgba(parseCyoaHexColor(cfg?.mechBgColor, mechHex), cfg?.mechBgOpacity ?? 0.14),
         dcColor: parseCyoaHexColor(cfg?.dcColor, '#ff9f6b'),
         modColor: parseCyoaHexColor(cfg?.modColor, '#9fd4ff'),
         tagColor: parseCyoaHexColor(cfg?.tagColor, '#c9b0ff'),

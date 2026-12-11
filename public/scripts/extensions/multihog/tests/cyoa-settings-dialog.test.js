@@ -64,4 +64,42 @@ describe('direct CYOA settings dialog', () => {
         expect(await fixture.popup.onClosing({ result: 0 })).toBe(true);
         expect(fixture.editor.commit).not.toHaveBeenCalled();
     });
+
+    it('saves only appearance from General & Visuals with separate mechanics colors', async () => {
+        const query = fixture.dlg.querySelector;
+        const swatches = {
+            '#cyoa-mech-color': { value: '#112233' },
+            '#cyoa-mech-bg-color': { value: '#445566' },
+        };
+        fixture.dlg.querySelector = selector => swatches[selector] ?? query(selector);
+        fixture.editor.read = () => ({ mechColor: '#112233' });
+        await showCyoaSettingsPopup({ visualsOnly: true });
+
+        expect(fixture.popup.html).not.toContain('id="cyoa-prompt-textarea"');
+        expect(fixture.popup.html).toContain('id="cyoa-mech-bg-color" value="#112233"');
+        expect(await fixture.popup.onClosing({ result: 1 })).toBe(true);
+        const [operation] = fixture.editor.commit.mock.calls[0];
+        expect(operation.values).toMatchObject({ mechColor: '#112233', mechBgColor: '#445566' });
+        expect(operation.values).not.toHaveProperty('slots');
+        expect(operation.values).not.toHaveProperty('customPromptText');
+    });
+
+    it('sends the legacy mechanics background only when a mechanics color changes', async () => {
+        const query = fixture.dlg.querySelector;
+        const text = { value: '#112233' };
+        fixture.dlg.querySelector = selector => {
+            if (selector === '#cyoa-mech-color') return text;
+            if (selector === '#cyoa-mech-bg-color') return { value: '#112233' };
+            return query(selector);
+        };
+        fixture.editor.read = () => ({ mechColor: '#112233' });
+        await showCyoaSettingsPopup({ visualsOnly: true });
+
+        expect(await fixture.popup.onClosing({ result: 1 })).toBe(true);
+        expect(fixture.editor.commit.mock.calls[0][0].values).not.toHaveProperty('mechBgColor');
+        text.value = '#445566';
+        expect(await fixture.popup.onClosing({ result: 1 })).toBe(true);
+        expect(fixture.editor.commit.mock.calls[1][0].values)
+            .toMatchObject({ mechColor: '#445566', mechBgColor: '#112233' });
+    });
 });

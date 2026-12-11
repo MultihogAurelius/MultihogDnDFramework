@@ -16,7 +16,7 @@ export { loadDetached, saveDetached } from '../../multihog/detached-panel-state.
 
 const DEFAULT_HP_COLOR = '#00ffaa';
 const HP_MARKERS = new Set(['HP', 'HPB', 'HPBAR']);
-const DEFAULT_XP_COLOR = 'linear-gradient(90deg, #0088ff, #00d4ff)';
+const DEFAULT_XP_COLOR = 'linear-gradient(90deg, #f39c12, #e67e22)';
 const BUY_ME_A_COFFEE_ICON = new URL('./src/ui/buy_me_a_coffee-63ed78263f6e.svg', import.meta.url).href;
 
 /** CSS tint for any browser-supported solid color token (named or hexadecimal). */
@@ -1617,7 +1617,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                         const max = Number(maxRaw.replace(/,/g, ''));
                         const pct = Math.max(0, Math.min(100, (cur / max) * 100));
                         const barId = 'XP::XP';
-                        const barBg = getBarBackground(barId, 'linear-gradient(90deg, #f39c12, #e67e22)', pct);
+                        const barBg = getBarBackground(barId, DEFAULT_XP_COLOR, pct);
 
                         const showAsPct = getBarShowAsPercentage(barId);
                         const dispCur = showAsPct ? Math.round(pct) : curRaw;
@@ -1640,7 +1640,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                         const pct = Math.max(0, Math.min(100, (cur / max) * 100));
                         const levelHtml = level ? `<span>Level ${level}</span>` : '';
                         const barId = 'XP::XP';
-                        const barBg = getBarBackground(barId, 'linear-gradient(90deg, #f39c12, #e67e22)', pct);
+                        const barBg = getBarBackground(barId, DEFAULT_XP_COLOR, pct);
 
                         const showAsPct = getBarShowAsPercentage(barId);
                         const dispCur = showAsPct ? Math.round(pct) : curRaw;

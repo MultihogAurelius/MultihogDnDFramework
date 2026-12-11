@@ -44,8 +44,8 @@ describe('XP gain animation', () => {
         expect(styles).toContain('.rt-bottom-xp-content .rt-xp-gain-floater');
         expect(styles).toContain('@keyframes rt-xp-bottom-gain-fade');
         expect(styles).toContain('#rt-bottom-xp-bar .rt-xp-bar-wrap[data-recolor-id]');
-        expect(styles).toContain('color: #29b6ff;');
-        expect(styles).toContain('0 0 7px rgba(0, 180, 255, 0.65)');
+        expect(styles).toContain('color: #f39c12;');
+        expect(styles).toContain('0 0 7px rgba(243, 156, 18, 0.65)');
         expect(styles).toContain('var(--rt-xp-trickle-duration, 2640ms)');
     });
 

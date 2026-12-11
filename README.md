@@ -46,6 +46,7 @@ Together they solve the four core problems of LLM tabletop RP: the AI forgetting
 
 ## Highlights
 
+- **Full Mobile support**: Continue on your phone where you left off on desktop.
 - **AI-powered effortless creation**: generate entire game systems effortlessly from plain language prompts. AI handles it all.
 - **Automatic spell slot tracking**: via 🔵 pips in the UI; never worry about remembering how many you have left.
 - **Buff/debuff temporal decay**: via [TIME] delta tracking; statuses expire automatically over time based on time elapsed.

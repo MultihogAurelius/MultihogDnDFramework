@@ -15,6 +15,7 @@ export { loadDetached, saveDetached } from '../../multihog/detached-panel-state.
 // No live DOM mutations. All functions return strings or void (localStorage).
 
 const DEFAULT_HP_COLOR = '#00ffaa';
+const HP_MARKERS = new Set(['HP', 'HPB', 'HPBAR']);
 const DEFAULT_XP_COLOR = 'linear-gradient(90deg, #0088ff, #00d4ff)';
 const BUY_ME_A_COFFEE_ICON = new URL('./src/ui/buy_me_a_coffee-63ed78263f6e.svg', import.meta.url).href;
 
@@ -36,6 +37,13 @@ function makeBarAnimationData(barId, current, max, kind = 'linear', animateOverr
     if (!barId || !Number.isFinite(current) || !Number.isFinite(max) || max <= 0) return '';
     const animate = animateOverride === null ? getBarAnimateChanges(barId) : !!animateOverride;
     return ` data-rt-bar-id="${escapeHtml(barId)}" data-rt-bar-current="${current}" data-rt-bar-max="${max}" data-rt-bar-kind="${kind}" data-rt-bar-animate="${animate}"`;
+}
+
+function animateHealthOrCustomBar(barId, customMarker) {
+    if (customMarker) {
+        return getBarAnimateChanges(barId) || readRendererConfiguration(['animateAllCustomBarChanges']).animateAllCustomBarChanges;
+    }
+    return readRendererConfiguration(['animateHpBarChanges']).animateHpBarChanges && getBarAnimateChanges(barId, true);
 }
 
 export { getTimeOfDayInfo, renderDayNightBadge } from './src/features/day-night.js';
@@ -171,7 +179,7 @@ export { getTimeOfDayInfo, renderDayNightBadge } from './src/features/day-night.
 
                     return `<div class="rt-entity-sub-line" style="gap:6px;">
                         ${labelHtml}
-                        <div class="rt-hp-bar-wrap"${recolorData}${makeBarAnimationData(barId, cur, max, 'linear', getBarAnimateChanges(barId) || (options.customMarker && !!readRendererConfiguration(['animateAllCustomBarChanges']).animateAllCustomBarChanges))} style="flex:1; position:relative; height:14px; border-radius:4px; overflow:hidden; background:rgba(255,255,255,0.1);">
+                        <div class="rt-hp-bar-wrap"${recolorData}${options.customMarker ? '' : ' data-rt-health-bar'}${makeBarAnimationData(barId, cur, max, 'linear', animateHealthOrCustomBar(barId, options.customMarker))} style="flex:1; position:relative; height:14px; border-radius:4px; overflow:hidden; background:rgba(255,255,255,0.1);">
                             <div class="rt-hp-bar" style="width:${pct.toFixed(1)}%; height:100%; border-radius:4px; background:${barBg}; transition:width 0.3s;"></div>
                         </div>
                         <span style="font-size:0.82em; opacity:0.85; white-space:nowrap;">${dispCur}/${dispMax}${extra ? ' ' + escapeHtml(extra) : ''}</span>
@@ -699,7 +707,7 @@ export { getTimeOfDayInfo, renderDayNightBadge } from './src/features/day-night.
      * different rows (e.g. two "Charges" bars) get distinct color identities.
      */
     function renderMarkerSegment(seg, tag, entityName, rowContext = '') {
-        const { preText, content, rule } = seg;
+        const { preText, content, rule, markerType } = seg;
 
         // renderSubFieldByRule splits on the first colon to separate label from value.
         // We must reconstruct the line so that split works correctly for every placement
@@ -758,7 +766,7 @@ export { getTimeOfDayInfo, renderDayNightBadge } from './src/features/day-night.
         }
 
         return renderSubFieldByRule(rule, reconstructedContent, barId, {
-            customMarker: rule.renderType === 'hp_bar' || rule.renderType === 'barrel',
+            customMarker: (rule.renderType === 'hp_bar' && !HP_MARKERS.has(markerType)) || rule.renderType === 'barrel',
         });
     }
 
@@ -1393,7 +1401,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
 
                     // 2. Entity anchor: classic "Name: X/Y HP ..." or explicit ((HP)) marker
                     let hpMatch = line.match(/^(.+?):\s*([+-]?[\d,]+|\?+)(?:\/([\d,]+|\?+))?\s*HP\s*[:|,]?\s*(.*)$/i);
-                    const isHpMarker = (markerCode === 'HP' || markerCode === 'HPB' || markerCode === 'HPBAR');
+                    const isHpMarker = HP_MARKERS.has(markerCode);
 
                     // If marker is specifically ((HP)), try a more relaxed regex (optional HP suffix)
                     if (!hpMatch && isHpMarker) {
@@ -1435,18 +1443,23 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                         currentEntity = name;
                         const barId = `${tag}:${currentEntity}:HP`;
                         const barBg = getBarBackground(barId, hpColor, pct);
+                        const customMarker = !isHpMarker && (inlineBarRule || explicitType)?.renderType === 'hp_bar';
+                        const healthBarData = customMarker ? '' : ' data-rt-health-bar';
+                        const animationData = healthBarData + (hasKnownRange
+                            ? makeBarAnimationData(barId, cur, max, 'linear', animateHealthOrCustomBar(barId, customMarker))
+                            : '');
 
                         lastEntityIdx = results.length;
                         if (inlineEntityName) {
                             results.push(`<div class="rt-entity-row" style="display:block; border-bottom:1px solid rgba(255,255,255,0.06); padding-bottom:6px;">
                                 <div class="rt-entity-name" style="font-size:1.1em; margin-bottom:6px;">${escapeHtmlWithColor(currentEntity)}</div>
-                                <div class="rt-hp-bar-wrap${unknownHp ? ' rt-hp-unknown' : ''}" title="Click to recolor HP" data-recolor-id="${escapeHtml(barId)}" data-recolor-current="${escapeHtml(barBg)}" data-recolor-explicit-color="${inlineBarRule?.color ? 'true' : 'false'}"${hasKnownRange ? makeBarAnimationData(barId, cur, max) : ''} style="position:relative; height:14px; border-radius:4px; overflow:hidden; background:rgba(255,255,255,0.1); margin-bottom:4px; width:100%;">
+                                <div class="rt-hp-bar-wrap${unknownHp ? ' rt-hp-unknown' : ''}" title="Click to recolor HP" data-recolor-id="${escapeHtml(barId)}" data-recolor-current="${escapeHtml(barBg)}" data-recolor-explicit-color="${inlineBarRule?.color ? 'true' : 'false'}"${animationData} style="position:relative; height:14px; border-radius:4px; overflow:hidden; background:rgba(255,255,255,0.1); margin-bottom:4px; width:100%;">
                                     <div class="rt-hp-bar" style="width:${pct.toFixed(1)}%; height:100%; border-radius:4px; background:${barBg}; transition:width 0.3s;"></div>
                                 </div>
                                 <span class="rt-hp-label" style="display:block; font-size:0.82em; opacity:0.85; text-align:left; line-height:1.2;">${label}</span>
                             </div>`);
                         } else {
-                            results.push(`<div class="rt-entity-row"><div class="rt-entity-name">${escapeHtmlWithColor(currentEntity)}</div><div class="rt-hp-bar-wrap${unknownHp ? ' rt-hp-unknown' : ''}" title="Click to recolor HP" data-recolor-id="${escapeHtml(barId)}" data-recolor-current="${escapeHtml(barBg)}" data-recolor-explicit-color="${inlineBarRule?.color ? 'true' : 'false'}"${hasKnownRange ? makeBarAnimationData(barId, cur, max) : ''}><div class="rt-hp-bar" style="width:${pct.toFixed(1)}%;background:${barBg};"></div></div><span class="rt-hp-label">${label}</span></div>`);
+                            results.push(`<div class="rt-entity-row"><div class="rt-entity-name">${escapeHtmlWithColor(currentEntity)}</div><div class="rt-hp-bar-wrap${unknownHp ? ' rt-hp-unknown' : ''}" title="Click to recolor HP" data-recolor-id="${escapeHtml(barId)}" data-recolor-current="${escapeHtml(barBg)}" data-recolor-explicit-color="${inlineBarRule?.color ? 'true' : 'false'}"${animationData}><div class="rt-hp-bar" style="width:${pct.toFixed(1)}%;background:${barBg};"></div></div><span class="rt-hp-label">${label}</span></div>`);
                         }
 
                         if (status) {

@@ -3,7 +3,7 @@ import { readStateComponent } from '../extensions/multihog/src/state/sqlite-stat
 import { resolveBarBackground } from '../extensions/multihog/src/features/bar-colors.js';
 
 export const RENDERER_GLOBAL_FIELDS = Object.freeze([
-    'animateAllCustomBarChanges', 'customFields', 'inventoryWorthMode', 'showTotalInventoryValue',
+    'animateAllCustomBarChanges', 'animateHpBarChanges', 'customFields', 'inventoryWorthMode', 'showTotalInventoryValue',
     'fullViewSections', 'categoryRenderOptions', 'xpBarAtBottom',
     'displayGroups', 'displayGroupsEnabled', 'displayGroupsShowGaps',
 ]);
@@ -45,7 +45,7 @@ export function createRendererStateReader({ read = readStateComponent, identity 
         barBackground: (id, fallback, percentage = null) => id
             ? resolveBarBackground(read('global-config', { fields: ['barColors'] }).value.barColors?.[id], fallback, percentage, id) : fallback,
         barPercentage: id => Boolean(id && read('global-config', { fields: ['barColors'] }).value.barColors?.[id]?.showAsPercentage),
-        barAnimation: id => Boolean(id && read('global-config', { fields: ['barColors'] }).value.barColors?.[id]?.animateChanges),
+        barAnimation: (id, fallback = false) => Boolean(id && (read('global-config', { fields: ['barColors'] }).value.barColors?.[id]?.animateChanges ?? fallback)),
     };
 }
 const reader = createRendererStateReader();
@@ -54,4 +54,4 @@ export const readOnboardingConfiguration = () => reader.onboarding();
 export const readRendererVisual = () => reader.visual();
 export const getBarBackground = (...args) => reader.barBackground(...args);
 export const getBarShowAsPercentage = id => reader.barPercentage(id);
-export const getBarAnimateChanges = id => reader.barAnimation(id);
+export const getBarAnimateChanges = (...args) => reader.barAnimation(...args);

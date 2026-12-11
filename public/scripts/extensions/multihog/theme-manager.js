@@ -222,6 +222,7 @@ export function handleRecolor(barId, currentBg, targetEl, { onRefresh } = {}) {
 
     const controller = createBarColorController(barId);
     const supportsChangeAnimation = !!targetEl?.matches?.('.rt-hp-bar-wrap, .rt-progress-bar-wrap, .rt-weight-bar-wrap, .rt-battery-wrap, .rt-barrel-color-control');
+    const defaultAnimateChanges = targetEl?.hasAttribute?.('data-rt-health-bar') ?? false;
 
     let cfg = controller.initial;
     if (!cfg) {
@@ -305,7 +306,7 @@ export function handleRecolor(barId, currentBg, targetEl, { onRefresh } = {}) {
                     </label>
 
                     ${supportsChangeAnimation ? `<label style="display:flex; align-items:center; gap:8px; font-size:0.8em; opacity:0.85; cursor:pointer; user-select:none; margin-top:-6px; margin-bottom:4px;">
-                        <input id="animate-bar-changes" type="checkbox" ${cfg.animateChanges ? 'checked' : ''} style="margin:0; cursor:pointer;" />
+                        <input id="animate-bar-changes" type="checkbox" ${(cfg.animateChanges ?? defaultAnimateChanges) ? 'checked' : ''} style="margin:0; cursor:pointer;" />
                         <span>Animate Changes</span>
                     </label>` : ''}
 

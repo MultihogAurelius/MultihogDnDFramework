@@ -26,6 +26,7 @@ const snapshot = (current, overrides = {}) => ({
 afterEach(() => {
     rendererSettings.barColors = {};
     rendererSettings.animateAllCustomBarChanges = true;
+    rendererSettings.animateHpBarChanges = true;
 });
 
 describe('universal bar change animation', () => {
@@ -102,6 +103,7 @@ describe('universal bar change animation', () => {
 
     it('globally enables custom BAR and BARREL markers without affecting native or other marker bars', () => {
         rendererSettings.animateAllCustomBarChanges = true;
+        rendererSettings.animateHpBarChanges = false;
 
         const customBar = tryRenderMarker('Morale: ((BAR)) 20/100', 'NPC');
         const customBarrel = tryRenderMarker('Trust: ((BARREL)) -20/100', 'NPC');
@@ -114,9 +116,12 @@ describe('universal bar change animation', () => {
         expect(nativeHp).toContain('data-rt-bar-animate="false"');
     });
 
-    it('ships with universal custom-bar animation enabled by default', async () => {
+    it('ships with HP, custom-bar and relationship feedback enabled by default', async () => {
         const { buildDefaultSettings } = await import('../src/state/defaults.js');
-        expect(buildDefaultSettings().animateAllCustomBarChanges).toBe(true);
+        expect(buildDefaultSettings()).toMatchObject({
+            animateHpBarChanges: true, animateAllCustomBarChanges: true, npcRelationshipToast: true,
+        });
+        expect(blockToItems('PARTY', 'Alice: 20/100 HP').join('')).toContain('data-rt-bar-animate="true"');
     });
 
     it('wires the per-bar toggle, refresh capture/playback, and gain/loss styles', () => {

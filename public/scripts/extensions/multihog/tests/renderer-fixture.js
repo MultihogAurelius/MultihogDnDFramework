@@ -13,5 +13,5 @@ vi.mock('../../../multihog/renderer-state.js', async importOriginal => {
     return { ...actual, readRendererConfiguration: fields => reader.configuration(fields), readOnboardingConfiguration: () => reader.onboarding(),
         readRendererVisual: () => reader.visual(),
         getBarBackground: (...args) => reader.barBackground(...args), getBarShowAsPercentage: id => reader.barPercentage(id),
-        getBarAnimateChanges: id => reader.barAnimation(id) };
+        getBarAnimateChanges: (...args) => reader.barAnimation(...args) };
 });

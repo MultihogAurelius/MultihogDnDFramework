@@ -5,7 +5,6 @@ const pending = new WeakMap(), busy = new WeakSet();
 const controls = [
     ['npcPortraits', 'Show NPC Portraits', 'checkbox'], ['npcMajorWords', 'Major NPC Total Word Target', 'number', 1, 5000],
     ['npcMinorWords', 'Minor NPC Total Word Target', 'number', 1, 5000], ['npcRelationshipBars', 'Relationship System', 'checkbox'],
-    ['npcRelationshipToast', 'Show Relationship Float Feedback', 'checkbox'],
     ['npcRelationshipMax', 'Relationship Max — this chat (± range)', 'number', 10, 10000],
     ['ignoreNpcImportLimits', 'Keep Original Length When Adapting Library Characters', 'checkbox'],
 ];

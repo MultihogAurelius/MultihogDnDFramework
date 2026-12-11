@@ -206,15 +206,13 @@ describe('General & Visuals settings', () => {
         expect(settingsMarkup.indexOf('<b>Lorebook Agent</b>')).toBeLessThan(worldStart);
     });
 
-    it('places the global custom-bar animation toggle beside the Rendering Tags Library', () => {
-        const library = settingsMarkup.indexOf('id="rt_btn_tag_library"');
-        const animation = settingsMarkup.indexOf('id="rpg_tracker_animate_all_custom_bars"');
-        const moduleExport = settingsMarkup.indexOf('id="rpg_tracker_export_all_modules"');
-
-        expect(library).toBeGreaterThanOrEqual(0);
-        expect(animation).toBeLessThan(library);
-        expect(animation).toBeLessThan(moduleExport);
-        expect(settingsMarkup.slice(animation, library)).toContain('Animate all custom bar changes in State Tracker');
+    it('groups the animation toggles in UI Appearance', () => {
+        const appearance = settingsMarkup.indexOf('<b>UI Appearance</b>');
+        const background = settingsMarkup.indexOf('id="rpg_tracker_panel_bg_block"', appearance);
+        const markup = settingsMarkup.slice(appearance, background);
+        expect(markup).toContain('id="rpg_tracker_animate_hp_bars"');
+        expect(markup).toContain('id="rpg_tracker_animate_all_custom_bars"');
+        expect(markup).toContain('id="rpg_tracker_npc_rel_toast"');
         expect(settingsMarkup).not.toContain('âˆ’value');
     });
 

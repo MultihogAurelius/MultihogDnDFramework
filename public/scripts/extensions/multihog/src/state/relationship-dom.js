@@ -45,9 +45,9 @@ function releaseRelFloatSlot(slot) {
  * the panel shell. The transient layer is portalled to document.body.
  * Concurrent awards are staggered in time and spread across vertical/horizontal slots.
  *
- * @param {{ npc: string, field: 'friendship'|'affection', delta: number }} opts
+ * @param {{ npc: string, field: 'friendship'|'affection', delta: number, isCurrent?: () => boolean }} opts
  */
-export function showRelationshipFloatFeedback({ npc, field, delta }) {
+export function showRelationshipFloatFeedback({ npc, field, delta, isCurrent = () => true }) {
     if (typeof document === 'undefined' || !delta) return;
 
     const now = Date.now();
@@ -55,7 +55,7 @@ export function showRelationshipFloatFeedback({ npc, field, delta }) {
     _relFloatNextAt = Math.max(now, _relFloatNextAt) + REL_FLOAT_STAGGER_MS;
 
     window.setTimeout(() => {
-        spawnRelationshipFloat({ npc, field, delta });
+        if (isCurrent()) spawnRelationshipFloat({ npc, field, delta });
     }, delay);
 }
 

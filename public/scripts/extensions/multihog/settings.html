@@ -92,6 +92,18 @@
                             <span>Render XP bar at bottom of State Tracker</span>
                             <i class="fa-solid fa-circle-question interactable" title="Moves XP out of its normal module card and pins it above the tracker footer, like an MMO experience bar. XP gain animations are retained and appear below the bar while XP is earned."></i>
                         </label>
+                        <label class="checkbox_label" title="Animates health gains and losses. When enabled, individual HP bars can opt out in their color popups.">
+                            <input id="rpg_tracker_animate_hp_bars" type="checkbox" />
+                            <span>Animate HP bar changes</span>
+                        </label>
+                        <label class="checkbox_label" title="Animates gains and losses on custom BAR and BARREL markers. Individual bar settings still work when this is off.">
+                            <input id="rpg_tracker_animate_all_custom_bars" type="checkbox" />
+                            <span>Animate all custom bar changes in State Tracker</span>
+                        </label>
+                        <label class="checkbox_label" title="Shows floating Friendship and Affection gains or losses when those values change.">
+                            <input id="rpg_tracker_npc_rel_toast" type="checkbox" />
+                            <span>Show Relationship Float Feedback</span>
+                        </label>
                         <div id="rpg_tracker_panel_bg_block" style="margin-top: 6px; border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; padding: 8px; background: rgba(255,255,255,0.03);">
                             <div style="display: flex; align-items: center; gap: 6px; margin-bottom: 6px;">
                                 <b style="font-size: 0.85em;">State Tracker Background</b>
@@ -186,11 +198,6 @@
                                 <b style="font-size: 0.85em; opacity: 0.8;">Library</b>
                                 <div id="rpg_tracker_saved_themes_list" class="flex-container flexFlowColumn gap-1"></div>
                             </div>
-                            <label class="checkbox_label" style="margin-top: 10px;" title="Animate gains and losses on every custom ((BAR)) and ((BARREL)) marker. Individual bar animation settings still work when this is off.">
-                                <input id="rpg_tracker_animate_all_custom_bars" type="checkbox" />
-                                <span>Animate all custom bar changes in State Tracker</span>
-                                <i class="fa-solid fa-circle-question interactable" title="Shows a green positive value or red negative value and highlights the changed segment for all custom ((BAR)) and ((BARREL)) markers. Does not change XP or native relationship animations."></i>
-                            </label>
                         </div>
                         <div class="rt-connection-shortcut rt-map-theme-shortcut" style="margin-top:8px;">
                             <span>
@@ -1102,12 +1109,6 @@
                                         <input id="rpg_tracker_npc_rel_bars" type="checkbox" />
                                          <span>Relationship System (tracks each NPC's friendship and affection toward you)</span>
                                         <i class="fa-solid fa-circle-question interactable" style="font-size: 0.85em; opacity: 0.7; margin-left: 4px;" title="Tracks each NPC's friendship and affection toward you, displays the values on NPC cards and popups, and gives the narrator guidance for relationship changes."></i>
-                                    </label>
-
-                                    <label class="checkbox_label">
-                                        <input id="rpg_tracker_npc_rel_toast" type="checkbox" />
-                                        <span>Show Relationship Float Feedback</span>
-                                        <i class="fa-solid fa-circle-question interactable" style="font-size: 0.85em; opacity: 0.7; margin-left: 4px;" title="Shows a floating Friendship/Affection graphic that rises and fades when those values change."></i>
                                     </label>
 
                                     <label style="font-size: 11px; opacity: 0.7;">Default Relationship Max for new chats (± range)</label>

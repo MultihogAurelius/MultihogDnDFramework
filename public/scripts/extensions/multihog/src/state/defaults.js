@@ -335,6 +335,7 @@ export function buildDefaultSettings() {
 
         barColors: {},
 
+        animateHpBarChanges: true,
         animateAllCustomBarChanges: true,
 
         modulePageSizes: {},

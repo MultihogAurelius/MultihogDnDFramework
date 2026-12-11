@@ -109,6 +109,7 @@ import {
 import { resetServerGenerationProgress, updateAgentStatusIndicator } from '../../multihog/generation-progress-view.js';
 import { refreshImmersionView, resetSceneView } from './src/ui/panel/panel-scene-view.js';
 import { createLifecycleFeed, summarizeLifecycleBatch } from '../../multihog/lifecycle-client.js';
+import { bindRelationshipFeedback } from '../../multihog/relationship-feedback.js';
 import { generateCustomField } from '../../multihog/custom-field-generation-client.js';
 import { renderCustomFieldPreview } from './renderer.js';
 import { captureUtilityEditorContext, assertUtilityEditorContext } from '../../multihog/utility-editor-context.js';
@@ -197,7 +198,7 @@ function onNativeConfigurationSaved({ keys = [] } = {}) {
     }
     if (keys.some(key => PORTRAIT_PROMPT_FIELDS.includes(key))) refreshPortraitPromptLibrary();
     if (keys.includes('dayNightCycleEnabled')) refreshDayNightCycleFromCurrentMemo();
-    if (keys.some(key => ['xpBarAtBottom', 'panelLayoutMode', 'inventoryWorthMode', 'showTotalInventoryValue', 'narrativePacing', 'customSysprompt', 'animateAllCustomBarChanges'].includes(key))) refreshRenderedView();
+    if (keys.some(key => ['xpBarAtBottom', 'panelLayoutMode', 'inventoryWorthMode', 'showTotalInventoryValue', 'narrativePacing', 'customSysprompt', 'animateAllCustomBarChanges', 'animateHpBarChanges'].includes(key))) refreshRenderedView();
     if (keys.includes('chatLinkEnabled')) {
         const enabled = readStateComponent('global-config', { fields: ['chatLinkEnabled'] }).value.chatLinkEnabled;
         toastr[enabled ? 'success' : 'info'](enabled ? 'Chat Link behavior enabled.' : 'Chat Link behavior paused. Campaign data remains attached to this chat.', 'RPG Tracker');
@@ -1854,6 +1855,7 @@ export const multihogReady = (async function init() {
         return result;
     };
 
+    bindRelationshipFeedback();
     startCommittedLifecycleFeed();
 })();
 

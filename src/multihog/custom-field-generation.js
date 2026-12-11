@@ -39,7 +39,7 @@ export function buildCustomFieldGenerationPayload(intent, sparse, main, { editin
         messages: [
             { role: 'system', content: `You generate configuration for Multihog's game state tracker. Return only JSON with exactly tag, label, icon, prompt, template.
 Use an UPPERCASE_FIELD_ID with underscores, a human-readable label, and one emoji icon. Do not use any reserved field ID, even if its module is disabled.
-${editingField ? 'Preserve unrelated mechanics and the existing instruction structure; revise only what the user asks. Keep clear formatting guidance and examples.' : 'Start prompt with 1–3 clear instruction sentences, followed by a newline and FORMAT: layout, followed by a newline and EXAMPLE: realistic example output.'} Gameplay only sees prompt, not template.
+${editingField ? 'Preserve unrelated mechanics and the existing instruction structure; revise only what the user asks. Keep clear formatting guidance and examples.' : 'Start prompt with 1–3 clear instruction sentences, followed by a newline and a line starting with the literal uppercase label "FORMAT:" describing the layout, followed by a newline and a line starting with the literal uppercase label "EXAMPLE:" showing realistic example output. Both labels are mandatory, even for simple fields.'} Gameplay only sees prompt, not template.
 Template must match the instructions and use at least one documented rendering marker. ${editingField ? 'Preserve existing syntax unless a change is requested.' : 'Never use asterisks anywhere; use ((HIGHLIGHT)) for emphasis.'}
 For comma-separated pills put the marker once at the start of the list, not on every item. Markers may use a named-color suffix or inline color override, e.g. ((PILLPINK)), ((BAR - #E5FFCC)).
 Rendering markers:
@@ -70,7 +70,7 @@ export function parseGeneratedCustomField(content, reservedTags = [], { editingT
         || (editingTag && field.tag !== editingTag) || reservedTags.some(tag => String(tag).toUpperCase() === field.tag)) throw fail('Custom field ID is invalid, changed or already exists.');
     if ([...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(field.icon)].length !== 1
         || !/[\p{Extended_Pictographic}\p{Regional_Indicator}\u20e3]/u.test(field.icon)) throw fail('Custom field icon must be one emoji.');
-    if (!editingTag && !/\nFORMAT:[\s\S]+\nEXAMPLE:[\s\S]+/.test(field.prompt)) throw fail('Custom field instructions require FORMAT and EXAMPLE sections.');
+    if (!editingTag && !/\n[ \t]*FORMAT(?: [A-Z ]+)?[ \t]*:[\s\S]+\n[ \t]*EXAMPLE(?: [A-Z ]+)?[ \t]*:[\s\S]+/i.test(field.prompt)) throw fail('Custom field instructions require FORMAT and EXAMPLE sections.');
     const markers = [...field.template.matchAll(/\(\(([^)]+)\)\)/g)].map(match => match[1]);
     if (!markers.length || markers.some(marker => MARKER_TOKEN_RE.exec(`((${marker}))`)?.[0] !== `((${marker}))`)) {
         throw fail('Custom field template requires documented rendering markers.');

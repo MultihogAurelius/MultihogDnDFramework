@@ -40,6 +40,8 @@ The linked player card accepts exactly "PC" for appearance/equipment, never a na
 Initial relationship rel items address a record in this same commit: "$record:0", "$record:1", etc. Never use an existing NPC ID here.
 Generic rewrite/consolidation cannot change CORE or MAP; use explicit eligible core-field tools instead.
 When a LOC record sets parentId, use only its local name in label. The parent supplies the rest of the path.
+Only LOC records can set parentId. Omit it for root locations and all other categories. Reference a parent from the catalog or an earlier LOC in the same commit using $record:N.
+Submit each new entity once. Every record must include nonempty fields or chronicle content in the actual tool arguments.
 For new records, put lasting identity in record.fields and chronicle text in record.content. NPCs use their configured field names, and locations and factions use fields.Overview. Never use legacy CORE or MAP block delimiters in tool arguments. Append accepts narrative only. Consolidation requires distinct targets, cannot remove a mapped entry, and cannot discard a different CORE identity.
 Call commit exactly once when finished, as the sole action of its round. Empty commit {} is a valid no-change result.
 Native tools are preferred. Text-only output must use Action: toolname({"arg":"value"}).

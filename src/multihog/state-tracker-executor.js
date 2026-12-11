@@ -15,7 +15,8 @@ import { redactSecrets, resolveGenerationSecrets, resolveProviderEndpoint } from
 import { generationProfileFor } from './generation-profile-selection.js';
 import { measurePromptText } from './prompt-accounting.js';
 import { buildRelationshipEffects } from './relationship-effects.js';
-import { getRelationshipUpdateMode, RELATIONSHIP_UPDATE_MODES }
+import { getNpcRelationshipMax } from '../../public/scripts/extensions/multihog/src/state/relationship-math.js';
+import { buildStateTrackerRelationshipCommandInstruction, getRelationshipUpdateMode, RELATIONSHIP_UPDATE_MODES }
     from '../../public/scripts/extensions/multihog/src/state/relationship-prompts.js';
 
 export const STATE_TRACKER_JOB_KIND = 'state-tracker';
@@ -56,8 +57,15 @@ export function composeStateTrackerMessages(repository, chats, run) {
         { checkDeadlines: true, questsFrustration: !!settings.syspromptModules?.questsFrustration });
     const currentMemo = prepared.memo;
     const modulesText = buildModulesInstructionText(settings);
-    const systemPrompt = String(settings.systemPromptTemplate || '')
+    const relationshipCommands = Boolean(settings.npcRelationshipBars)
+        && getRelationshipUpdateMode(settings) === RELATIONSHIP_UPDATE_MODES.STATE_TRACKER;
+    let systemPrompt = String(settings.systemPromptTemplate || '')
         .replace('{{modulesText}}', modulesText);
+    if (relationshipCommands) {
+        systemPrompt += '\n\n' + buildStateTrackerRelationshipCommandInstruction(
+            getNpcRelationshipMax(settings), false, settings.npcRelationshipStateTrackerPrompt);
+        systemPrompt += '\n\nA qualifying relationship award counts as a change. If only relationships changed, output the [RELATIONS] block by itself.';
+    }
     const direct = text(settings.stateTrackerDirectPrompt);
     const history = turnLines(chats, run).join('\n\n') || '(no committed turn text)';
     const userPrompt = [
@@ -72,8 +80,7 @@ export function composeStateTrackerMessages(repository, chats, run) {
             questsFrustration: !!settings.syspromptModules?.questsFrustration },
         scopeId: settings.lorebookScopeId || run.chatId,
         relationshipSettings: settings,
-        relationshipCommands: Boolean(settings.npcRelationshipBars)
-            && getRelationshipUpdateMode(settings) === RELATIONSHIP_UPDATE_MODES.STATE_TRACKER,
+        relationshipCommands,
         currentMemo,
         quests: prepared.quests,
         trackerDocument,

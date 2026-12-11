@@ -347,6 +347,40 @@ describe('complete server-owned modeled-agent pipeline', () => {
         expect(lore.readEntries([id])[0].renderedCore).toContain('Species: Human');
     });
 
+    test('a rejected bare record leaves lore untouched and the next attempt receives the validation error', async () => {
+        const { args, id, job } = loreExecutorFixture();
+        const bareRecord = { category: 'NPC', label: "Anna's Brother", parentId: 'LOC:0' };
+        const update = [{ id, content: 'Her brother arrived unannounced.' }];
+        const before = lore.getBook('Scoped NPCs');
+        const scheduler = multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER);
+        const dispatchCommit = action => ({ async *dispatch() {
+            yield { type: 'tool_call', name: 'commit', arguments: JSON.stringify(action) };
+        } });
+        let error;
+        try {
+            await executeLorebookAgentJob({ ...args, provider: dispatchCommit({ record: [bareRecord, bareRecord], update }) });
+        } catch (rejected) {
+            error = rejected;
+        }
+        expect(error).toMatchObject({ code: 'LOREBOOK_AGENT_INVALID_ACTION',
+            message: 'record[0] requires nonempty fields or chronicle content.' });
+        expect(lore.getBook('Scoped NPCs')).toEqual(before);
+        expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER)).toEqual(scheduler);
+        multihog.completeJob({ jobId: job.id, leaseToken: job.leaseToken, error: { code: error.code, message: error.message } });
+        multihog.database.prepare('UPDATE multihog_generation_jobs SET next_attempt_at = 0 WHERE id = ?').run(job.id);
+        const retry = multihog.claimNextJob({ kinds: ['lorebook-agent'] });
+        await executeLorebookAgentJob({ ...args, job: retry, provider: { async *dispatch(input) {
+            expect(input.messages[1].content).toContain(error.message);
+            const schema = input.tools.find(tool => tool.function.name === 'commit').function.parameters.properties.record.items;
+            expect(schema.anyOf).toEqual([{ required: ['fields'] }, { required: ['content'] }]);
+            yield* dispatchCommit({ record: [{ category: 'NPC', label: bareRecord.label, fields: { Species: 'Human' } }], update }).dispatch();
+        } } });
+        const catalog = lore.catalog({ scopeId: chat.chatId });
+        expect(catalog.filter(row => row.label === bareRecord.label)).toHaveLength(1);
+        expect(lore.readEntries([id])[0].entry.content).toContain(update[0].content);
+        expect(multihog.getGenerationRun(job.runId).jobs.find(row => row.id === job.id).status).toBe('succeeded');
+    });
+
     test('all parallel read calls receive correctly paired observations before the sole commit', async () => {
         const { args, id } = loreExecutorFixture();
         lore.commitEntries({ scopeId: chat.chatId, mutationId: 'read-identity', operations: [

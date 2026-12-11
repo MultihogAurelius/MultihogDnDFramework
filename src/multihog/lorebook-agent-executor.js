@@ -94,14 +94,15 @@ function toolDefinitions(categories, settings, manual) {
             parameters: {
                 type: 'object',
                 properties: {
-                    record: { type: 'array', items: { type: 'object', properties: {
-                        label: { type: 'string' }, keys: { type: 'array', items: { type: 'string' } },
-                        fields: { type: 'object', additionalProperties: { type: 'string' },
+                    record: { type: 'array', description: 'One item per new entity. Each item must supply nonempty fields or chronicle content.',
+                        items: { type: 'object', properties: {
+                        label: { type: 'string' }, keys: { type: 'array', maxItems: 6, items: { type: 'string' } },
+                        fields: { type: 'object', minProperties: 1, additionalProperties: { type: 'string' },
                             description: 'Structured identity fields keyed by section name (e.g. Species, Body, Worn Equipment, Personality, Combat Profile, Overview).' },
-                        content: { type: 'string', description: 'Chronicle narrative lines (optional when fields carries the identity).' },
+                        content: { type: 'string', minLength: 1, description: 'Chronicle narrative lines (optional when fields carries the identity).' },
                         category: { type: 'string', enum: categories },
-                        parentId: { type: 'string', description: 'Optional parent LOC compact ID or $record:N reference. With parentId, label is the local name of the child.' },
-                    }, required: ['label', 'category'] } },
+                        parentId: { type: 'string', description: 'LOC records only. Use an existing LOC compact ID from context or a $record:N reference to an earlier LOC record. Label is the local child name.' },
+                    }, required: ['label', 'category'], anyOf: [{ required: ['fields'] }, { required: ['content'] }], additionalProperties: false } },
                     update: { type: 'array', items: { type: 'object', properties: {
                         id: { type: 'string' }, content: { type: 'string' },
                     }, required: ['id', 'content'] } },
@@ -180,13 +181,13 @@ function validateCommit(args) {
         rel: ['id', 'field', 'delta'],
         activate: null, deactivate: null, delete_ids: null,
     };
-    const invalid = () => { throw new MultihogStateError('Lorebook Agent returned an unsupported or malformed commit.',
+    const invalid = (message = 'Lorebook Agent returned an unsupported or malformed commit.') => { throw new MultihogStateError(message,
         'LOREBOOK_AGENT_INVALID_ACTION', 502); };
     if (Object.keys(args).some(key => !Object.hasOwn(shapes, key))
         || Buffer.byteLength(JSON.stringify(args)) > 2 * 1024 * 1024) invalid();
     for (const [key, items] of Object.entries(args)) {
         if (!Array.isArray(items) || items.length > 1000) invalid();
-        for (const item of items) {
+        for (const [index, item] of items.entries()) {
             const shape = shapes[key];
             if (!shape) {
                 if (typeof item !== 'string' || !item) invalid();
@@ -214,15 +215,19 @@ function validateCommit(args) {
                     : key === 'rel' ? ['id', 'field', 'delta']
                     : key === 'core' ? ['id', 'field', 'content']
                     : key === 'rename' ? ['id'] : ['id', 'content'];
+            if (key === 'record' && !Object.hasOwn(item, 'content') && !Object.hasOwn(item, 'fields')) {
+                invalid(`record[${index}] requires nonempty fields or chronicle content.`);
+            }
+            if (key === 'record' && item.parentId !== undefined && String(item.category).toUpperCase() !== 'LOC') {
+                invalid(`record[${index}].parentId is allowed only on LOC records.`);
+            }
             if (required.some(field => !Object.hasOwn(item, field))
-                || (key === 'record' && !Object.hasOwn(item, 'content') && !Object.hasOwn(item, 'fields'))
                 || (key === 'rename' && item.label === undefined && item.keys === undefined && item.parentId === undefined)) invalid();
         }
     }
 }
 
 function prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expectedBookRevisions, tracker, manual) {
-    validateCommit(args);
     const known = new Set(catalog.map(row => row.id));
     const assertKnown = id => {
         const value = String(id || '');
@@ -242,6 +247,10 @@ function prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expecte
             const match = String(record.parentId).match(/^\$record:(\d+)$/);
             resolvedParentId = match ? createdRefs[Number(match[1])] : assertKnown(record.parentId);
             if (!resolvedParentId) throw new MultihogStateError(`Unknown parent record reference: ${record.parentId}.`, 'LOREBOOK_AGENT_INVALID_ACTION', 502);
+            const parentCategory = match ? args.record[Number(match[1])].category : catalog.find(row => row.id === resolvedParentId)?.category;
+            if (String(parentCategory).toUpperCase() !== 'LOC') {
+                throw new MultihogStateError(`record[${operationIndex}].parentId must reference a LOC entry.`, 'LOREBOOK_AGENT_INVALID_ACTION', 502);
+            }
         }
         let fields;
         if (record.fields !== undefined) {
@@ -430,6 +439,9 @@ export async function executeLorebookAgentJob({ repository, chats, lore, job, pr
             : manual ? manual.narrative : storyWindow(messages, cadence.watermark, settings)) || '(none)'}`,
         ...(manual?.instruction ? [`## USER INSTRUCTION\n${manual.instruction}`] : []),
         ...(cleanup ? [`## SELECTED CLEANUP ENTRIES\n${cleanup.candidates.map(row => row.id).join('\n')}`] : []),
+        ...(job.error?.code === 'LOREBOOK_AGENT_INVALID_ACTION' ? [
+            `## PREVIOUS ATTEMPT\nThe previous action was rejected. Correct the validation error and submit a complete new action.\nValidation error: ${JSON.stringify(job.error.message)}`,
+        ] : []),
     ].join('\n\n');
     const conversation = [{ role: 'system', content: system }, { role: 'user', content: user }];
     const passCount = Number(scheduler.value.routerCompletedPasses || 0) + 1;

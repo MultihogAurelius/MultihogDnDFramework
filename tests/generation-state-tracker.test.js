@@ -109,6 +109,24 @@ describe('server-owned State Tracker execution', () => {
         expect(composed.messages[0].role).toBe('system');
     });
 
+    test.each([
+        [true, 'state_tracker', true],
+        [true, 'regex', false],
+        [false, 'state_tracker', false],
+    ])('includes relationship commands according to the queued configuration (%s, %s)', (enabled, mode, expected) => {
+        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG,
+            expectedRevision: 0, mutationId: 'relationship-policy',
+            operations: [{ type: 'set', path: 'npcRelationshipBars', value: enabled }] });
+        multihog.commitComponent({ scope: 'global', scopeId: 'current', component: MULTIHOG_COMPONENTS.GLOBAL_CONFIG,
+            expectedRevision: 0, mutationId: 'relationship-preferences',
+            operations: [{ type: 'set', path: 'npcRelationshipUpdateMode', value: mode }] });
+        const queued = finalizeTurn();
+        const composed = composeStateTrackerMessages(multihog, chats, multihog.getGenerationRun(queued.runId));
+        expect(composed.relationshipCommands).toBe(expected);
+        expect(composed.messages[0].content.includes('## RELATIONSHIP DELTA COMMANDS')).toBe(expected);
+        expect(composed.messages[0].content.includes('If only relationships changed, output the [RELATIONS] block by itself.')).toBe(expected);
+    });
+
     test('keeps queued prompt policy while reading newly committed Tracker state', () => {
         multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG,
             expectedRevision: 0, mutationId: 'original-tracker-policy',

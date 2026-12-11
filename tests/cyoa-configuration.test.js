@@ -7,6 +7,7 @@ import { AppStateRepository } from '../src/app-state/repository.js';
 import { ChatStateRepository } from '../src/chat-state/repository.js';
 import { MultihogRepository } from '../src/multihog/repository.js';
 import { LorebookRepository } from '../src/lorebooks/repository.js';
+import { CYOA_DEFAULTS } from '../public/scripts/multihog/cyoa-configuration-contract.js';
 let root, app, chats, state, lore, chat;
 beforeEach(() => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), 'cyoa-owner-'));
@@ -44,7 +45,7 @@ test('CYOA settings update only owning leaves and reset to sparse defaults witho
     expect(globalView().value.cyoaVisualConfig).toEqual({ buttonColor: '#112233' });
     expect(campaignView().value.cyoaConfig).toEqual({ ...prior.value.cyoaConfig, useButtonTags: false });
     expect(campaignView().value.cyoaConfig.presets['Arcane.1'][0].extensions).toEqual({ source: 'custom' });
-    state.commitCyoaConfiguration(input({ type: 'settings', values: { buttonColor: '#120a28', useButtonTags: true } }));
+    state.commitCyoaConfiguration(input({ type: 'settings', values: { buttonColor: CYOA_DEFAULTS.buttonColor, useButtonTags: true } }));
     expect(globalView().value.cyoaVisualConfig).toEqual({}); expect(campaignView().value.cyoaConfig.useButtonTags).toBeUndefined();
 });
 test('import collision allocation and deletion retry are idempotent, preserving complete slots', () => {

@@ -1,4 +1,5 @@
 import { readCyoaVisualConfiguration } from './cyoa-configuration-editor.js';
+import { CYOA_DEFAULTS } from './cyoa-configuration-contract.js';
 
 function parseCyoaHexColor(hex, fallback = '#ffffff') {
     const s = String(hex || '').trim();
@@ -15,25 +16,25 @@ function cyoaHexToRgba(hex, alpha) {
 
 /** @param {Record<string, any>|undefined|null} cfg */
 export function readCyoaStyleSettings(cfg) {
-    const buttonHex = parseCyoaHexColor(cfg?.buttonColor, '#120a28');
-    const buttonOpacity = cfg?.buttonOpacity ?? 0.9;
+    cfg = { ...CYOA_DEFAULTS, ...cfg };
+    const buttonHex = parseCyoaHexColor(cfg.buttonColor, CYOA_DEFAULTS.buttonColor);
+    const buttonOpacity = cfg.buttonOpacity ?? CYOA_DEFAULTS.buttonOpacity;
     const br = parseInt(buttonHex.slice(1, 3), 16);
     const bg = parseInt(buttonHex.slice(3, 5), 16);
     const bb = parseInt(buttonHex.slice(5, 7), 16);
-    const mechHex = parseCyoaHexColor(cfg?.mechColor, '#ffc966');
-    const mechAccentHex = parseCyoaHexColor(cfg?.mechAccentColor || cfg?.mechColor, '#ffb43c');
+    const mechHex = parseCyoaHexColor(cfg.mechColor, CYOA_DEFAULTS.mechColor);
+    const mechAccentHex = parseCyoaHexColor(cfg?.mechAccentColor, '');
+    const choiceAccentHex = parseCyoaHexColor(cfg?.choiceAccentColor, '');
     const textColor = (cfg?.buttonTextColor && /^#[0-9a-f]{6}$/i.test(cfg.buttonTextColor))
         ? cfg.buttonTextColor
         : 'var(--SmartThemeBodyColor, #e8e8e8)';
     const borderColor = (cfg?.buttonBorderColor && /^#[0-9a-f]{6}$/i.test(cfg.buttonBorderColor))
         ? cyoaHexToRgba(cfg.buttonBorderColor, 0.55)
-        : 'rgba(120, 80, 220, 0.4)';
+        : 'transparent';
     const borderHover = (cfg?.buttonBorderColor && /^#[0-9a-f]{6}$/i.test(cfg.buttonBorderColor))
         ? cyoaHexToRgba(cfg.buttonBorderColor, 0.75)
-        : 'rgba(120, 80, 220, 0.7)';
-    const choiceAccent = (cfg?.choiceAccentColor && /^#[0-9a-f]{6}$/i.test(cfg.choiceAccentColor))
-        ? cyoaHexToRgba(cfg.choiceAccentColor, 0.45)
-        : 'rgba(120, 80, 220, 0.35)';
+        : 'transparent';
+    const choiceStripe = choiceAccentHex ? `2px solid ${cyoaHexToRgba(choiceAccentHex, 0.45)}` : 'none';
     return {
         bg: `rgba(${br},${bg},${bb},${buttonOpacity})`,
         bgHv: `rgba(${Math.min(br + 40, 255)},${Math.min(bg + 20, 255)},${Math.min(bb + 60, 255)},${Math.min(buttonOpacity + 0.05, 1)})`,
@@ -41,13 +42,14 @@ export function readCyoaStyleSettings(cfg) {
         textColor,
         borderColor,
         borderHover,
-        choiceAccent,
+        choiceStripe,
+        choicePadding: choiceAccentHex ? '8px' : '0',
         mechColor: mechHex,
-        mechBg: cyoaHexToRgba(parseCyoaHexColor(cfg?.mechBgColor, mechHex), cfg?.mechBgOpacity ?? 0.14),
-        dcColor: parseCyoaHexColor(cfg?.dcColor, '#ff9f6b'),
-        modColor: parseCyoaHexColor(cfg?.modColor, '#9fd4ff'),
-        tagColor: parseCyoaHexColor(cfg?.tagColor, '#c9b0ff'),
-        mechAccent: cyoaHexToRgba(mechAccentHex, 0.45),
+        mechBg: cyoaHexToRgba(parseCyoaHexColor(cfg.mechBgColor, mechHex), cfg.mechBgOpacity ?? CYOA_DEFAULTS.mechBgOpacity),
+        dcColor: parseCyoaHexColor(cfg.dcColor, CYOA_DEFAULTS.dcColor),
+        modColor: parseCyoaHexColor(cfg.modColor, CYOA_DEFAULTS.modColor),
+        tagColor: parseCyoaHexColor(cfg.tagColor, CYOA_DEFAULTS.tagColor),
+        rollStripe: mechAccentHex ? `3px solid ${cyoaHexToRgba(mechAccentHex, 0.45)}` : '',
     };
 }
 
@@ -60,8 +62,8 @@ export function updateCyoaStyle() {
             flex-direction: column !important;
             gap: 5px !important;
             margin: 14px 0 4px !important;
-            padding: 0 0 0 8px !important;
-            border-left: 2px solid ${st.choiceAccent} !important;
+            padding: 0 0 0 ${st.choicePadding} !important;
+            border-left: ${st.choiceStripe} !important;
         }
         .mes_text .rt-cyoa-choices > p,
         .mes_text .rt-cyoa-choices > div,
@@ -88,8 +90,8 @@ export function updateCyoaStyle() {
             flex-direction: column !important;
             gap: 5px !important;
             margin: 14px 0 4px !important;
-            padding: 0 0 0 8px !important;
-            border-left: 2px solid ${st.choiceAccent} !important;
+            padding: 0 0 0 ${st.choicePadding} !important;
+            border-left: ${st.choiceStripe} !important;
             line-height: 0 !important;
             font-size: 0 !important;
         }
@@ -168,9 +170,9 @@ export function updateCyoaStyle() {
             color: ${st.tagColor} !important;
             font-weight: 600 !important;
         }
-        .mes_text button[data-cyoa-bound]:has(.rt-cyoa-mech) {
-            border-left: 3px solid ${st.mechAccent} !important;
-        }
+        ${st.rollStripe ? `.mes_text button[data-cyoa-bound]:has(.rt-cyoa-mech) {
+            border-left: ${st.rollStripe} !important;
+        }` : ''}
     `;
     let style = document.getElementById('cyoa-dynamic-style');
     if (!style) {
@@ -180,4 +182,3 @@ export function updateCyoaStyle() {
     }
     style.textContent = css;
 }
-

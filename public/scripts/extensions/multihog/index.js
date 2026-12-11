@@ -1,5 +1,6 @@
 import { multihogFetch } from '../../multihog/api-fetch.js';
 import { Popup } from '../../popup.js';
+import { isAdmin } from '../../user.js';
 import { showSettingsConfirmPopup, withSettingsPopupTheme } from './src/ui/settings-popup.js';
 import { refreshSettingsView } from '../../multihog/settings-view.js';
 import { registerLayoutResetCommand } from '../../multihog/layout-reset-command.js';
@@ -51,7 +52,7 @@ import { initializeDebugViewer, refreshDebugViewer, toggleDebugViewer } from './
 import { getLorebookManifest, deleteDungeonMapFromLocationEntry, isRouterRunning, stopRouterPass } from './router.js';
 import { isUpdaterTaskRunning as isMapUpdaterRunning, stopUpdaterTask as stopMapUpdaterPass } from '../../chat-submission-service.js';
 import { isMapEvolutionRunning, listMappedEvolutionSites, runMapEvolutionPass, stopMapEvolutionPass } from './map-evolution.js';
-import { chat, doNavbarIconClick, getCurrentChatId, getRequestHeaders } from '../../../script.js';
+import { applyMultihogUpdate, chat, doNavbarIconClick, getCurrentChatId, getRequestHeaders, getShowMultihogUpdateDialog, setShowMultihogUpdateDialog } from '../../../script.js';
 import { renderTemplateAsync } from '../../templates.js';
 
 import { submitUserMessage, submitLorebookTask } from '../../chat-submission-service.js';
@@ -670,7 +671,22 @@ export const multihogReady = (async function init() {
         const settingsHtml = await renderTemplateAsync(`/scripts/extensions/${FOLDER_NAME}/settings.html`, cacheBust, true, true, true);
 
         // Inject settings into the overlay BEFORE ID-based jQuery bindings below.
-        initSettingsOverlay(settingsHtml, { folderName: FOLDER_NAME });
+        initSettingsOverlay(settingsHtml, { folderName: FOLDER_NAME, readUpdateDialogPreference: getShowMultihogUpdateDialog });
+        const updateButton = document.getElementById('multihog_update_button');
+        if (isAdmin()) {
+            const updateDialog = document.getElementById('multihog_show_update_dialog');
+            updateDialog?.addEventListener('change', () => setShowMultihogUpdateDialog(updateDialog.checked));
+            updateButton?.addEventListener('click', async () => {
+                updateButton.disabled = true;
+                try {
+                    await applyMultihogUpdate();
+                } finally {
+                    updateButton.disabled = false;
+                }
+            });
+        } else {
+            updateButton?.closest('.rt-so-update-card')?.remove();
+        }
         installSillyTavernChangesNotice();
         bindNativeAgentConfiguration(document, { afterSaved: onNativeConfigurationSaved });
         bindCalendarConfiguration(document);

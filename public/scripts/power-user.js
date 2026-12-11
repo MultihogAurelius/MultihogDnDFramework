@@ -127,7 +127,7 @@ export const power_user = {
     stream_fade_in: false,
 
     fast_ui_mode: true,
-    avatar_style: avatar_styles.ROUND,
+    avatar_style: avatar_styles.ROUNDED,
     chat_display: chat_styles.DEFAULT,
     toastr_position: defaultToastPosition,
     chat_width: 40,
@@ -941,6 +941,21 @@ function applyChatWidth(type) {
     $('#chat_width_slider_counter').val(power_user.chat_width);
 }
 
+function getChatTintChannels() {
+    const context = document.createElement('canvas').getContext('2d');
+    context.fillStyle = power_user.chat_tint_color;
+    const color = context.fillStyle;
+    if (color.startsWith('#')) {
+        return [...color.slice(1).matchAll(/../g)].map(([channel]) => Number.parseInt(channel, 16));
+    }
+    return color.slice(color.indexOf('(') + 1, -1).split(',').map(Number);
+}
+
+function updateChatBackgroundTransparency(value) {
+    $('#chat-background-transparency').val(value);
+    $('#chat-background-transparency-value').val(`${value}%`);
+}
+
 function applyThemeColor(type) {
     if (type === 'main') {
         document.documentElement.style.setProperty('--SmartThemeBodyColor', power_user.main_text_color);
@@ -969,6 +984,8 @@ function applyThemeColor(type) {
     }
     if (type === 'chatTint') {
         document.documentElement.style.setProperty('--SmartThemeChatTintColor', power_user.chat_tint_color);
+        const [, , , alpha = 1] = getChatTintChannels();
+        updateChatBackgroundTransparency(Math.round((1 - alpha) * 100));
     }
     if (type === 'userMesBlurTint') {
         document.documentElement.style.setProperty('--SmartThemeUserMesBlurTintColor', power_user.user_mes_blur_tint_color);
@@ -1289,7 +1306,7 @@ export function applyPowerUserSettings() {
     switchUiMode();
     applyFontScale('forced');
     applyUiFontScale('forced');
-    applyThemeColor();
+    applyThemeColor('chatTint');
     applyChatWidth('forced');
     applyAvatarStyle();
     applyBlurStrength();
@@ -2799,6 +2816,15 @@ jQuery(() => {
 
     $('#chat-tint-color-picker').on('change', (/** @type {ColorPickerEvent} */ evt) => {
         power_user.chat_tint_color = evt.detail.rgba;
+        applyThemeColor('chatTint');
+        saveSettingsDebounced();
+    });
+
+    $('#chat-background-transparency').on('input', function () {
+        const transparency = Number($(this).val());
+        const [red, green, blue] = getChatTintChannels();
+        power_user.chat_tint_color = `rgba(${red}, ${green}, ${blue}, ${(100 - transparency) / 100})`;
+        $('#chat-tint-color-picker').attr('color', power_user.chat_tint_color);
         applyThemeColor('chatTint');
         saveSettingsDebounced();
     });

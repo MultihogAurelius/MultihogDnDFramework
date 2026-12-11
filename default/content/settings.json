@@ -1,5 +1,9 @@
 {
     "firstRun": true,
+    "background": {
+        "name": "background2.jpeg",
+        "url": "url(\"backgrounds/background2.jpeg\")"
+    },
     "username": "User",
     "api_server": "http://127.0.0.1:5000/api",
     "preset_settings": "RecoveredRuins",
@@ -92,7 +96,7 @@
         "show_user_prompt_bias": true,
         "markdown_escape_strings": "",
         "fast_ui_mode": true,
-        "avatar_style": 0,
+        "avatar_style": 3,
         "chat_display": 0,
         "chat_width": 40,
         "play_message_sound": false,
@@ -109,7 +113,7 @@
         "italics_text_color": "rgba(145, 145, 145, 1)",
         "underline_text_color": "rgba(188, 231, 207, 1)",
         "quote_text_color": "rgba(225, 138, 36, 1)",
-        "chat_tint_color": "rgba(23, 23, 23, 1)",
+        "chat_tint_color": "rgba(23, 23, 23, 0.85)",
         "blur_tint_color": "rgba(23, 23, 23, 1)",
         "user_mes_blur_tint_color": "rgba(30, 30, 30, 0.9)",
         "bot_mes_blur_tint_color": "rgba(30, 30, 30, 0.9)",

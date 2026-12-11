@@ -531,6 +531,20 @@ async function getClientVersion() {
     $('#version_display, #version_display_welcome').text(displayVersion);
 }
 
+const MULTIHOG_UPDATE_TOAST_ONLY = 'multihogUpdateToastOnly';
+
+export function getShowMultihogUpdateDialog() {
+    return accountStorage.getItem(MULTIHOG_UPDATE_TOAST_ONLY) !== 'true';
+}
+
+export function setShowMultihogUpdateDialog(show) {
+    if (show) {
+        accountStorage.removeItem(MULTIHOG_UPDATE_TOAST_ONLY);
+    } else {
+        accountStorage.setItem(MULTIHOG_UPDATE_TOAST_ONLY, 'true');
+    }
+}
+
 async function notifyMultihogUpdate() {
     try {
         const response = await fetch('/version/update');
@@ -550,18 +564,38 @@ async function notifyMultihogUpdate() {
                 showMultihogUpdaterRestartNotice();
                 return;
             }
+            if (!getShowMultihogUpdateDialog()) {
+                toastr.info(t`Open General & Visuals in Multihog settings and select Update Multihog.`, t`Multihog update available`);
+                return;
+            }
             const heading = document.createElement('h3');
             heading.textContent = t`Multihog update available`;
             const message = document.createElement('p');
             message.textContent = t`Pull the latest Multihog changes from GitHub? Restart the server after the update finishes.`;
             const content = document.createElement('div');
             content.append(heading, message);
-            const result = await callGenericPopup(content, POPUP_TYPE.CONFIRM, '', {
-                okButton: 'Pull update',
-                cancelButton: 'Later',
+            const optOutId = 'multihog-update-use-notifications';
+            const popup = new Popup(content, POPUP_TYPE.CONFIRM, '', {
+                okButton: t`Pull update`,
+                cancelButton: t`Later`,
+                customInputs: [{
+                    id: optOutId,
+                    type: 'checkbox',
+                    label: t`Don't show this popup again (use notifications instead)`,
+                }],
                 defaultResult: POPUP_RESULT.NEGATIVE,
+                leftAlign: true,
             });
-            if (result === POPUP_RESULT.AFFIRMATIVE) await applyMultihogUpdate();
+            const { applySettingsThemeToPopup } = await import('./scripts/extensions/multihog/src/ui/settings-popup.js');
+            popup.dlg.classList.add('multihog-update-popup');
+            applySettingsThemeToPopup(popup);
+            await popup.show();
+            if (popup.inputResults?.get(optOutId) === true) {
+                setShowMultihogUpdateDialog(false);
+            }
+            if (popup.result === POPUP_RESULT.AFFIRMATIVE) {
+                await applyMultihogUpdate();
+            }
         }
     } catch (error) {
         console.debug('Could not check for a Multihog update', error);
@@ -580,7 +614,7 @@ function showMultihogRestartNotice() {
     });
 }
 
-async function applyMultihogUpdate() {
+export async function applyMultihogUpdate() {
     const progress = toastr.info(t`Pulling the latest Multihog changes…`, undefined, { timeOut: 0, extendedTimeOut: 0 });
     try {
         const response = await fetch('/version/update', { method: 'POST', headers: getRequestHeaders(), body: '{}' });
@@ -685,7 +719,6 @@ export const ANIMATION_DURATION_DEFAULT = 125;
 export let animation_duration = ANIMATION_DURATION_DEFAULT;
 export let animation_easing = 'ease-in-out';
 let popup_type = '';
-let chat_file_for_del = '';
 export let online_status = 'no_connection';
 
 export let is_send_press = false; //Send generation
@@ -9819,16 +9852,20 @@ export async function doNewChat({ deleteCurrentChat = false } = {}) {
     //Fix it; New chat doesn't create while open create character menu
     await waitUntilCondition(() => !isChatSaving, debounce_timeout.extended, 10);
     sourceView.throwIfAborted();
-    const previousIdentity = getChatIdentity();
-    chat_file_for_del = getCurrentChatDetails()?.sessionName;
-    if (deleteCurrentChat) await saveChatConditional();
+    if (deleteCurrentChat) await saveChatConditional({ throwOnError: true });
+    sourceView.throwIfAborted();
     await appStateClient.guardChatChange('');
     sourceView.throwIfAborted();
+    // The save can advance the revision and load token required to delete this chat.
+    const previousIdentity = getChatIdentity();
 
     if (selected_group) {
+        const groupId = selected_group;
         await clearChat({ clearData: true });
-        await createNewGroupChat(selected_group);
-        if (deleteCurrentChat) await deleteGroupChat(selected_group, chat_file_for_del, { jumpToNewChat: false }); // don't jump, new chat was already created and jumped to above
+        await createNewGroupChat(groupId);
+        if (deleteCurrentChat && previousIdentity.chatId) {
+            await deleteGroupChat(groupId, previousIdentity.chatId, { jumpToNewChat: false });
+        }
     } else {
         const narrator = characters[this_chid];
         const name = `${narrator.name} - ${humanizedDateTime()}`;

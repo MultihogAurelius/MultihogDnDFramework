@@ -36,6 +36,7 @@ const TAB_DEFS = [
 let _lastTab = 'general';
 let _folderName = 'SillyTavern-MultihogDnDFramework';
 let appearanceSaving = false;
+let readUpdateDialogPreference;
 
 /**
  * @returns {'dark'|'light'}
@@ -105,6 +106,9 @@ function installAppearanceToggle(tabsHost) {
             <button type="button" class="rt-so-appearance-btn" data-mode="light"><i class="fa-solid fa-sun"></i> Light</button>
         </div>`;
     general.insertBefore(bar, general.firstChild);
+
+    const updateCard = general.querySelector('.rt-so-update-card');
+    if (updateCard) bar.after(updateCard);
 
     bar.querySelectorAll('.rt-so-appearance-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -188,9 +192,10 @@ function expandPrimaryDrawer(tab) {
  * Must run BEFORE index.js binds settings controls by ID.
  *
  * @param {string} settingsHtml - rendered settings.html
- * @param {{ folderName?: string }} [opts]
+ * @param {{ folderName?: string, readUpdateDialogPreference?: () => boolean }} [opts]
  */
 export function initSettingsOverlay(settingsHtml, opts = {}) {
+    readUpdateDialogPreference = opts.readUpdateDialogPreference;
     if (opts.folderName) _folderName = opts.folderName;
 
     document.getElementById('rt-settings-overlay')?.remove();
@@ -406,6 +411,8 @@ export function switchSettingsOverlayTab(tabId) {
 export function openSettingsOverlay(tabId) {
     const overlay = document.getElementById('rt-settings-overlay');
     if (!overlay) return;
+    const updateDialog = overlay.querySelector('#multihog_show_update_dialog');
+    if (updateDialog && readUpdateDialogPreference) updateDialog.checked = readUpdateDialogPreference();
     resetSettingsPanelGeometry(overlay);
     overlay.classList.add('rt-so-open');
     overlay.setAttribute('aria-hidden', 'false');

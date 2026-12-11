@@ -10369,8 +10369,7 @@ dialog .rt-dungeon-graph-asset-tip,
     flex-direction: column !important;
     gap: 5px !important;
     margin: 14px 0 4px;
-    padding: 0 0 0 8px;
-    border-left: 2px solid rgba(120, 80, 220, 0.35);
+    padding: 0;
 }
 
 .mes_text .rt-cyoa-choices > p,
@@ -10413,8 +10412,7 @@ dialog .rt-dungeon-graph-asset-tip,
     flex-direction: column !important;
     gap: 5px !important;
     margin: 14px 0 4px !important;
-    padding: 0 0 0 8px !important;
-    border-left: 2px solid rgba(120, 80, 220, 0.35);
+    padding: 0 !important;
     line-height: 0 !important;
     font-size: 0 !important;
 }
@@ -10476,12 +10474,6 @@ dialog .rt-dungeon-graph-asset-tip,
     color: #c9b0ff;
     font-weight: 600;
 }
-
-.mes_text button[data-cyoa-bound]:has(.rt-cyoa-mech),
-.mes_text .rt-cyoa-choices button:has(.rt-cyoa-mech) {
-    border-left: 3px solid rgba(255, 180, 60, 0.45);
-}
-
 
 /* -- Settings Overlay (external floating window) --------------------------- */
 .rt-settings-overlay {
@@ -10592,6 +10584,40 @@ dialog .rt-dungeon-graph-asset-tip,
     --rt-so-btn-bg: rgba(20, 28, 40, 0.06);
     --rt-so-btn-hover: rgba(20, 28, 40, 0.12);
     --rt-so-drawer: rgba(20, 28, 40, 0.04);
+}
+
+/* Use the tracker's neutral colors with a solid backdrop for settings. */
+.rt-settings-overlay.rt-so-mode-dark .rt-so-panel {
+    --rt-so-fg: #eee;
+    --rt-so-fg-muted: #aaa;
+    --rt-so-bg: #1e1e1e;
+    --rt-so-bg-elev: color-mix(in srgb, white 5%, var(--rt-so-bg));
+    --rt-so-bg-rail: #141414;
+    --rt-so-border: rgba(255, 255, 255, 0.1);
+    --rt-so-input-bg: #1a1a1a;
+    --rt-so-input-border: #666;
+    --rt-so-accent: #d4a940;
+    --rt-so-accent-fg: #141414;
+    --rt-so-drawer: rgba(255, 255, 255, 0.03);
+    --interactable-outline-color: var(--rt-so-accent);
+    --interactable-outline-color-faint: var(--rt-so-accent);
+}
+
+.rt-settings-overlay.rt-so-mode-dark .rt-so-bg {
+    filter: grayscale(1);
+}
+
+.rt-settings-overlay.rt-so-mode-dark .rt-so-tab-btn.rt-so-tab-active {
+    background: color-mix(in srgb, var(--rt-so-accent) 14%, var(--rt-so-bg-rail));
+    border-color: var(--rt-so-accent);
+}
+
+.rt-settings-overlay.rt-so-mode-dark :is(.rt-so-tab-btn, .rt-so-appearance-btn):focus-visible {
+    outline-color: var(--rt-so-accent);
+}
+
+.rt-settings-overlay.rt-so-mode-dark :is(.rt-so-appearance-btn.active, .rt-so-tab-count) {
+    color: var(--rt-so-accent-fg);
 }
 
 .rt-settings-overlay.rt-so-mode-light .rt-so-panel {
@@ -11069,7 +11095,8 @@ dialog.popup.rt-help-popup {
     opacity: 0.85;
 }
 
-.rt-so-appearance-bar {
+.rt-so-appearance-bar,
+.rt-so-update-card {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -11089,6 +11116,43 @@ dialog.popup.rt-help-popup {
     font-size: 0.84em;
     font-weight: 600;
     color: var(--rt-so-fg-muted);
+}
+
+.rt-so-update-options {
+    display: grid;
+    gap: 6px;
+}
+
+.rt-settings-overlay .rt-so-update-options .checkbox_label {
+    margin: 0;
+    font-size: 0.82em;
+}
+
+.rt-settings-overlay .rt-so-panel .rt-so-update-card button.menu_button {
+    margin: 0 0 0 auto;
+    font-size: 0.82em;
+    font-weight: 600;
+}
+
+.rt-settings-overlay .rt-so-panel .rt-so-update-card button.menu_button:hover:enabled {
+    border-color: var(--rt-so-accent);
+    filter: none;
+}
+
+.rt-settings-overlay .rt-so-panel .rt-so-update-card button.menu_button:active:enabled {
+    background: color-mix(in srgb, var(--rt-so-accent) 15%, var(--rt-so-btn-bg));
+}
+
+.rt-settings-overlay .rt-so-panel .rt-so-update-card button.menu_button:focus-visible {
+    outline: 2px solid var(--rt-so-accent);
+    outline-offset: 2px;
+}
+
+.rt-settings-overlay .rt-so-panel .rt-so-update-card button.menu_button:disabled {
+    color: var(--rt-so-fg-muted);
+    opacity: 0.72;
+    cursor: wait;
+    filter: none;
 }
 
 .rt-so-appearance-seg {
@@ -11462,6 +11526,80 @@ dialog.popup.rt-help-popup {
 .rt-settings-popup[data-rt-theme="light"] .popup-button-cancel:hover,
 .rt-settings-popup[data-rt-theme="light"] .popup-button-close:hover {
     background: #cbd5e1 !important;
+}
+
+.rt-settings-popup.multihog-update-popup {
+    --mh-update-primary: color-mix(in srgb, var(--rt-sp-accent) 65%, black);
+    box-sizing: border-box;
+    padding: 18px;
+}
+
+.rt-settings-popup.multihog-update-popup[data-rt-theme="light"] {
+    --mh-update-primary: var(--rt-sp-accent);
+}
+
+.multihog-update-popup .popup-content {
+    margin: 0;
+    padding: 0;
+}
+
+.multihog-update-popup .popup-content p {
+    margin: 8px 0 0;
+    line-height: 1.5;
+}
+
+.multihog-update-popup .popup-inputs {
+    margin-top: 16px;
+    text-align: start;
+}
+
+.multihog-update-popup .popup-inputs .checkbox_label {
+    justify-content: flex-start;
+    gap: 8px;
+    color: var(--rt-sp-fg-muted);
+}
+
+.multihog-update-popup .popup-inputs label span {
+    opacity: 1;
+}
+
+.rt-settings-popup.multihog-update-popup .popup-inputs input[type="checkbox"] {
+    background-color: var(--rt-sp-input-bg);
+    border-color: var(--rt-sp-input-border);
+    box-shadow: none;
+    filter: none;
+}
+
+.multihog-update-popup .popup-controls {
+    align-self: stretch;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 20px;
+}
+
+.multihog-update-popup .popup-controls .menu_button {
+    flex: 0 0 auto;
+    margin: 0;
+    padding: 8px 14px;
+    border-radius: 8px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.rt-settings-popup.multihog-update-popup .popup-controls .popup-button-ok {
+    background: var(--mh-update-primary) !important;
+    border-color: var(--mh-update-primary) !important;
+    color: white !important;
+}
+
+.rt-settings-popup.multihog-update-popup .popup-controls .popup-button-ok:hover {
+    background: color-mix(in srgb, var(--mh-update-primary) 85%, black) !important;
+}
+
+.multihog-update-popup :is(.menu_button, input[type="checkbox"]):focus-visible {
+    outline: 2px solid var(--rt-sp-accent);
+    outline-offset: 2px;
 }
 
 /* Normalize inline dark-alpha card/panel styling inside Settings sub-modals in Light Mode */

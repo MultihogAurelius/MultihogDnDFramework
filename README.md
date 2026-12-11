@@ -80,6 +80,10 @@ Together they solve the four core problems of LLM tabletop RP: the AI forgetting
 
 Install Git and the Node.js version listed in [.node-version](.node-version). Clone the standalone repository with `git clone https://github.com/MultihogAurelius/MultihogDnDFramework-Standalone.git`. Run `Start.bat` on Windows or `bash start.sh` on macOS and Linux from the checkout.
 
+### API support
+
+Multihog supports only OpenAI-compatible endpoints. If you want support for a non-OpenAI-compatible endpoint, such as Anthropic's native API, please open a pull request with the necessary changes.
+
 ### Updates
 
 Use the in-app update prompt, or stop Multihog and run `git pull --ff-only origin` before restarting. On Windows, `UpdateAndStart.bat` also pulls and starts the app.

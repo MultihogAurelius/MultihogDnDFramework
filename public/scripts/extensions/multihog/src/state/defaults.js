@@ -607,26 +607,26 @@ You may be asked to use Markers: ((PLS)), ((B)), ((XB)), ((BDG)), ((HGT)). These
 
             stripOldChoicesFromPrompt: true,
 
-            buttonColor: '#120a28',
+            buttonColor: '#000000',
 
-            buttonOpacity: 0.9,
+            buttonOpacity: 0.26,
 
-            buttonTextColor: '',
+            buttonTextColor: '#ffffff',
 
-            buttonBorderColor: '',
+            buttonBorderColor: '#c16f00',
 
-            choiceAccentColor: '',
+            choiceAccentColor: '#ffb600',
 
-            mechColor: '#ffc966',
-            mechBgColor: '',
+            mechColor: '#ffa80d',
+            mechBgColor: '#ffa700',
 
-            mechBgOpacity: 0.14,
+            mechBgOpacity: 0.12,
 
-            dcColor: '#ff9f6b',
+            dcColor: '#ffff66',
 
-            modColor: '#9fd4ff',
+            modColor: '#899dff',
 
-            tagColor: '#c9b0ff',
+            tagColor: '#ff69ff',
 
             mechAccentColor: '',
 

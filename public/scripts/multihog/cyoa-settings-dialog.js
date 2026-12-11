@@ -3,7 +3,7 @@ import { applySettingsThemeToPopup } from '../extensions/multihog/src/ui/setting
 import { buildCyoaPrompt, DEFAULT_CYOA_SLOTS } from '../extensions/multihog/constants.js';
 import { escapeHtml } from '../extensions/multihog/memo-processor.js';
 import { createCyoaConfigurationEditor } from './cyoa-configuration-editor.js';
-import { parseCyoaPresetExport } from './cyoa-configuration-contract.js';
+import { CYOA_DEFAULTS, parseCyoaPresetExport } from './cyoa-configuration-contract.js';
 import { readCyoaStyleSettings, updateCyoaStyle } from './cyoa-style.js';
 
 const CYOA_SWATCH_STYLE = 'width:32px;height:22px;flex-shrink:0;border-radius:4px;border:1px solid currentColor;cursor:pointer;';
@@ -78,7 +78,7 @@ function regeneratePromptPreview(popupEl) {
 /** @param {Record<string, any>} cfg */
 function buildCyoaStylePreviewHtml(cfg) {
     const st = readCyoaStyleSettings(cfg);
-    return `<div style="border-left:2px solid ${st.choiceAccent};padding-left:8px;"><div style="display:block;width:100%;text-align:left;padding:6px 10px;border-radius:5px;border:1px solid ${st.borderColor};border-left:3px solid ${st.mechAccent};background:${st.bg};color:${st.textColor};font-size:12px;line-height:1.4;cursor:default;">
+    return `<div style="border-left:${st.choiceStripe};padding-left:${st.choicePadding};"><div style="display:block;width:100%;text-align:left;padding:6px 10px;border-radius:5px;border:1px solid ${st.borderColor};${st.rollStripe ? `border-left:${st.rollStripe};` : ''}background:${st.bg};color:${st.textColor};font-size:12px;line-height:1.4;cursor:default;">
         3. Slip along the hull's shadows — <span style="color:${st.mechColor};background:${st.mechBg};border-radius:3px;padding:0 4px;font-family:ui-monospace,monospace;">[Stealth (<span style="color:${st.modColor};">(+6)</span> <span style="color:${st.dcColor};">DC 14</span>)]</span>
     </div>
     <div style="margin-top:5px;font-size:11px;opacity:0.75;">1. <span style="color:${st.tagColor};font-weight:600;">[Attack]</span> Swing the sword</div></div>`;
@@ -91,17 +91,17 @@ function readCyoaStyleFromDialog(dlg) {
     const accentCustom = !!dlg.querySelector('#cyoa-accent-custom')?.checked;
     const mechAccentCustom = !!dlg.querySelector('#cyoa-mech-accent-custom')?.checked;
     return {
-        buttonColor: dlg.querySelector('#cyoa-btn-color')?.value || '#120a28',
-        buttonOpacity: (parseInt(dlg.querySelector('#cyoa-btn-opacity')?.value ?? '90', 10) / 100),
+        buttonColor: dlg.querySelector('#cyoa-btn-color')?.value || CYOA_DEFAULTS.buttonColor,
+        buttonOpacity: (parseInt(dlg.querySelector('#cyoa-btn-opacity')?.value ?? Math.round(CYOA_DEFAULTS.buttonOpacity * 100), 10) / 100),
         buttonTextColor: useThemeText ? '' : (dlg.querySelector('#cyoa-text-color')?.value || ''),
         buttonBorderColor: borderCustom ? (dlg.querySelector('#cyoa-border-color')?.value || '') : '',
         choiceAccentColor: accentCustom ? (dlg.querySelector('#cyoa-accent-color')?.value || '') : '',
-        mechColor: dlg.querySelector('#cyoa-mech-color')?.value || '#ffc966',
+        mechColor: dlg.querySelector('#cyoa-mech-color')?.value || CYOA_DEFAULTS.mechColor,
         mechBgColor: dlg.querySelector('#cyoa-mech-bg-color')?.value || '',
-        mechBgOpacity: (parseInt(dlg.querySelector('#cyoa-mech-bg-opacity')?.value ?? '14', 10) / 100),
-        dcColor: dlg.querySelector('#cyoa-dc-color')?.value || '#ff9f6b',
-        modColor: dlg.querySelector('#cyoa-mod-color')?.value || '#9fd4ff',
-        tagColor: dlg.querySelector('#cyoa-tag-color')?.value || '#c9b0ff',
+        mechBgOpacity: (parseInt(dlg.querySelector('#cyoa-mech-bg-opacity')?.value ?? Math.round(CYOA_DEFAULTS.mechBgOpacity * 100), 10) / 100),
+        dcColor: dlg.querySelector('#cyoa-dc-color')?.value || CYOA_DEFAULTS.dcColor,
+        modColor: dlg.querySelector('#cyoa-mod-color')?.value || CYOA_DEFAULTS.modColor,
+        tagColor: dlg.querySelector('#cyoa-tag-color')?.value || CYOA_DEFAULTS.tagColor,
         mechAccentColor: mechAccentCustom ? (dlg.querySelector('#cyoa-mech-accent-color')?.value || '') : '',
     };
 }
@@ -111,8 +111,8 @@ function refreshCyoaStylePreview(dlg) {
     const preview = dlg.querySelector('#cyoa-style-preview');
     if (!preview) return;
     preview.innerHTML = buildCyoaStylePreviewHtml(readCyoaStyleFromDialog(dlg));
-    const hex = dlg.querySelector('#cyoa-btn-color')?.value || '#120a28';
-    const pct = parseInt(dlg.querySelector('#cyoa-btn-opacity')?.value ?? '90', 10);
+    const hex = dlg.querySelector('#cyoa-btn-color')?.value || CYOA_DEFAULTS.buttonColor;
+    const pct = parseInt(dlg.querySelector('#cyoa-btn-opacity')?.value ?? Math.round(CYOA_DEFAULTS.buttonOpacity * 100), 10);
     const label = dlg.querySelector('#cyoa-btn-opacity-label');
     const mechanicsOpacity = dlg.querySelector('#cyoa-mech-bg-opacity-label');
     if (mechanicsOpacity) mechanicsOpacity.textContent = `${dlg.querySelector('#cyoa-mech-bg-opacity').value}%`;
@@ -350,10 +350,10 @@ export async function showCyoaSettingsPopup({ visualsOnly = false } = {}) {
         <div style="display:flex;flex-direction:column;gap:6px;padding:8px 10px;border-radius:6px;background:rgba(0,0,0,0.15);border:1px solid rgba(255,255,255,0.06);">
             <label style="display:flex;align-items:center;gap:8px;font-size:12px;flex-wrap:wrap;">
                 <span style="min-width:92px;opacity:0.85;">Background</span>
-                <button type="button" data-cyoa-color aria-label="Button background" id="cyoa-btn-color" value="${cfg.buttonColor || '#120a28'}" style="${CYOA_SWATCH_STYLE}"></button>
-                <input type="range" id="cyoa-btn-opacity" min="0" max="100" value="${Math.round((cfg.buttonOpacity ?? 0.9) * 100)}" style="flex:1;min-width:70px;max-width:110px;accent-color:rgba(120,80,220,0.8);" />
-                <span id="cyoa-btn-opacity-label" style="font-size:10px;opacity:0.6;min-width:28px;">${Math.round((cfg.buttonOpacity ?? 0.9) * 100)}%</span>
-                <span id="cyoa-btn-preview" style="display:inline-block;width:24px;height:18px;border-radius:3px;border:1px solid rgba(255,255,255,0.25);background:${cfg.buttonColor || '#120a28'};"></span>
+                <button type="button" data-cyoa-color aria-label="Button background" id="cyoa-btn-color" value="${cfg.buttonColor || CYOA_DEFAULTS.buttonColor}" style="${CYOA_SWATCH_STYLE}"></button>
+                <input type="range" id="cyoa-btn-opacity" min="0" max="100" value="${Math.round((cfg.buttonOpacity ?? CYOA_DEFAULTS.buttonOpacity) * 100)}" style="flex:1;min-width:70px;max-width:110px;accent-color:rgba(120,80,220,0.8);" />
+                <span id="cyoa-btn-opacity-label" style="font-size:10px;opacity:0.6;min-width:28px;">${Math.round((cfg.buttonOpacity ?? CYOA_DEFAULTS.buttonOpacity) * 100)}%</span>
+                <span id="cyoa-btn-preview" style="display:inline-block;width:24px;height:18px;border-radius:3px;border:1px solid rgba(255,255,255,0.25);background:${cfg.buttonColor || CYOA_DEFAULTS.buttonColor};"></span>
             </label>
             <label style="display:flex;align-items:center;gap:8px;font-size:12px;flex-wrap:wrap;">
                 <span style="min-width:92px;opacity:0.85;">Text colour</span>
@@ -376,11 +376,11 @@ export async function showCyoaSettingsPopup({ visualsOnly = false } = {}) {
 
         <div style="margin-top:14px;font-size:11px;font-weight:bold;opacity:0.6;text-transform:uppercase;letter-spacing:0.05em;margin-bottom:6px;">Bracket Highlights</div>
         <div style="display:flex;flex-direction:column;gap:6px;padding:8px 10px;border-radius:6px;background:rgba(0,0,0,0.15);border:1px solid rgba(255,255,255,0.06);">
-            <label style="display:flex;align-items:center;gap:8px;font-size:12px;"><span style="min-width:92px;opacity:0.85;">Mechanics text</span><button type="button" data-cyoa-color aria-label="Mechanics text" id="cyoa-mech-color" value="${cfg.mechColor || '#ffc966'}" style="${CYOA_SWATCH_STYLE}"></button></label>
-            <label style="display:flex;align-items:center;gap:8px;font-size:12px;"><span style="min-width:92px;opacity:0.85;">Mechanics background</span><button type="button" data-cyoa-color aria-label="Mechanics background" id="cyoa-mech-bg-color" value="${cfg.mechBgColor || cfg.mechColor || '#ffc966'}" style="${CYOA_SWATCH_STYLE}"></button><input type="range" id="cyoa-mech-bg-opacity" aria-label="Mechanics background opacity" min="0" max="100" value="${Math.round((cfg.mechBgOpacity ?? 0.14) * 100)}" style="flex:1;max-width:120px;accent-color:rgba(255,180,60,0.85);" /><span id="cyoa-mech-bg-opacity-label" style="font-size:10px;opacity:0.6;min-width:28px;">${Math.round((cfg.mechBgOpacity ?? 0.14) * 100)}%</span></label>
-            <label style="display:flex;align-items:center;gap:8px;font-size:12px;"><span style="min-width:92px;opacity:0.85;">DC / vs AC</span><button type="button" data-cyoa-color aria-label="DC / vs AC" id="cyoa-dc-color" value="${cfg.dcColor || '#ff9f6b'}" style="${CYOA_SWATCH_STYLE}"></button></label>
-            <label style="display:flex;align-items:center;gap:8px;font-size:12px;"><span style="min-width:92px;opacity:0.85;">Modifiers</span><button type="button" data-cyoa-color aria-label="Modifiers" id="cyoa-mod-color" value="${cfg.modColor || '#9fd4ff'}" style="${CYOA_SWATCH_STYLE}"></button></label>
-            <label style="display:flex;align-items:center;gap:8px;font-size:12px;"><span style="min-width:92px;opacity:0.85;">Prefix / trait</span><button type="button" data-cyoa-color aria-label="Prefix / trait" id="cyoa-tag-color" value="${cfg.tagColor || '#c9b0ff'}" style="${CYOA_SWATCH_STYLE}"></button></label>
+            <label style="display:flex;align-items:center;gap:8px;font-size:12px;"><span style="min-width:92px;opacity:0.85;">Mechanics text</span><button type="button" data-cyoa-color aria-label="Mechanics text" id="cyoa-mech-color" value="${cfg.mechColor || CYOA_DEFAULTS.mechColor}" style="${CYOA_SWATCH_STYLE}"></button></label>
+            <label style="display:flex;align-items:center;gap:8px;font-size:12px;"><span style="min-width:92px;opacity:0.85;">Mechanics background</span><button type="button" data-cyoa-color aria-label="Mechanics background" id="cyoa-mech-bg-color" value="${cfg.mechBgColor || cfg.mechColor || CYOA_DEFAULTS.mechColor}" style="${CYOA_SWATCH_STYLE}"></button><input type="range" id="cyoa-mech-bg-opacity" aria-label="Mechanics background opacity" min="0" max="100" value="${Math.round((cfg.mechBgOpacity ?? CYOA_DEFAULTS.mechBgOpacity) * 100)}" style="flex:1;max-width:120px;accent-color:rgba(255,180,60,0.85);" /><span id="cyoa-mech-bg-opacity-label" style="font-size:10px;opacity:0.6;min-width:28px;">${Math.round((cfg.mechBgOpacity ?? CYOA_DEFAULTS.mechBgOpacity) * 100)}%</span></label>
+            <label style="display:flex;align-items:center;gap:8px;font-size:12px;"><span style="min-width:92px;opacity:0.85;">DC / vs AC</span><button type="button" data-cyoa-color aria-label="DC / vs AC" id="cyoa-dc-color" value="${cfg.dcColor || CYOA_DEFAULTS.dcColor}" style="${CYOA_SWATCH_STYLE}"></button></label>
+            <label style="display:flex;align-items:center;gap:8px;font-size:12px;"><span style="min-width:92px;opacity:0.85;">Modifiers</span><button type="button" data-cyoa-color aria-label="Modifiers" id="cyoa-mod-color" value="${cfg.modColor || CYOA_DEFAULTS.modColor}" style="${CYOA_SWATCH_STYLE}"></button></label>
+            <label style="display:flex;align-items:center;gap:8px;font-size:12px;"><span style="min-width:92px;opacity:0.85;">Prefix / trait</span><button type="button" data-cyoa-color aria-label="Prefix / trait" id="cyoa-tag-color" value="${cfg.tagColor || CYOA_DEFAULTS.tagColor}" style="${CYOA_SWATCH_STYLE}"></button></label>
             <label style="display:flex;align-items:center;gap:8px;font-size:12px;flex-wrap:wrap;"><span style="min-width:92px;opacity:0.85;">Roll accent</span><input type="checkbox" id="cyoa-mech-accent-custom" ${cfg.mechAccentColor ? 'checked' : ''} /><button type="button" data-cyoa-color aria-label="Roll accent" id="cyoa-mech-accent-color" value="${cfg.mechAccentColor || cfg.mechColor || '#ffb43c'}" style="${CYOA_SWATCH_STYLE}" ${cfg.mechAccentColor ? '' : 'disabled'}></button><span style="font-size:10px;opacity:0.55;">Left stripe on roll choices</span></label>
             <div style="display:flex;justify-content:flex-end;margin-top:2px;"><button type="button" id="cyoa-colors-reset" style="font-size:10px;background:none;border:1px solid rgba(255,255,255,0.18);border-radius:4px;color:inherit;padding:2px 8px;cursor:pointer;opacity:0.75;">Reset colours to default</button></div>
         </div>
@@ -476,26 +476,27 @@ export async function showCyoaSettingsPopup({ visualsOnly = false } = {}) {
             if (e.target.id === 'cyoa-colors-reset') {
                 const setVal = (sel, val) => { const el = dlg.querySelector(sel); if (el) el.value = val; };
                 const setChk = (sel, val) => { const el = dlg.querySelector(sel); if (el) el.checked = val; };
-                setVal('#cyoa-btn-color', '#120a28');
-                setVal('#cyoa-btn-opacity', '90');
-                setVal('#cyoa-text-color', '#e8e8e8');
-                setChk('#cyoa-text-theme', true);
-                setChk('#cyoa-border-custom', false);
-                setVal('#cyoa-border-color', '#7850dc');
-                setChk('#cyoa-accent-custom', false);
-                setVal('#cyoa-accent-color', '#7850dc');
-                setVal('#cyoa-mech-color', '#ffc966');
-                setVal('#cyoa-mech-bg-color', '#ffc966');
-                setVal('#cyoa-mech-bg-opacity', '14');
-                setVal('#cyoa-dc-color', '#ff9f6b');
-                setVal('#cyoa-mod-color', '#9fd4ff');
-                setVal('#cyoa-tag-color', '#c9b0ff');
-                setChk('#cyoa-mech-accent-custom', false);
-                setVal('#cyoa-mech-accent-color', '#ffb43c');
-                dlg.querySelector('#cyoa-text-color').disabled = true;
-                dlg.querySelector('#cyoa-border-color').disabled = true;
-                dlg.querySelector('#cyoa-accent-color').disabled = true;
-                dlg.querySelector('#cyoa-mech-accent-color').disabled = true;
+                const defaults = CYOA_DEFAULTS;
+                const setOptionalColor = (selector, value, fallback) => {
+                    setVal(selector, value || fallback);
+                    dlg.querySelector(selector).disabled = !value;
+                };
+                setVal('#cyoa-btn-color', defaults.buttonColor);
+                setVal('#cyoa-btn-opacity', Math.round(defaults.buttonOpacity * 100));
+                setChk('#cyoa-text-theme', !defaults.buttonTextColor);
+                setOptionalColor('#cyoa-text-color', defaults.buttonTextColor, '#e8e8e8');
+                setChk('#cyoa-border-custom', !!defaults.buttonBorderColor);
+                setOptionalColor('#cyoa-border-color', defaults.buttonBorderColor, '#7850dc');
+                setChk('#cyoa-accent-custom', !!defaults.choiceAccentColor);
+                setOptionalColor('#cyoa-accent-color', defaults.choiceAccentColor, '#7850dc');
+                setVal('#cyoa-mech-color', defaults.mechColor);
+                setVal('#cyoa-mech-bg-color', defaults.mechBgColor || defaults.mechColor);
+                setVal('#cyoa-mech-bg-opacity', Math.round(defaults.mechBgOpacity * 100));
+                setVal('#cyoa-dc-color', defaults.dcColor);
+                setVal('#cyoa-mod-color', defaults.modColor);
+                setVal('#cyoa-tag-color', defaults.tagColor);
+                setChk('#cyoa-mech-accent-custom', !!defaults.mechAccentColor);
+                setOptionalColor('#cyoa-mech-accent-color', defaults.mechAccentColor, defaults.mechColor);
                 refreshCyoaStylePreview(dlg);
                 return;
             }
@@ -579,7 +580,7 @@ export async function showCyoaSettingsPopup({ visualsOnly = false } = {}) {
             const values = readCyoaStyleFromDialog(dlg);
             // Legacy themes use the text color as their background. Materialize
             // that tint when the text changes so the background stays put.
-            const initialMechColor = cfg.mechColor || '#ffc966';
+            const initialMechColor = cfg.mechColor || CYOA_DEFAULTS.mechColor;
             const initialMechBgColor = cfg.mechBgColor || initialMechColor;
             if (values.mechBgColor === initialMechBgColor && (cfg.mechBgColor || values.mechColor === initialMechColor)) {
                 delete values.mechBgColor;

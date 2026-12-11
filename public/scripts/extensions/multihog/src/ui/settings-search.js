@@ -22,6 +22,7 @@ const ATOMIC_SELECTOR = [
     '.checkbox_label',
     '.rt-seg-toggle',
     '.rt-so-appearance-bar',
+    '.rt-so-update-card',
     '.rt-so-appearance-seg',
     '.rt-connections-models-intro',
     '.rt-loc-settings-intro',

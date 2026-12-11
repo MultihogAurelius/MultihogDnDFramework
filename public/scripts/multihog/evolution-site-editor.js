@@ -1,3 +1,4 @@
+import { generateUuid } from './uuid.js';
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { inspectEvolutionSitePreferences, commitEvolutionSitePreferences } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { evolutionIntervalHoursForSettings } from '../extensions/multihog/map-evolution-lib.js';
@@ -34,7 +35,7 @@ function sameOperations(a, b) {
 }
 
 export async function openEvolutionSiteEditor({ identity = getChatIdentity, signal = getChatViewSignal,
-    inspect = inspectEvolutionSitePreferences, commit = commitEvolutionSitePreferences, mutationId = () => crypto.randomUUID() } = {}) {
+    inspect = inspectEvolutionSitePreferences, commit = commitEvolutionSitePreferences, mutationId = generateUuid } = {}) {
     const target = identity(), fence = signal();
     if (target.state !== 'loaded' || !target.chatId) throw new Error('Load an Evolution campaign first.');
     const isCurrent = () => !fence.aborted && identity().state === 'loaded' && identity().chatId === target.chatId;

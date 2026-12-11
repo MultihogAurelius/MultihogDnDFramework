@@ -1,3 +1,4 @@
+import { generateUuid } from './uuid.js';
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { readStateComponent, renameMemoActorValue } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { callGenericPopup, POPUP_TYPE } from '../popup.js';
@@ -27,7 +28,7 @@ export function createMemoActorRename(actorId) {
             if (pending && pending.label !== nextLabel) throw new Error('Retry the pending rename before changing the name again.');
             if (!pending && readStateComponent('tracker', { fields: [] }).revision !== trackerRevision) throw conflict();
             pending ||= { chatId: identity.chatId, actorId, label: nextLabel, expectedChatRevision: identity.revision,
-                expectedTrackerRevision: trackerRevision, mutationId: crypto.randomUUID() };
+                expectedTrackerRevision: trackerRevision, mutationId: generateUuid() };
             saving = true;
             try {
                 const result = await renameMemoActorValue(pending);

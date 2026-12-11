@@ -1,3 +1,4 @@
+import { generateUuid } from './uuid.js';
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { readStateComponent, flushStateSaves, commitCyoaConfigurationValue } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { captureUtilityEditorContext, assertUtilityEditorContext } from './utility-editor-context.js';
@@ -18,7 +19,7 @@ export function readCyoaConfiguration({ read = readStateComponent, identity = ge
 }
 export async function createCyoaConfigurationEditor({ flush = flushStateSaves, identity = getChatIdentity, signal = getChatViewSignal,
     capture = captureUtilityEditorContext, assert = assertUtilityEditorContext, read = readCyoaConfiguration,
-    write = commitCyoaConfigurationValue, mutationId = () => crypto.randomUUID() } = {}) {
+    write = commitCyoaConfigurationValue, mutationId = generateUuid } = {}) {
     const target = identity(), fence = signal();
     const component = narratorConfigurationComponent(target);
     const current = () => !!component && !fence.aborted && identity().state === target.state && identity().chatId === target.chatId;

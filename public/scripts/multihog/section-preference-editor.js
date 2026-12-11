@@ -1,10 +1,11 @@
+import { generateUuid } from './uuid.js';
 import { readStateComponent, commitGlobalValues } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { getChatViewSignal } from '../chat-state-client.js';
 import { SECTION_FIELDS, validSectionPreference } from './section-preferences.js';
 
 /** One modal owns a detached document and exact retry envelope, never the settings facade. */
 export function createSectionPreferenceEditor({ read = readStateComponent, write = commitGlobalValues,
-    signal = getChatViewSignal(), mutationId = () => crypto.randomUUID() } = {}) {
+    signal = getChatViewSignal(), mutationId = generateUuid } = {}) {
     let view = read('global-config', { fields: SECTION_FIELDS }), pending = null, running = false;
     const assertCurrent = () => { if (signal.aborted) throw new Error('The section editor campaign changed. Reopen it.'); };
     return {

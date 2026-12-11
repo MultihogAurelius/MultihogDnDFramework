@@ -2,6 +2,8 @@
  * Serializes optimistic document writes and coalesces changes made while a
  * request is in flight. There is never more than one commit callback running.
  */
+import { generateUuid } from './multihog/uuid.js';
+
 export class RevisionedSaveQueue {
     #revision;
     #commit;
@@ -46,7 +48,7 @@ export class RevisionedSaveQueue {
             const acknowledgement = await this.#commit({
                 snapshot,
                 expectedRevision: this.#revision,
-                mutationId: crypto.randomUUID(),
+                mutationId: generateUuid(),
             });
             const revision = Number(acknowledgement?.revision);
             if (!Number.isInteger(revision) || revision !== this.#revision + 1) {

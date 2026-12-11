@@ -1,9 +1,10 @@
+import { generateUuid } from './uuid.js';
 import { loadCartridgeValues } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { captureUtilityEditorContext, assertUtilityEditorContext } from './utility-editor-context.js';
 import { getChatViewSignal } from '../chat-state-client.js';
 
 export function inspectCartridgeLoad(cartridgeId, { capture = captureUtilityEditorContext, assert = assertUtilityEditorContext,
-    write = loadCartridgeValues, signal = getChatViewSignal(), newMutationId = () => crypto.randomUUID() } = {}) {
+    write = loadCartridgeValues, signal = getChatViewSignal(), newMutationId = generateUuid } = {}) {
     const context = capture({ globalFields: ['gameCartridges'] });
     if (!context.chat) throw new Error('Open a campaign before loading a Game Cartridge.');
     if (cartridgeId !== '__stock__' && !context.globalView.value.gameCartridges?.some(row => row.id === cartridgeId)) throw new Error('The reviewed cartridge no longer exists.');

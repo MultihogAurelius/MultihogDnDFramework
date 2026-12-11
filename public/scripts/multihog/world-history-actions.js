@@ -1,10 +1,11 @@
+import { generateUuid } from './uuid.js';
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { inspectCampaignWorldHistory, purgeCampaignWorldHistory } from '../extensions/multihog/src/state/sqlite-state-store.js';
 
 /** Bind inspection, confirmation and acknowledgement to one immutable chat view. */
 export function captureWorldHistoryPurge({ getIdentity = getChatIdentity, getViewSignal = getChatViewSignal,
     inspect = inspectCampaignWorldHistory, commit = purgeCampaignWorldHistory,
-    mutationId = crypto.randomUUID() } = {}) {
+    mutationId = generateUuid() } = {}) {
     const chatId = getIdentity().chatId;
     const signal = getViewSignal();
     const isCurrent = () => Boolean(chatId) && !signal.aborted && getIdentity().chatId === chatId;

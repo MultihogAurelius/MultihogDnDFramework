@@ -1,3 +1,4 @@
+import { generateUuid } from './uuid.js';
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { inspectPromptRelease, commitPromptRelease, resetPromptDefaults } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { PROMPT_DEFAULTS_CATEGORIES } from '../extensions/multihog/src/state/factory-and-diff.js';
@@ -15,7 +16,7 @@ function verify(view, chatId) {
 
 /** Manual reset has the same captured contract, but never acknowledges a release. */
 export function createPromptResetController({ identity = getChatIdentity, signal = getChatViewSignal, inspect = inspectPromptRelease,
-    commit = resetPromptDefaults, mutationId = () => crypto.randomUUID() } = {}) {
+    commit = resetPromptDefaults, mutationId = generateUuid } = {}) {
     const target = identity(), chatId = target.state === 'loaded' ? target.chatId : '', fence = signal();
     const isCurrent = () => !fence.aborted && (identity().state === 'loaded' ? identity().chatId : '') === chatId;
     let pending, running, activePreset;
@@ -48,7 +49,7 @@ export function createPromptResetController({ identity = getChatIdentity, signal
 }
 /** One captured review and exact retry envelope; no mutable settings or optimistic UI. */
 export function createPromptReleaseController({ identity = getChatIdentity, signal = getChatViewSignal, inspect = inspectPromptRelease,
-    commit = commitPromptRelease, choose, saveCartridge, onSaved = () => {}, onPending = () => {}, mutationId = () => crypto.randomUUID() } = {}) {
+    commit = commitPromptRelease, choose, saveCartridge, onSaved = () => {}, onPending = () => {}, mutationId = generateUuid } = {}) {
     let pending, running;
     async function execute({ startup = false } = {}) {
         if (running) return running;

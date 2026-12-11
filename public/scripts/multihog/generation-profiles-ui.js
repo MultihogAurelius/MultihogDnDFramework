@@ -1,3 +1,4 @@
+import { generateUuid } from './uuid.js';
 import { captureNativeGenerationProfile } from './native-profile-capture-client.js';
 import { getRequestHeaders } from '../../script.js';
 import { callGenericPopup, POPUP_TYPE } from '../popup.js';
@@ -53,7 +54,7 @@ export async function showGenerationProfiles() {
                 const confirmed = await callGenericPopup('Replace this profile’s provider and settings with the current API connection? Agents selecting its ID will use the new configuration on their next run.', POPUP_TYPE.CONFIRM);
                 if (!confirmed) return;
                 const draft = await captureNativeGenerationProfile();
-                pendingReplacement = { ...draft, id: profile.id, name: profile.name, expectedRevision: profile.revision, mutationId: crypto.randomUUID() };
+                pendingReplacement = { ...draft, id: profile.id, name: profile.name, expectedRevision: profile.revision, mutationId: generateUuid() };
                 return saveGenerationProfile(pendingReplacement, headers());
             });
             action(row, 'Delete', async () => {
@@ -72,7 +73,7 @@ export async function showGenerationProfiles() {
         save.disabled = true;
         try {
             pendingCreate ||= { ...await captureNativeGenerationProfile(),
-                name: name.value.trim(), mutationId: crypto.randomUUID() };
+                name: name.value.trim(), mutationId: generateUuid() };
             await saveGenerationProfile(pendingCreate, headers());
             pendingCreate = null;
             status.textContent = 'Profile saved. Agent profile lists refresh when opened.';

@@ -1,3 +1,4 @@
+import { generateUuid } from './uuid.js';
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { appStateClient } from '../app-state-client.js';
 import { commitNpcRelationshipValue, flushStateSaves, registerStateSaveDrain } from '../extensions/multihog/src/state/sqlite-state-store.js';
@@ -11,7 +12,7 @@ const conflict = () => Object.assign(new Error('The NPC relationship view change
 
 export async function createNpcRelationshipEditor(entryId, { identity = getChatIdentity, signal = getChatViewSignal,
     read = inspect, write = commitNpcRelationshipValue, flush = flushStateSaves, register = registerStateSaveDrain,
-    mutationId = () => crypto.randomUUID() } = {}) {
+    mutationId = generateUuid } = {}) {
     const loaded = identity(), target = { state: loaded.state, chatId: loaded.chatId, revision: loaded.revision, loadToken: loaded.loadToken }, fence = signal();
     const isCurrent = () => !fence.aborted && identity().state === 'loaded' && identity().chatId === target.chatId && identity().revision === target.revision;
     if (target.state !== 'loaded' || !target.chatId || typeof entryId !== 'string') throw conflict();

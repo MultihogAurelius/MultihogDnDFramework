@@ -1,3 +1,4 @@
+import { generateUuid } from './uuid.js';
 import { multihogFetch } from './api-fetch.js';
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import {
@@ -334,7 +335,7 @@ export function createGenerationSession({
         if (!run?.id) return false;
         session.acting = true; status(session);
         try {
-            const options = { ...transportOptions(), expectedRevision: run.chatRevision, mutationId: crypto.randomUUID() };
+            const options = { ...transportOptions(), expectedRevision: run.chatRevision, mutationId: generateUuid() };
             if (action === 'stop') {
                 const cancelPostTurn = run.mode !== 'manual' && run.mode !== 'rebuild' && isNarratorCommitted(run);
                 await abort(run.id, cancelPostTurn ? { ...options, cancelPostTurn: true } : options);

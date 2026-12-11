@@ -1,3 +1,4 @@
+import { generateUuid } from './uuid.js';
 import { flushNativeSettingsSource } from '../native-settings-source.js';
 import { multihogFetch } from './api-fetch.js';
 
@@ -37,11 +38,11 @@ export function listImageJobs(chatId, options = {}) {
 export function controlImageJob(job, action, options = {}) {
     if (!['retry', 'abort'].includes(action)) throw new Error('Invalid image job action.');
     return request(`/api/multihog/images/jobs/${encodeURIComponent(job.id)}/${action}`, { ...options,
-        method: 'POST', body: { expectedRevision: job.revision, mutationId: options.mutationId || crypto.randomUUID() } });
+        method: 'POST', body: { expectedRevision: job.revision, mutationId: options.mutationId || generateUuid() } });
 }
 
 export async function triggerCurrentSceneArt({ chatId, expectedChatRevision, source = 'pollinations',
-    mutationId = crypto.randomUUID(), headers = {}, fetchImpl,
+    mutationId = generateUuid(), headers = {}, fetchImpl,
     flushNative = flushNativeSettingsSource } = {}) {
     if (source === 'native') await flushNative();
     return request('/api/multihog/images/scene/trigger', { method: 'POST', headers, fetchImpl,
@@ -51,7 +52,7 @@ export async function triggerCurrentSceneArt({ chatId, expectedChatRevision, sou
 /** Inputs are captured by the caller; this service never resolves a live/visible chat. */
 export async function runImageGeneration({ prompt, source = 'pollinations', model = 'flux', allowFallback = true,
     chatId = null, expectedChatRevision = null, expectedVisualRevision = null, target = null, imageType,
-    mutationId = crypto.randomUUID(), signal, pollIntervalMs = 500, headers = {}, fetchImpl,
+    mutationId = generateUuid(), signal, pollIntervalMs = 500, headers = {}, fetchImpl,
     flushNative = flushNativeSettingsSource, onQueued = () => {} } = {}) {
     signal?.throwIfAborted();
     if (target && (Object.keys(target).some(key => !['subjectId', 'subjectChecksum'].includes(key))

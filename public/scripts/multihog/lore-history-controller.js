@@ -1,3 +1,4 @@
+import { generateUuid } from './uuid.js';
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { readStateComponent, flushStateSaves, refreshDatabaseCampaign } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { listLorebookHistory, undoLorebookHistory, redoLorebookHistory, clearLorebookHistory } from '../extensions/multihog/src/state/lorebook-api.js';
@@ -6,7 +7,7 @@ import { listLorebookHistory, undoLorebookHistory, redoLorebookHistory, clearLor
 export function createLoreHistoryController({ identity = getChatIdentity, viewSignal = getChatViewSignal,
     read = readStateComponent, flush = flushStateSaves, refresh = refreshDatabaseCampaign,
     list = listLorebookHistory, undo = undoLorebookHistory, redo = redoLorebookHistory, clear = clearLorebookHistory,
-    mutationId = () => crypto.randomUUID(), notify = detail => document.dispatchEvent(new CustomEvent('rt_lore_agent_updated', { detail })),
+    mutationId = generateUuid, notify = detail => document.dispatchEvent(new CustomEvent('rt_lore_agent_updated', { detail })),
 } = {}) {
     const contexts = new WeakMap();
     let pendingInspection = null;

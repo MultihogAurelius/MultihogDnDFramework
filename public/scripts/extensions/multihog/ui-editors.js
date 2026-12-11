@@ -1,3 +1,4 @@
+import { generateUuid } from '../../multihog/uuid.js';
 import { Popup, POPUP_TYPE, POPUP_RESULT } from '../../popup.js';
 import { applySettingsThemeToPopup, showSettingsConfirmPopup } from './src/ui/settings-popup.js';
 import { refreshManagedMain } from '../../multihog/main-prompt-runtime.js';
@@ -1605,7 +1606,7 @@ async function openSectionEditor(targetType) {
 
         document.getElementById('rt_sec_se_add').onclick = () => {
             workingSections.push({
-                id: 'custom_' + crypto.randomUUID(),
+                id: 'custom_' + generateUuid(),
                 name: 'New Section',
                 description: 'Description of what goes here.',
                 icon: '📌',

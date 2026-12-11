@@ -1,3 +1,4 @@
+import { generateUuid } from './uuid.js';
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { readStateComponent, commitCampaignValues, commitGlobalValues, registerStateSaveDrain } from '../extensions/multihog/src/state/sqlite-state-store.js';
 
@@ -5,7 +6,7 @@ import { readStateComponent, commitCampaignValues, commitGlobalValues, registerS
 export function createOwnedPreferenceEditor(component, { label, fields, valid, validGroup = () => true, matches = Object.is }, {
     identity = getChatIdentity, signal = getChatViewSignal, read = readStateComponent,
     campaign = commitCampaignValues, global = commitGlobalValues, register = registerStateSaveDrain,
-    mutationId = () => crypto.randomUUID(), onSaved = () => {}, onError = () => {},
+    mutationId = generateUuid, onSaved = () => {}, onError = () => {},
 } = {}) {
     if (!fields[component]) throw new TypeError(`Unknown ${label} panel authority.`);
     const { state, chatId } = identity();

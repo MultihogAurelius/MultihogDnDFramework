@@ -1,3 +1,4 @@
+import { generateUuid } from '../../multihog/uuid.js';
 import { BLOCK_ICONS, BLOCK_ORDER } from './constants.js';
 import { applySettingsThemeToPopup } from './src/ui/settings-popup.js';
 import { escapeHtml } from './memo-processor.js';
@@ -8,7 +9,7 @@ import {
 } from './src/features/display-groups.js';
 
 function newDisplayGroupId() {
-    return crypto.randomUUID();
+    return generateUuid();
 }
 
 function knownDisplayGroupModules(settings) {

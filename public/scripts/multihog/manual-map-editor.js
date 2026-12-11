@@ -1,3 +1,4 @@
+import { generateUuid } from './uuid.js';
 import { multihogFetch } from './api-fetch.js';
 import { getRequestHeaders } from '../../script.js';
 import { readCampaignLoreContext } from './lore-catalog.js';
@@ -7,7 +8,7 @@ const components = ['tracker', 'map', 'scheduler', 'campaign-config'];
 
 /** One inspected map and its retry envelope remain bound to the original campaign view. */
 export async function createManualMapEditor(siteId, { context = readCampaignLoreContext, request = multihogFetch,
-    headers = getRequestHeaders, flush = flushStateSaves, refresh = refreshDatabaseCampaign, mutationId = () => crypto.randomUUID(),
+    headers = getRequestHeaders, flush = flushStateSaves, refresh = refreshDatabaseCampaign, mutationId = generateUuid,
 } = {}) {
     const target = context();
     const isCurrent = () => {

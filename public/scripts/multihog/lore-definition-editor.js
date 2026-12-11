@@ -1,3 +1,4 @@
+import { generateUuid } from './uuid.js';
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { readStateComponent, flushStateSaves, commitLoreDefinitionValue, registerStateSaveDrain } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { validateLoreDefinitionOperation } from './lore-definition-contract.js';
@@ -17,7 +18,7 @@ export function readLoreDefinitionView({ read = readStateComponent, identity = g
 
 /** One pending category intent joins state drains; it never serializes the rendered collection. */
 export function createLoreDefinitionEditor({ read = readStateComponent, flush = flushStateSaves, signal = getChatViewSignal,
-    write = commitLoreDefinitionValue, register = registerStateSaveDrain, mutationId = () => crypto.randomUUID() } = {}) {
+    write = commitLoreDefinitionValue, register = registerStateSaveDrain, mutationId = generateUuid } = {}) {
     let pending, running, unregister, entering = false;
     async function send() {
         if (running) return running;

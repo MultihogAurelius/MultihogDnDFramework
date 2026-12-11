@@ -1,3 +1,4 @@
+import { generateUuid } from './uuid.js';
 import { appStateClient } from '../app-state-client.js';
 import { t } from '../i18n.js';
 import { POPUP_RESULT, POPUP_TYPE, Popup } from '../popup.js';
@@ -13,7 +14,7 @@ async function libraryRequest(action, body = {}) {
 }
 
 async function editScenario(library, { draft = {}, existing = null } = {}) {
-    const id = existing?.id ?? crypto.randomUUID();
+    const id = existing?.id ?? generateUuid();
     const popup = new Popup(await renderTemplateAsync('scenarioEditor'), POPUP_TYPE.CONFIRM, '', {
         okButton: t`Save`,
         wide: true,
@@ -51,7 +52,7 @@ async function editScenario(library, { draft = {}, existing = null } = {}) {
             // Older running servers require an openingScene string on every library entry.
             const wireValue = value.map(item => ({ openingScene: '', ...item }));
             const payload = JSON.stringify(wireValue);
-            if (pending?.payload !== payload) pending = { payload, mutationId: crypto.randomUUID() };
+            if (pending?.payload !== payload) pending = { payload, mutationId: generateUuid() };
             const result = await libraryRequest('save', { value: wireValue, expectedRevision: library.revision, mutationId: pending.mutationId });
             Object.assign(library, { scenarios: value, revision: result.revision });
             selection = deleting ? 'none' : id;

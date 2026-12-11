@@ -1,10 +1,11 @@
+import { generateUuid } from './uuid.js';
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { readStateComponent, flushStateSaves, commitRuntimePower } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { renderRuntimeStatus } from './runtime-status.js';
 
 export function createRuntimePowerController({ identity = getChatIdentity, signal = getChatViewSignal,
     read = readStateComponent, flush = flushStateSaves, commit = commitRuntimePower,
-    mutationId = () => crypto.randomUUID(), onSaved = () => {} } = {}) {
+    mutationId = generateUuid, onSaved = () => {} } = {}) {
     let pending = null, running = null, requested;
     function set(enabled) {
         if (typeof enabled !== 'boolean') return Promise.reject(new TypeError('A boolean power value is required.'));

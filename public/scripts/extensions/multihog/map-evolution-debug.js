@@ -3,6 +3,7 @@
  * without playing through a campaign. Logic lives here; the popup UI is
  * src/ui/panel/panel-map-evolution-debug.js.
  */
+import { generateUuid } from '../../multihog/uuid.js';
 import { commitEvolutionSandboxCommand, loadEvolutionHistory, changeEvolutionHistory, readStateComponent } from './src/state/sqlite-state-store.js';
 import { getChatIdentity, getChatViewSignal } from '../../chat-state-client.js';
 import {
@@ -118,7 +119,7 @@ export async function describeEvolutionSandbox(siteId = '') {
 }
 
 function debugOperationId() {
-    return `debug-${crypto.randomUUID()}`;
+    return `debug-${generateUuid()}`;
 }
 
 async function commitSandboxCommand(siteId, command) {
@@ -240,7 +241,7 @@ async function runSimulateTicks({
     const hours = Math.max(1, Math.floor(Number(hoursPerTick) || Number(readStateComponent('global-config',
         { fields: ['mapEvolutionIntervalHours'] }).value.mapEvolutionIntervalHours) || 8));
     const results = [];
-    const historyGroupId = crypto.randomUUID();
+    const historyGroupId = generateUuid();
     const identity = getChatIdentity(), signal = getChatViewSignal();
     for (let index = 0; index < count; index++) {
         if (signal.aborted || getChatIdentity().chatId !== identity.chatId) {

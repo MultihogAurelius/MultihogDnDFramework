@@ -1,10 +1,11 @@
+import { generateUuid } from './uuid.js';
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { readStateComponent, commitCampaignValues, registerStateSaveDrain } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { reconcileTrackerMemo } from '../extensions/multihog/memo-processor.js';
 
 /** One bounded draft, one inspected tracker revision, no mutable settings projection. */
 export function createRawMemoEditor({ identity = getChatIdentity, signal = getChatViewSignal, read = readStateComponent,
-    commit = commitCampaignValues, register = registerStateSaveDrain, mutationId = () => crypto.randomUUID(),
+    commit = commitCampaignValues, register = registerStateSaveDrain, mutationId = generateUuid,
     onSaved = () => {}, onError = () => {} } = {}) {
     const { state, chatId } = identity();
     const target = { state, chatId }, fence = signal();

@@ -1,3 +1,4 @@
+import { generateUuid } from './uuid.js';
 import { appStateClient } from '../app-state-client.js';
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { readStateComponent, flushStateSaves, commitTrackerModuleValue } from '../extensions/multihog/src/state/sqlite-state-store.js';
@@ -7,7 +8,7 @@ import { validateTrackerModuleOperation } from './tracker-module-panel-contract.
 function freeze(value) { if (value && typeof value === 'object') { Object.values(value).forEach(freeze); Object.freeze(value); } return value; }
 export async function createTrackerModulePanel({ read = readStateComponent, flush = flushStateSaves,
     capture = captureUtilityEditorContext, assert = assertUtilityEditorContext, write = commitTrackerModuleValue,
-    identity = getChatIdentity, signal = getChatViewSignal(), mutationId = () => crypto.randomUUID(), inspect = async chatId => {
+    identity = getChatIdentity, signal = getChatViewSignal(), mutationId = generateUuid, inspect = async chatId => {
         const response = await appStateClient.post('/api/multihog/tracker/modules/inspect', { chatId });
         const result = await response.json(); if (!response.ok) throw new Error(result.error || 'Modules could not be inspected.'); return result;
     } } = {}) {

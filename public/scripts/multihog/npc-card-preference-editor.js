@@ -1,3 +1,4 @@
+import { generateUuid } from './uuid.js';
 import { appStateClient } from '../app-state-client.js';
 import { getChatViewSignal } from '../chat-state-client.js';
 import { flushStateSaves, commitNpcCardPreferenceValues } from '../extensions/multihog/src/state/sqlite-state-store.js';
@@ -9,7 +10,7 @@ export async function createNpcCardPreferenceEditor({ flush = flushStateSaves, c
     inspect = async chatId => {
         const response = await appStateClient.post('/api/multihog/npc-card/preferences/inspect', { chatId });
         const result = await response.json(); if (!response.ok) throw new Error(result.error || 'NPC preferences could not be loaded.'); return result;
-    }, mutationId = () => crypto.randomUUID(),
+    }, mutationId = generateUuid,
 } = {}) {
     await flush(); if (signal.aborted) throw new Error('The NPC/card settings view changed.');
     const context = capture({ globalFields: [], tracker: true }); context.viewSignal = signal;

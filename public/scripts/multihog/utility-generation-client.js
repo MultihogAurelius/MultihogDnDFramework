@@ -1,3 +1,4 @@
+import { generateUuid } from './uuid.js';
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { flushNativeSettingsSource } from '../native-settings-source.js';
 
@@ -60,7 +61,7 @@ export async function startUtilityGeneration({
     expectedTrackerRevision,
     expectedVisualRevision,
     expectedCompanionRevision,
-    mutationId = crypto.randomUUID(),
+    mutationId = generateUuid(),
     headers = {},
     fetchImpl,
     signal,
@@ -107,7 +108,7 @@ export function abortUtilityGeneration(runId, options = {}) {
     return requestJson(`/api/multihog/utility/${encodeURIComponent(runId)}/abort`, {
         ...options,
         method: 'POST',
-        body: { mutationId: options.mutationId || crypto.randomUUID() },
+        body: { mutationId: options.mutationId || generateUuid() },
     });
 }
 
@@ -115,7 +116,7 @@ export function retryUtilityGeneration(runId, options = {}) {
     return requestJson(`/api/multihog/utility/${encodeURIComponent(runId)}/retry`, {
         ...options,
         method: 'POST',
-        body: { mutationId: options.mutationId || crypto.randomUUID() },
+        body: { mutationId: options.mutationId || generateUuid() },
     });
 }
 

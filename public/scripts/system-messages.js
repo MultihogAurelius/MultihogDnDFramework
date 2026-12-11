@@ -1,3 +1,4 @@
+import { generateUuid } from './multihog/uuid.js';
 import { lodash } from '../lib.js';
 import { addOneMessage, chat, displayVersion, getRequestHeaders, setSendButtonState, system_avatar, systemUserName } from '../script.js';
 import { createSqliteChatMessageAppend, getChatIdentity, getChatViewSignal } from './chat-state-client.js';
@@ -186,7 +187,7 @@ export function sendSystemMessage(type, text, extra = {}) {
 export async function appendCommittedSystemMessage(type, text, extra = {}) {
     const source = getSystemMessageByType(type, text, extra);
     if (!source) throw new Error('Unknown system message type.');
-    const message = { ...structuredClone(source), message_id: crypto.randomUUID() };
+    const message = { ...structuredClone(source), message_id: generateUuid() };
     const identity = getChatIdentity(), signal = getChatViewSignal();
     const mutation = createSqliteChatMessageAppend({ message, headers: getRequestHeaders(), identity, signal });
     const result = await mutation.commit();

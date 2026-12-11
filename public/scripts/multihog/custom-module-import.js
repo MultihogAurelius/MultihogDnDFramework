@@ -1,3 +1,4 @@
+import { generateUuid } from './uuid.js';
 import { BLOCK_ORDER, PAGE_SIZE } from '../extensions/multihog/constants.js';
 import { readStateComponent, commitCustomModuleValues } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { captureUtilityEditorContext, assertUtilityEditorContext } from './utility-editor-context.js';
@@ -6,7 +7,7 @@ import { getChatViewSignal } from '../chat-state-client.js';
 /** Freeze conflict targets before confirmation. Never imports exported identities or activation snapshots. */
 export function inspectCustomModuleImport(json, { read = readStateComponent, capture = captureUtilityEditorContext,
     assert = assertUtilityEditorContext, write = commitCustomModuleValues, signal = getChatViewSignal(),
-    newMutationId = () => crypto.randomUUID() } = {}) {
+    newMutationId = generateUuid } = {}) {
     if (typeof json !== 'string' || new TextEncoder().encode(json).length > 2 * 1024 * 1024) throw new Error('Module imports are limited to 2 MB.');
     const parsed = JSON.parse(json);
     if (!['multihog-custom-module', 'fatbody-custom-module'].includes(parsed?.format)

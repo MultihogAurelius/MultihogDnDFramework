@@ -3,6 +3,8 @@
  * Catalog mutations and managed portrait storage belong to the server repository.
  */
 
+import { generateUuid } from '../../multihog/uuid.js';
+
 export const NPC_LIBRARY_FORMAT = 'multihog-npc';
 export const NPC_LIBRARY_PACK_FORMAT = 'multihog-npc-pack';
 export const NPC_LIBRARY_VERSION = 1;
@@ -69,7 +71,7 @@ export function findLibraryNpcByName(settings, name) {
 }
 
 function newLibraryId() {
-    return crypto.randomUUID();
+    return generateUuid();
 }
 
 function normalizeKeys(keys, name) {

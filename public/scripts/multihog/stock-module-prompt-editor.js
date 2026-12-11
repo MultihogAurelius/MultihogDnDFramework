@@ -1,10 +1,11 @@
+import { generateUuid } from './uuid.js';
 import { readStateComponent, commitCampaignValues } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { getChatViewSignal } from '../chat-state-client.js';
 import { DEFAULT_STOCK_PROMPTS, PAGE_SIZE, BLOCK_ORDER } from '../extensions/multihog/constants.js';
 
 /** A stock prompt and its pagination share one captured campaign revision and exact retry. */
 export function createStockModulePromptEditor(key, tag, { read = readStateComponent, write = commitCampaignValues,
-    signal = getChatViewSignal(), mutationId = () => crypto.randomUUID() } = {}) {
+    signal = getChatViewSignal(), mutationId = generateUuid } = {}) {
     if (!Object.hasOwn(DEFAULT_STOCK_PROMPTS, key) || ![...BLOCK_ORDER, 'BENCHED PARTY'].includes(tag)) throw new TypeError('A known stock module prompt is required.');
     const view = read('campaign-config', { fields: ['stockPrompts', 'modulePageSizes'] });
     let pending, running = false;

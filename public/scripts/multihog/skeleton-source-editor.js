@@ -1,3 +1,4 @@
+import { generateUuid } from './uuid.js';
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { inspectSkeletonSources, commitSkeletonSources } from '../extensions/multihog/src/state/sqlite-state-store.js';
 
@@ -15,7 +16,7 @@ const same = (a, b) => a.type === b.type && (a.type === 'policy' ? a.key === b.k
     : a.bookIds.length === b.bookIds.length && a.bookIds.every((value, index) => value === b.bookIds[index]));
 
 export async function openSkeletonSourceEditor({ identity = getChatIdentity, signal = getChatViewSignal,
-    inspect = inspectSkeletonSources, commit = commitSkeletonSources, mutationId = () => crypto.randomUUID() } = {}) {
+    inspect = inspectSkeletonSources, commit = commitSkeletonSources, mutationId = generateUuid } = {}) {
     const target = identity(), fence = signal();
     if (target.state !== 'loaded' || !target.chatId) throw new Error('Load a campaign before editing Skeleton sources.');
     const isCurrent = () => !fence.aborted && identity().state === 'loaded' && identity().chatId === target.chatId;

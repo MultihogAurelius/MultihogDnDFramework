@@ -1,3 +1,4 @@
+import { generateUuid } from './multihog/uuid.js';
 import { Fuse } from '../lib.js';
 
 import { saveSettings, substituteParams, getRequestHeaders, chat_metadata, this_chid, characters, saveCharacterDebounced, menu_type, eventSource, event_types, getExtensionPromptByName, saveMetadata, getCurrentChatId, extension_prompt_roles, create_save, createOrEditCharacter, name1, getOneCharacter, select_selected_character } from '../script.js';
@@ -4239,7 +4240,7 @@ async function renameWorldInfo(name, data) {
     if (!request) {
         if (pendingWorldSaveName === oldName) await saveWorldInfo(oldName, data, true);
         request = { bookId: worldInfoIds.get(oldName), name: newName,
-            expectedRevision: worldInfoRevisions.get(oldName), mutationId: crypto.randomUUID() };
+            expectedRevision: worldInfoRevisions.get(oldName), mutationId: generateUuid() };
         pendingWorldInfoRenames.set(oldName, request);
     }
     const response = await fetch('/api/worldinfo/rename', {

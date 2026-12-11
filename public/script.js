@@ -1,3 +1,4 @@
+import { generateUuid } from './scripts/multihog/uuid.js';
 import { canSwipeMessage } from './scripts/message-swipe-policy.js';
 import { regenerateCommittedReply } from './scripts/multihog/regenerate-chat.js';
 import { submitNormalGeneration } from './scripts/multihog/normal-generation.js';
@@ -2104,7 +2105,7 @@ function renderChatStartControls(signal) {
             return;
         }
         if (!openingCommit) {
-            message.message_id = crypto.randomUUID();
+            message.message_id = generateUuid();
             openingCommit = { message, task: createSqliteChatMessageAppend({ message, headers: getRequestHeaders(), signal }) };
         }
         const result = await openingCommit.task.commit();
@@ -6675,7 +6676,7 @@ async function renamePastChats(oldAvatar, newAvatar, newName) {
                         chatId: envelope.chatId,
                         expectedRevision: envelope.revision,
                         loadToken: envelope.loadToken,
-                        mutationId: crypto.randomUUID(),
+                        mutationId: generateUuid(),
                         operations: [{ type: 'snapshot.replace', metadata: envelope.metadata,
                             messages: currentChat }],
                     }),
@@ -7011,7 +7012,7 @@ export async function createNarratorCampaign(avatar, signal, title) {
     // Keep an uncertain create on the same mutation and UUID when the action is retried.
     if (pendingNarratorCampaign?.signal !== signal || pendingNarratorCampaign.avatar !== avatar
         || pendingNarratorCampaign.title !== title) {
-        pendingNarratorCampaign = { signal, avatar, title, chatId: crypto.randomUUID(), mutationId: crypto.randomUUID(),
+        pendingNarratorCampaign = { signal, avatar, title, chatId: generateUuid(), mutationId: generateUuid(),
             name: `${title || narrator.name} - ${humanizedDateTime()}` };
     }
     const { chatId, mutationId, name } = pendingNarratorCampaign;

@@ -1,3 +1,4 @@
+import { generateUuid } from './uuid.js';
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { readStateComponent, commitCampaignValues, registerStateSaveDrain } from '../extensions/multihog/src/state/sqlite-state-store.js';
 
@@ -5,7 +6,7 @@ const fields = ['mapUpdaterDirectPrompt', 'mapUpdaterDirectLookback', 'mapUpdate
 
 /** Bounded UI drafts only; acknowledged values remain in the owning campaign component. */
 export function createMapDirectEditor({ identity = getChatIdentity, signal = getChatViewSignal, read = readStateComponent,
-    commit = commitCampaignValues, register = registerStateSaveDrain, mutationId = () => crypto.randomUUID(), onError = () => {}, onSaved = () => {} } = {}) {
+    commit = commitCampaignValues, register = registerStateSaveDrain, mutationId = generateUuid, onError = () => {}, onSaved = () => {} } = {}) {
     const target = identity(), fence = signal();
     if (target.state !== 'loaded' || !target.chatId) throw new Error('A loaded map campaign is required.');
     let view = read('campaign-config', { chatId: target.chatId, fields: [...fields, 'routerLookback'] });

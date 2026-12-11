@@ -1,3 +1,4 @@
+import { generateUuid } from './uuid.js';
 import { multihogFetch } from './api-fetch.js';
 /** Revisioned first-party profiles. Secret values never belong in this contract. */
 export { selectableGenerationProfiles } from './connection-preferences-contract.js';
@@ -20,7 +21,7 @@ export async function deleteGenerationProfile(profile, { headers = {}, fetchImpl
 async function mutateProfile(action, profile, { headers, fetchImpl }) {
     const response = await multihogFetch('/api/multihog/profiles/' + action, {
         fetchImpl, method: 'POST', headers,
-        body: JSON.stringify({ ...profile, mutationId: profile.mutationId || crypto.randomUUID() }),
+        body: JSON.stringify({ ...profile, mutationId: profile.mutationId || generateUuid() }),
     });
     const result = await response.json();
     if (!response.ok) {

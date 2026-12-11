@@ -1,3 +1,4 @@
+import { generateUuid } from './uuid.js';
 import { multihogFetch } from './api-fetch.js';
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { refreshDatabaseCampaign } from '../extensions/multihog/src/state/sqlite-state-store.js';
@@ -31,7 +32,7 @@ export async function createNpcCreator(bookName) {
         if (libraryId) return { type: 'library', id: libraryId };
         const response = await multihogFetch('/api/generation/character/reference', { method: 'POST', headers: getRequestHeaders(),
             body: JSON.stringify({ chatId: identity.chatId, expectedRevision: identity.revision, loadToken: identity.loadToken,
-                mutationId: crypto.randomUUID(), externalKey }) });
+                mutationId: generateUuid(), externalKey }) });
         const result = await response.json();
         if (!response.ok) throw Object.assign(new Error(result.error || 'The native card is unavailable.'), { code: result.code });
         assertCurrent();
@@ -78,7 +79,7 @@ export async function createNpcCreator(bookName) {
             // An uncertain transport retry must reuse the same envelope, never allocate another NPC.
             const serialized = JSON.stringify(draft);
             if (pending && pending.serialized !== serialized) throw new Error('Retry the pending NPC before changing its draft.');
-            pending ||= { serialized, mutationId: crypto.randomUUID() };
+            pending ||= { serialized, mutationId: generateUuid() };
             let result = pending.result;
             try {
                 if (!result) result = await post('commit', { chatId: identity.chatId, expectedChatRevision: identity.revision, loadToken: identity.loadToken,

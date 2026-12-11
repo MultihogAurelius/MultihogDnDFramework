@@ -1,3 +1,4 @@
+import { generateUuid } from './uuid.js';
 import { readStateComponent, commitNpcLibraryOperations } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { fetchSrcAsDataUrl } from '../extensions/multihog/npc-library.js';
 
@@ -27,7 +28,7 @@ export function createNpcLibraryEditor(id, { expectedRevision } = {}) {
                     operation.portraitSrc = await fetchSrcAsDataUrl(operation.portraitSrc);
                 }
                 assertCurrent();
-                pending = { signature, operation, expectedRevision: revision, mutationId: crypto.randomUUID() };
+                pending = { signature, operation, expectedRevision: revision, mutationId: generateUuid() };
             }
             const result = await commitNpcLibraryOperations([pending.operation], pending);
             revision = result.revision;

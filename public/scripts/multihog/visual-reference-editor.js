@@ -1,3 +1,4 @@
+import { generateUuid } from './uuid.js';
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { readStateComponent, commitVisualReferenceValue, reassignVisualReferenceValue } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { resolveImageSubjectContext } from './visual-subject-client.js';
@@ -47,7 +48,7 @@ export function createVisualReferenceEditor({ field, key, selector = null }) {
                 assertCurrent();
                 const reference = src || null;
                 if (pending && (pending.kind !== 'apply' || pending.reference !== reference)) throw new Error('Retry the pending image change before approving a different one.');
-                pending ||= { kind: 'apply', reference, context: { ...context, expectedVisualRevision: view.revision }, mutationId: crypto.randomUUID() };
+                pending ||= { kind: 'apply', reference, context: { ...context, expectedVisualRevision: view.revision }, mutationId: generateUuid() };
                 const result = await commitVisualReferenceValue(pending.reference, pending.context, pending.mutationId);
                 view = { ...result, scopeId: result.scopeId, revision: result.revision };
                 pending = null;
@@ -69,7 +70,7 @@ export function createVisualReferenceEditor({ field, key, selector = null }) {
                 const context = await subject;
                 assertCurrent();
                 if (pending && (pending.kind !== 'reassign' || pending.unassignedId !== unassignedId)) throw new Error('Retry the pending image change before approving a different one.');
-                pending ||= { kind: 'reassign', unassignedId, context: { ...context, expectedVisualRevision: view.revision }, mutationId: crypto.randomUUID() };
+                pending ||= { kind: 'reassign', unassignedId, context: { ...context, expectedVisualRevision: view.revision }, mutationId: generateUuid() };
                 const result = await reassignVisualReferenceValue(pending.unassignedId, pending.context, pending.mutationId);
                 view = { ...result, scopeId: result.scopeId, revision: result.revision };
                 pending = null;

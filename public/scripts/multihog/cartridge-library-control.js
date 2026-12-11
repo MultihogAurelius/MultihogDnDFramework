@@ -1,9 +1,10 @@
+import { generateUuid } from './uuid.js';
 import { commitCartridgeValues } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { captureUtilityEditorContext, assertUtilityEditorContext } from './utility-editor-context.js';
 import { getChatViewSignal } from '../chat-state-client.js';
 
 export function inspectCartridgeOperation(type, cartridgeId = null, { capture = captureUtilityEditorContext, assert = assertUtilityEditorContext,
-    write = commitCartridgeValues, signal = getChatViewSignal(), newMutationId = () => crypto.randomUUID() } = {}) {
+    write = commitCartridgeValues, signal = getChatViewSignal(), newMutationId = generateUuid } = {}) {
     if (!['create', 'update', 'metadata', 'delete', 'import'].includes(type)) throw new Error('Unknown cartridge operation.');
     const context = capture({ globalFields: ['gameCartridges'] });
     if (['update', 'metadata', 'delete'].includes(type) && !context.globalView.value.gameCartridges?.some(row => row.id === cartridgeId)) throw new Error('The reviewed cartridge no longer exists.');

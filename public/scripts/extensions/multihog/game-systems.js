@@ -1,3 +1,4 @@
+import { generateUuid } from '../../multihog/uuid.js';
 import { readCampaignChatPlayer } from '../../multihog/campaign-chat-player.js';
 import { refreshManagedMain } from '../../multihog/main-prompt-runtime.js';
 import { buildDefaultWizardSystemPrompt, getEffectiveWizardSystemPrompt, sanitizeSnakeTag, sanitizeUpperTag, buildWizardSystemPrompt, normalizeDrivers, parseWizardResponse } from '../../multihog/game-system-contract.js';
@@ -91,7 +92,7 @@ async function applySectionOperation(operation, review) {
     } catch (error) { reportGameSystemSaveError('System prompt', error); return false; }
 }
 function newSectionOperation(result, review, icon, description = '') {
-    return { type: 'create', id: crypto.randomUUID(), tag: result.tag, content: result.content,
+    return { type: 'create', id: generateUuid(), tag: result.tag, content: result.content,
         description: result.description || description, enabled: result.saveMode === 'apply',
         scope: review.context.chat ? 'chat' : 'global', icon };
 }
@@ -1646,7 +1647,7 @@ export async function openManageGameSystems() {
 
 export async function unlockBaseSection(tag, options = {}) {
     const review = await prepareSectionEditor(options);
-    return applySectionOperation({ type: 'unlock', tag, id: crypto.randomUUID() }, review);
+    return applySectionOperation({ type: 'unlock', tag, id: generateUuid() }, review);
 }
 
 export async function relockBaseSection(tag, options = {}) {
@@ -1770,12 +1771,12 @@ export async function openSystemPromptControlRoom() {
     await flushStateSaves(); assertWizardView(signal);
     let { context, settings } = readControlRoomDraft();
     const operations = [];
-    let mutationId = crypto.randomUUID(), committed = false;
+    let mutationId = generateUuid(), committed = false;
     const isDirty = () => operations.length > 0;
     const applyDraft = operation => {
         assertWizardView(signal); assertUtilityEditorContext(context);
         applyControlRoomOperations(settings, [operation], { raw, chatId: context.chat?.chatId || '' });
-        operations.push(structuredClone(operation)); mutationId = crypto.randomUUID();
+        operations.push(structuredClone(operation)); mutationId = generateUuid();
     };
     const draftOptions = () => ({ context, signal, draftSettings: settings, applyOperation: applyDraft });
 

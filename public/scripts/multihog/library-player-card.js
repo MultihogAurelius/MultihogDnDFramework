@@ -1,3 +1,4 @@
+import { generateUuid } from './uuid.js';
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { readStateComponent, flushStateSaves, commitLibraryPlayerCardValue, registerStateSaveDrain }
     from '../extensions/multihog/src/state/sqlite-state-store.js';
@@ -7,7 +8,7 @@ const conflict = () => Object.assign(new Error('The inspected library or Player 
 /** One displayed library record, one loaded campaign, one exact retriable installation. */
 export async function captureLibraryPlayerCard(libraryId, expectedGlobalRevision, {
     identity = getChatIdentity, signal = getChatViewSignal, read = readStateComponent, flush = flushStateSaves,
-    write = commitLibraryPlayerCardValue, register = registerStateSaveDrain, mutationId = () => crypto.randomUUID(),
+    write = commitLibraryPlayerCardValue, register = registerStateSaveDrain, mutationId = generateUuid,
 } = {}) {
     const loaded = identity(), target = { state: loaded.state, chatId: loaded.chatId, revision: loaded.revision, loadToken: loaded.loadToken }, fence = signal();
     let pending, running, installed, unregister;

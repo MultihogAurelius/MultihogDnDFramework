@@ -1,3 +1,4 @@
+import { generateUuid } from './multihog/uuid.js';
 import { getChatIdentity, getChatViewSignal, setLoadedChatIdentity } from './chat-state-client.js';
 import { listGenerationProfiles } from './multihog/generation-profile-client.js';
 import { isCombatMemoActive } from './multihog/combat-state.js';
@@ -250,7 +251,7 @@ export async function resolvePreferredProfileId({
         const saved = await postJson('/api/multihog/profiles/save', {
             ...draft,
             expectedRevision: Number(snapshot?.revision || 0),
-            mutationId: mutationId || crypto.randomUUID(),
+            mutationId: mutationId || generateUuid(),
         }, { headers, fetchImpl });
         return saved.id || null;
     }
@@ -419,7 +420,12 @@ function namedCompletionPreset(context, name) {
 
 async function stableProfileSuffix(value) {
     const bytes = new TextEncoder().encode(String(value || 'profile'));
-    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    const subtle = globalThis.crypto?.subtle;
+    if (!subtle) {
+        const { sha256 } = await import('../lib.js');
+        return sha256(bytes);
+    }
+    const digest = await subtle.digest('SHA-256', bytes);
     return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
@@ -429,7 +435,7 @@ async function saveProfileDraft(draft, existing, { headers, fetchImpl }) {
         return await postJson('/api/multihog/profiles/save', {
             ...draft,
             expectedRevision: Number(existing?.revision || 0),
-            mutationId: crypto.randomUUID(),
+            mutationId: generateUuid(),
         }, { headers, fetchImpl });
     } catch (error) {
         if (error.code !== 'REVISION_CONFLICT') throw error;
@@ -766,7 +772,7 @@ export async function startServerGeneration({
     attachments,
     profileId = null,
     agentProfileIds = {},
-    mutationId = crypto.randomUUID(),
+    mutationId = generateUuid(),
     headers = {},
     fetchImpl = globalThis.fetch,
     eventSourceFactory = defaultEventSourceFactory,
@@ -839,7 +845,7 @@ export async function startServerGeneration({
 
 /** Queue UI intent only; committed transcript, memo and prompts are composed on the server. */
 export async function startServerTrackerTask({ profileId, expectedProfileRevision, options = {},
-    mutationId = crypto.randomUUID(), headers = {}, fetchImpl = globalThis.fetch,
+    mutationId = generateUuid(), headers = {}, fetchImpl = globalThis.fetch,
     eventSourceFactory = defaultEventSourceFactory, pollIntervalMs = 250, barrierPollIntervalMs = 500,
     signal = getChatViewSignal() } = {}) {
     return startServerManualTask('/api/generation/tracker/start', { profileId, expectedProfileRevision, options,
@@ -869,11 +875,11 @@ export function startServerArchitectTask(options = {}) {
 export function getServerArchitectReferences({ identity = getChatIdentity(), headers = {}, fetchImpl = globalThis.fetch } = {}) {
     if (!canStartServerGeneration(identity)) throw Object.assign(new Error('Load a chat before choosing map references.'), { code: 'LOAD_TOKEN_REQUIRED' });
     return postJson('/api/generation/architect/references', { chatId: identity.chatId, expectedRevision: identity.revision,
-        loadToken: identity.loadToken, mutationId: crypto.randomUUID() }, { headers, fetchImpl });
+        loadToken: identity.loadToken, mutationId: generateUuid() }, { headers, fetchImpl });
 }
 
 async function startServerManualTask(queueUrl, { profileId, expectedProfileRevision, options = {},
-    mutationId = crypto.randomUUID(), headers = {}, fetchImpl = globalThis.fetch,
+    mutationId = generateUuid(), headers = {}, fetchImpl = globalThis.fetch,
     eventSourceFactory = defaultEventSourceFactory, pollIntervalMs = 250, barrierPollIntervalMs = 500,
     signal = getChatViewSignal() } = {}) {
     const identity = getChatIdentity();
@@ -892,13 +898,13 @@ async function startServerManualTask(queueUrl, { profileId, expectedProfileRevis
     return { ...queued, mode: 'manual', ...stream };
 }
 
-export function abortServerGeneration(runId, { expectedRevision, mutationId = crypto.randomUUID(), cancelPostTurn = false, ...options } = {}) {
+export function abortServerGeneration(runId, { expectedRevision, mutationId = generateUuid(), cancelPostTurn = false, ...options } = {}) {
     return postJson(`/api/generation/${runId}/abort`, {
         expectedRevision, mutationId, ...(cancelPostTurn ? { cancelPostTurn: true } : {}),
     }, options);
 }
 
-export function retryServerGeneration(runId, { expectedRevision, mutationId = crypto.randomUUID(), ...options } = {}) {
+export function retryServerGeneration(runId, { expectedRevision, mutationId = generateUuid(), ...options } = {}) {
     return postJson(`/api/generation/${runId}/retry`, { expectedRevision, mutationId }, options);
 }
 
@@ -911,7 +917,7 @@ export async function getActiveServerGeneration(chatId, options = {}) {
     return result?.run || null;
 }
 
-export function continueServerGenerationStale(runId, { jobIds, inputRevisions, expectedRevision, mutationId = crypto.randomUUID(),
+export function continueServerGenerationStale(runId, { jobIds, inputRevisions, expectedRevision, mutationId = generateUuid(),
     headers, fetchImpl } = {}) {
     return postJson(`/api/generation/${runId}/continue-stale`, {
         jobIds, inputRevisions, expectedRevision, mutationId,

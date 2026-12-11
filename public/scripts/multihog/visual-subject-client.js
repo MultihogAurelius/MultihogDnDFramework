@@ -1,3 +1,4 @@
+import { generateUuid } from './uuid.js';
 import { multihogFetch } from './api-fetch.js';
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { readStateComponent } from '../extensions/multihog/src/state/sqlite-state-store.js';
@@ -27,7 +28,7 @@ export async function resolveImageSubjectContext(selector) {
     assertCurrent();
     const response = await multihogFetch('/api/generation/visual/subject', { method: 'POST', headers: getRequestHeaders(),
         body: JSON.stringify({ chatId: identity.chatId, expectedRevision: identity.revision, loadToken: identity.loadToken,
-            mutationId: crypto.randomUUID(), selector }) });
+            mutationId: generateUuid(), selector }) });
     const result = await response.json();
     if (!response.ok) throw Object.assign(new Error(result.error || 'The committed image subject is unavailable.'), { code: result.code, status: response.status });
     assertCurrent();

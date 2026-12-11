@@ -1,3 +1,4 @@
+import { generateUuid } from './multihog/uuid.js';
 import { flushStateSaves } from './extensions/multihog/src/state/sqlite-state-store.js';
 
 const OUTBOX_DATABASE = 'sillytavern-chat-outbox';
@@ -135,7 +136,7 @@ export function getChatIdentity() {
 
 export function ensureStableMessageIds(messages) {
     for (const message of messages || []) {
-        if (!message.message_id) message.message_id = crypto.randomUUID();
+        if (!message.message_id) message.message_id = generateUuid();
     }
     return messages;
 }
@@ -149,7 +150,7 @@ export function omitStreamingPlaceholders(messages) {
 }
 
 export async function createSqliteChat({ kind, ownerKey, name, metadata, messages, headers, activate = true,
-    chatId = crypto.randomUUID(), mutationId = crypto.randomUUID(), signal }) {
+    chatId = generateUuid(), mutationId = generateUuid(), signal }) {
     await flushStateSaves();
     signal?.throwIfAborted();
     const body = { chatId, kind, ownerKey, name, metadata, messages: ensureStableMessageIds(messages), mutationId };
@@ -166,8 +167,8 @@ export async function branchSqliteChat({ name, throughMessageId, branchMessagePa
     if (identity.state !== 'loaded' || !identity.chatId || !identity.loadToken || identity.revision < 1) {
         throw new Error('A successfully loaded source chat is required to create a branch.');
     }
-    const mutationId = crypto.randomUUID();
-    const targetChatId = crypto.randomUUID();
+    const mutationId = generateUuid();
+    const targetChatId = generateUuid();
     const variants = await post('/api/chats/variants/list', { chatId: identity.chatId, messageId: throughMessageId }, headers);
     const throughVariantId = Number.isSafeInteger(branchMessagePayload?.swipe_id)
         ? variants.variants.find(variant => variant.swipeId === branchMessagePayload.swipe_id)?.variantId : variants.selectedVariantId;
@@ -181,14 +182,14 @@ export async function branchSqliteChat({ name, throughMessageId, branchMessagePa
 }
 
 /** A captured leaf patch retries one envelope; it never advances its base to a newer chat revision. */
-export function createSqliteChatMetadataPatch({ patch, headers, identity = getChatIdentity(), signal = getChatViewSignal(), mutationId = crypto.randomUUID() }) {
+export function createSqliteChatMetadataPatch({ patch, headers, identity = getChatIdentity(), signal = getChatViewSignal(), mutationId = generateUuid() }) {
     if (!patch || typeof patch !== 'object' || Array.isArray(patch) || !Object.keys(patch).length
         || Object.keys(patch).some(key => ['__proto__', 'constructor', 'prototype', 'storage'].includes(key))) throw new TypeError('Explicit chat metadata fields are required.');
     return createCapturedChatCommit({ operations: [{ type: 'metadata.patch', patch }], headers, identity, signal, mutationId });
 }
 
 /** Append one immutable row; keep this captured envelope for an uncertain retry. */
-export function createSqliteChatMessageAppend({ message, headers, identity = getChatIdentity(), signal = getChatViewSignal(), mutationId = crypto.randomUUID() }) {
+export function createSqliteChatMessageAppend({ message, headers, identity = getChatIdentity(), signal = getChatViewSignal(), mutationId = generateUuid() }) {
     if (!message || typeof message !== 'object' || Array.isArray(message)
         || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(message.message_id)) {
         throw new TypeError('A message with an immutable UUID is required.');
@@ -245,7 +246,7 @@ export async function saveSqliteChatMetadata({ metadata, headers, identity = get
     return enqueue(identity.chatId, async () => {
         const live = getChatIdentity();
         if (live.chatId !== identity.chatId || live.state !== 'loaded') throw new Error('The active chat changed before its metadata save began.');
-        const mutationId = crypto.randomUUID();
+        const mutationId = generateUuid();
         const body = { chatId: live.chatId, expectedRevision: live.revision, loadToken: live.loadToken, mutationId,
             operations: [{ type: 'metadata.replace', metadata: snapshot }] };
         await outboxWrite({ mutationId, url: '/api/chats/commit', body, chatId: live.chatId, createdAt: Date.now() });
@@ -276,7 +277,7 @@ export async function saveSqliteChatSnapshot({ messages, metadata, headers, allo
         if (signal.aborted || live.chatId !== identity.chatId || live.state !== 'loaded') {
             throw new Error('The active chat changed before its save began.');
         }
-        const mutationId = crypto.randomUUID();
+        const mutationId = generateUuid();
         const header = { chat_metadata: snapshotMetadata, user_name: 'unused', character_name: 'unused' };
         const body = {
             chatId: live.chatId,
@@ -308,7 +309,7 @@ export async function saveSqliteChatSnapshot({ messages, metadata, headers, allo
 }
 
 export async function selectSqliteChat({ headers, identity = getChatIdentity() }) {
-    const mutationId = crypto.randomUUID();
+    const mutationId = generateUuid();
     const body = { chatId: identity.chatId, expectedRevision: identity.revision,
         loadToken: identity.loadToken, mutationId };
     await outboxWrite({ mutationId, url: '/api/chats/select', body, chatId: identity.chatId, createdAt: Date.now() });
@@ -341,7 +342,7 @@ export async function selectSqliteMessageSwipe({ messageId, swipeId, headers }) 
             error.code = 'MESSAGE_VARIANT_NOT_FOUND';
             throw error;
         }
-        const mutationId = crypto.randomUUID();
+        const mutationId = generateUuid();
         const body = { chatId: live.chatId, messageId, variantId: variant.variantId,
             expectedRevision: live.revision, loadToken: live.loadToken, mutationId };
         await outboxWrite({ mutationId, url: '/api/chats/variants/select', body,
@@ -380,7 +381,7 @@ export async function deleteSqliteMessageSwipe({ messageId, swipeId, headers }) 
             error.code = 'MESSAGE_VARIANT_NOT_FOUND';
             throw error;
         }
-        const mutationId = crypto.randomUUID();
+        const mutationId = generateUuid();
         const body = { chatId: live.chatId, messageId, variantId: variant.variantId,
             expectedRevision: live.revision, loadToken: live.loadToken, mutationId };
         await outboxWrite({ mutationId, url: '/api/chats/variants/delete', body,
@@ -402,7 +403,7 @@ export async function deleteSqliteMessageSwipe({ messageId, swipeId, headers }) 
 }
 
 export async function renameSqliteChat({ name, headers, identity = getChatIdentity() }) {
-    const mutationId = crypto.randomUUID();
+    const mutationId = generateUuid();
     const body = { chatId: identity.chatId, name, expectedRevision: identity.revision,
         loadToken: identity.loadToken, mutationId };
     await outboxWrite({ mutationId, url: '/api/chats/rename', body, chatId: identity.chatId, createdAt: Date.now() });
@@ -419,7 +420,7 @@ export async function renameSqliteChat({ name, headers, identity = getChatIdenti
 }
 
 export async function deleteSqliteChat({ headers, identity = getChatIdentity() }) {
-    const mutationId = crypto.randomUUID();
+    const mutationId = generateUuid();
     const body = { chatId: identity.chatId, expectedRevision: identity.revision,
         loadToken: identity.loadToken, mutationId };
     await outboxWrite({ mutationId, url: '/api/chats/delete', body, chatId: identity.chatId, createdAt: Date.now() });

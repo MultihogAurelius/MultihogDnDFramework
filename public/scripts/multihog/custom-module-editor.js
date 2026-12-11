@@ -1,3 +1,4 @@
+import { generateUuid } from './uuid.js';
 import { readStateComponent, commitCustomModuleValues } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { captureUtilityEditorContext, assertUtilityEditorContext } from './utility-editor-context.js';
 import { getChatViewSignal } from '../chat-state-client.js';
@@ -5,7 +6,7 @@ import { getChatViewSignal } from '../chat-state-client.js';
 /** An editor owns one inspected UUID and one retryable intent, never a mutable catalog array. */
 export function createCustomModuleEditor(moduleId = null, {
     read = readStateComponent, capture = captureUtilityEditorContext, assert = assertUtilityEditorContext,
-    write = commitCustomModuleValues, signal = getChatViewSignal(), newMutationId = () => crypto.randomUUID(),
+    write = commitCustomModuleValues, signal = getChatViewSignal(), newMutationId = generateUuid,
 } = {}) {
     const context = capture({ read, globalFields: ['trackerModuleDatabase', 'customFields'] });
     context.viewSignal = signal;

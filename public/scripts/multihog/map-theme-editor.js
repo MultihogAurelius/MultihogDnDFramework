@@ -1,3 +1,4 @@
+import { generateUuid } from './uuid.js';
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { readStateComponent, commitMapThemeValue } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { captureUtilityEditorContext, assertUtilityEditorContext } from './utility-editor-context.js';
@@ -11,7 +12,7 @@ export function readMapThemePreferences({ read = readStateComponent } = {}) {
 }
 /** Capture before dialogs, file reads or resizing; uncertain acknowledgements keep the original envelope. */
 export function createMapThemeEditor({ identity = getChatIdentity, signal = getChatViewSignal, capture = captureUtilityEditorContext,
-    assert = assertUtilityEditorContext, read = readMapThemePreferences, write = commitMapThemeValue, mutationId = () => crypto.randomUUID() } = {}) {
+    assert = assertUtilityEditorContext, read = readMapThemePreferences, write = commitMapThemeValue, mutationId = generateUuid } = {}) {
     const target = identity(), fence = signal();
     const current = () => !fence.aborted && (identity().chatId || '') === (target.chatId || '') && identity().state === target.state;
     let context = { ...capture({ globalFields: [] }), viewSignal: fence }, view = read(), pending, running = false;

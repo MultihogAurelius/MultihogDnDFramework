@@ -1,3 +1,4 @@
+import { generateUuid } from './multihog/uuid.js';
 import { Fuse } from '../lib.js';
 import { selectListedGroupChat } from './chat-reference-navigation.js';
 
@@ -692,7 +693,7 @@ export async function renameGroupMember(oldAvatar, newAvatar, newName) {
                         ensureStableMessageIds(messages);
                         const saveChatResponse = await fetch('/api/chats/commit', { method: 'POST', headers: getRequestHeaders(),
                             body: JSON.stringify({ chatId: loaded.chatId, expectedRevision: loaded.revision,
-                                loadToken: loaded.loadToken, mutationId: crypto.randomUUID(), operations: [{
+                                loadToken: loaded.loadToken, mutationId: generateUuid(), operations: [{
                                     type: 'snapshot.replace', metadata: loaded.metadata, messages,
                                 }] }) });
 

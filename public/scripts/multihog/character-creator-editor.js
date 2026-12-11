@@ -1,3 +1,4 @@
+import { generateUuid } from './uuid.js';
 import { getChatViewSignal } from '../chat-state-client.js';
 import { readStateComponent, commitGlobalValues, flushStateSaves } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { createOwnedPreferenceEditor } from './owned-preference-editor.js';
@@ -11,7 +12,7 @@ export function saveCharacterCreatorValues(panel, values) {
     return editor.save(values);
 }
 export async function createCharacterPresetEditor({ flush = flushStateSaves, read = readStateComponent, write = commitGlobalValues,
-    signal = getChatViewSignal(), mutationId = () => crypto.randomUUID(), createId = () => crypto.randomUUID() } = {}) {
+    signal = getChatViewSignal(), mutationId = generateUuid, createId = generateUuid } = {}) {
     await flush(); if (signal.aborted) throw new Error('The character preset view changed.');
     const view = read('global-config', { fields: ['characterCreatorPresets'] });
     const presets = structuredClone(view.value.characterCreatorPresets || []); let pending, running = false, completed = false;

@@ -10,6 +10,6 @@ describe('database-owned Testing Ground history architecture', () => {
         }
         expect(source).toContain('loadEvolutionHistory');
         expect(source).toContain('changeEvolutionHistory(action, target)');
-        expect(source).toContain('historyGroupId = crypto.randomUUID()');
+        expect(source).toContain('historyGroupId = generateUuid()');
     });
 });

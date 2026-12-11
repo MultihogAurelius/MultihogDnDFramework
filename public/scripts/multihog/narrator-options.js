@@ -1,3 +1,4 @@
+import { generateUuid } from './uuid.js';
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { readStateComponent, flushStateSaves, commitControlRoomValues } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { captureUtilityEditorContext, assertUtilityEditorContext } from './utility-editor-context.js';
@@ -42,7 +43,7 @@ export function readNarratorOptions({ read = readStateComponent, identity = getC
 }
 export function createNarratorOptionControl({ identity = getChatIdentity, signal = getChatViewSignal, flush = flushStateSaves,
     capture = captureUtilityEditorContext, assert = assertUtilityEditorContext, write = commitControlRoomValues,
-    writeDefaults = commitNarratorDefaults, mutationId = () => crypto.randomUUID() } = {}) {
+    writeDefaults = commitNarratorDefaults, mutationId = generateUuid } = {}) {
     const target = identity(), fence = signal(); let pending, running = false;
     const component = narratorConfigurationComponent(target);
     const current = () => !!component && !fence.aborted && identity().state === target.state && identity().chatId === target.chatId;

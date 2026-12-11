@@ -1,3 +1,4 @@
+import { generateUuid } from '../../../../multihog/uuid.js';
 import { appStateClient } from '../../../../app-state-client.js';
 import { buildDefaultSettings, FACTORY_SETTINGS_VERSION } from './defaults.js';
 import { notifyManagedMainChanged } from '../../../../multihog/main-prompt-slot.js';
@@ -138,7 +139,7 @@ async function fetchLoreScope(scopeIdInput) {
 async function storeManagedImage(dataUrl) {
     if (!String(dataUrl || '').startsWith('data:image/')) return dataUrl;
     if (managedMedia.has(dataUrl)) return managedMedia.get(dataUrl);
-    const response = await appStateClient.post('/api/multihog/media/store', { dataUrl, mutationId: crypto.randomUUID() });
+    const response = await appStateClient.post('/api/multihog/media/store', { dataUrl, mutationId: generateUuid() });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || 'Could not store the map background image.');
     managedMedia.set(dataUrl, result.reference);
@@ -158,7 +159,7 @@ async function externalizePanelBackgroundImages(settings) {
     }
 }
 
-async function postOperations(url, operations, expectedRevision, extra = {}, mutationId = crypto.randomUUID()) {
+async function postOperations(url, operations, expectedRevision, extra = {}, mutationId = generateUuid()) {
     return postStateWrite(url, { ...extra, operations, expectedRevision, mutationId });
 }
 
@@ -558,7 +559,7 @@ export function commitLoreDefinitionValue(operation, { expectedRevision, mutatio
     return queued;
 }
 
-export function commitNpcLibraryOperations(operations, { expectedRevision, mutationId = crypto.randomUUID() } = {}) {
+export function commitNpcLibraryOperations(operations, { expectedRevision, mutationId = generateUuid() } = {}) {
     const captured = clone(operations);
     const queued = globalQueue.catch(() => {}).then(async () => {
         if (expectedRevision !== globalRevision) throw Object.assign(new Error('The inspected NPC library changed. Reload its editor.'), { code: 'REVISION_CONFLICT' });
@@ -599,20 +600,20 @@ export async function renameMemoActorValue(request) {
 }
 
 /** Subject-bound approval shares the existing serialized visual component writer. */
-export async function commitVisualReferenceValue(reference, context, mutationId = crypto.randomUUID()) {
+export async function commitVisualReferenceValue(reference, context, mutationId = generateUuid()) {
     const request = { chatId: context.chatId, expectedVisualRevision: context.expectedVisualRevision, expectedChatRevision: context.expectedChatRevision,
         target: clone(context.target), reference };
     return enqueueVisualIntent('/api/multihog/images/reference/commit', request, mutationId);
 }
 
-export async function clearVisualReferenceValues(context, fields, mutationId = crypto.randomUUID()) {
+export async function clearVisualReferenceValues(context, fields, mutationId = generateUuid()) {
     return enqueueVisualIntent('/api/multihog/images/references/clear', {
         chatId: context.chatId, expectedChatRevision: context.expectedChatRevision,
         expectedVisualRevision: context.expectedVisualRevision, fields: clone(fields),
     }, mutationId);
 }
 
-export async function reassignVisualReferenceValue(unassignedId, context, mutationId = crypto.randomUUID()) {
+export async function reassignVisualReferenceValue(unassignedId, context, mutationId = generateUuid()) {
     return enqueueVisualIntent('/api/multihog/images/reference/reassign', {
         chatId: context.chatId, expectedChatRevision: context.expectedChatRevision,
         expectedVisualRevision: context.expectedVisualRevision, target: clone(context.target), unassignedId,
@@ -643,50 +644,50 @@ async function enqueueVisualIntent(route, request, mutationId) {
 }
 
 /** One acknowledged server transaction owns the reviewed catalog bundle and its campaign activation. */
-export async function approveGameSystemValues(draft, { context, existingSystemId = null, mutationId = crypto.randomUUID() } = {}) {
+export async function approveGameSystemValues(draft, { context, existingSystemId = null, mutationId = generateUuid() } = {}) {
     return writeGameSystemIntent('/api/multihog/game-systems/approve', { draft: clone(draft), existingSystemId }, context, mutationId);
 }
 
-export async function approveCustomFieldValue(field, { context, mutationId = crypto.randomUUID() } = {}) {
+export async function approveCustomFieldValue(field, { context, mutationId = generateUuid() } = {}) {
     return writeGameSystemIntent('/api/multihog/custom-fields/approve', { field: clone(field) }, context, mutationId);
 }
 
-export async function commitCustomModuleValues(operations, { context, mutationId = crypto.randomUUID() } = {}) {
+export async function commitCustomModuleValues(operations, { context, mutationId = generateUuid() } = {}) {
     return writeGameSystemIntent('/api/multihog/custom-modules/commit', { operations: clone(operations) }, context, mutationId);
 }
 
-export async function commitNpcCardPreferenceValues(values, { context, mutationId = crypto.randomUUID() } = {}) {
+export async function commitNpcCardPreferenceValues(values, { context, mutationId = generateUuid() } = {}) {
     return writeGameSystemIntent('/api/multihog/npc-card/preferences/commit', { values: clone(values), expectedTrackerRevision: context?.trackerView?.revision }, context, mutationId);
 }
 
-export async function clearCustomModuleValues(moduleIds, { context, mutationId = crypto.randomUUID() } = {}) {
+export async function clearCustomModuleValues(moduleIds, { context, mutationId = generateUuid() } = {}) {
     return writeGameSystemIntent('/api/multihog/custom-modules/clear', { moduleIds: clone(moduleIds),
         expectedTrackerRevision: context?.trackerView?.revision }, context, mutationId);
 }
 
-export async function manageGameSystemValues(operation, { context, mutationId = crypto.randomUUID() } = {}) {
+export async function manageGameSystemValues(operation, { context, mutationId = generateUuid() } = {}) {
     return writeGameSystemIntent('/api/multihog/game-systems/commit', { operation: clone(operation) }, context, mutationId);
 }
 
-export async function commitControlRoomValues(operations, { context, mutationId = crypto.randomUUID() } = {}) {
+export async function commitControlRoomValues(operations, { context, mutationId = generateUuid() } = {}) {
     return writeGameSystemIntent('/api/multihog/control-room/commit', { operations: clone(operations) }, context, mutationId);
 }
-export async function commitCyoaConfigurationValue(operation, { context, mutationId = crypto.randomUUID() } = {}) {
+export async function commitCyoaConfigurationValue(operation, { context, mutationId = generateUuid() } = {}) {
     return writeGameSystemIntent('/api/multihog/cyoa/commit', { operation: clone(operation) }, context, mutationId);
 }
-export async function commitMapThemeValue(operation, { context, mutationId = crypto.randomUUID() } = {}) {
+export async function commitMapThemeValue(operation, { context, mutationId = generateUuid() } = {}) {
     return writeGameSystemIntent('/api/multihog/map-theme/commit', { operation: clone(operation) }, context, mutationId);
 }
-export async function commitTrackerModuleValue(operation, { context, mutationId = crypto.randomUUID() } = {}) {
+export async function commitTrackerModuleValue(operation, { context, mutationId = generateUuid() } = {}) {
     return writeGameSystemIntent('/api/multihog/tracker/modules/commit', { operation: clone(operation),
         expectedSchedulerRevision: context?.schedulerView?.revision }, context, mutationId);
 }
 
-export async function loadCartridgeValues(cartridgeId, groups, { context, mutationId = crypto.randomUUID() } = {}) {
+export async function loadCartridgeValues(cartridgeId, groups, { context, mutationId = generateUuid() } = {}) {
     return writeGameSystemIntent('/api/multihog/cartridges/load', { cartridgeId, groups: clone(groups) }, context, mutationId);
 }
 
-export async function commitCartridgeValues(operation, { context, mutationId = crypto.randomUUID() } = {}) {
+export async function commitCartridgeValues(operation, { context, mutationId = generateUuid() } = {}) {
     return writeGameSystemIntent('/api/multihog/cartridges/commit', { operation: clone(operation) }, context, mutationId);
 }
 
@@ -895,7 +896,7 @@ export async function resetLoadedStateToFactory() {
     appStateClient.beginWrite();
     try {
         const response = await appStateClient.post('/api/multihog/configuration/reset', {
-            chatId, expectedRevisions, mutationId: crypto.randomUUID(),
+            chatId, expectedRevisions, mutationId: generateUuid(),
         });
         const result = await response.json();
         if (!response.ok) throw Object.assign(new Error(result.error || 'Configuration reset failed.'), { code: result.code });
@@ -926,7 +927,7 @@ export async function inspectCampaignWorldHistory({ chatId = activeCampaignId, i
 }
 
 /** Delete the inspected metadata-tagged rows and reset their state in one server transaction. */
-export async function purgeCampaignWorldHistory(inspection, { mutationId = crypto.randomUUID() } = {}) {
+export async function purgeCampaignWorldHistory(inspection, { mutationId = generateUuid() } = {}) {
     const captured = clone(inspection), chatId = captured?.chatId, epoch = campaignLoadEpoch;
     await flushStateSaves();
     if (!chatId || chatId !== activeCampaignId || epoch !== campaignLoadEpoch) throw new Error('The inspected campaign is no longer loaded.');
@@ -1086,7 +1087,7 @@ export async function changeEvolutionHistory(action, target) {
     const expectedRevisions = Object.fromEntries(['tracker', 'map', 'scheduler', 'campaign-config']
         .map(component => [component, getCampaignComponentRevision(chatId, component)]));
     const result = await postStateWrite(`/api/multihog/evolution/history/${action}`,
-        { chatId, expectedRevisions, id: captured?.id, token: captured?.token, mutationId: crypto.randomUUID() }, { historyAction: true });
+        { chatId, expectedRevisions, id: captured?.id, token: captured?.token, mutationId: generateUuid() }, { historyAction: true });
     if (chatId !== activeCampaignId || epoch !== campaignLoadEpoch) return { ...result, ok: false, detached: true };
     await refreshDatabaseCampaign(chatId);
     return result;
@@ -1194,7 +1195,7 @@ export async function restoreTrackerHistory(index, action = 'undo') {
             throw new Error('The live Tracker changed. Reload history before restoring.');
         }
         const result = await postStateWrite(`/api/multihog/tracker/history/${action}`, {
-            chatId: view.chatId, token: view.token, index, expectedRevision: view.revision, mutationId: crypto.randomUUID(),
+            chatId: view.chatId, token: view.token, index, expectedRevision: view.revision, mutationId: generateUuid(),
         }, { historyAction: true });
         if (activeCampaignId !== view.chatId || view.epoch !== campaignLoadEpoch) return false;
         campaignRevisions.set('tracker', Number(result.revision));

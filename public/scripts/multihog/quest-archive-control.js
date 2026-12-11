@@ -1,10 +1,11 @@
+import { generateUuid } from './uuid.js';
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { readStateComponent, commitCampaignValues } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { isArchivedQuestStatus } from '../extensions/multihog/memo-processor.js';
 
 /** Dismissals belong to the inspected campaign, never the currently visible settings object. */
 export function createQuestArchiveEditor({ identity = getChatIdentity, signal = getChatViewSignal,
-    read = readStateComponent, commit = commitCampaignValues, mutationId = () => crypto.randomUUID() } = {}) {
+    read = readStateComponent, commit = commitCampaignValues, mutationId = generateUuid } = {}) {
     const target = identity(), fence = signal();
     if (target.state !== 'loaded' || !target.chatId) throw new Error('A loaded quest campaign is required.');
     let view = read('tracker', { chatId: target.chatId, fields: ['quests'] });

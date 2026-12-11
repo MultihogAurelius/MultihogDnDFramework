@@ -1,3 +1,4 @@
+import { generateUuid } from './uuid.js';
 import { readStateComponent, clearCustomModuleValues } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { captureUtilityEditorContext, assertUtilityEditorContext } from './utility-editor-context.js';
 import { getChatViewSignal } from '../chat-state-client.js';
@@ -5,7 +6,7 @@ import { getChatViewSignal } from '../chat-state-client.js';
 /** Explicit destructive review captures UUIDs/revisions, never memo or catalog write snapshots. */
 export function inspectCustomModuleClear({ read = readStateComponent, capture = captureUtilityEditorContext,
     assert = assertUtilityEditorContext, write = clearCustomModuleValues, signal = getChatViewSignal(),
-    newMutationId = () => crypto.randomUUID() } = {}) {
+    newMutationId = generateUuid } = {}) {
     const context = capture({ read, globalFields: ['trackerModuleDatabase'], tracker: true });
     context.viewSignal = signal;
     if (!context.chat || !context.trackerView) throw new Error('Open a campaign before clearing custom modules and its tracker data.');

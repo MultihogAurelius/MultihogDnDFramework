@@ -1,3 +1,4 @@
+import { generateUuid } from './uuid.js';
 import { multihogFetch } from './api-fetch.js';
 import { getRequestHeaders } from '../../script.js';
 import { readCampaignLoreContext, readManifestPinTarget } from './lore-catalog.js';
@@ -5,7 +6,7 @@ import { flushStateSaves, refreshDatabaseCampaign } from '../extensions/multihog
 
 export function createManifestEntryController({ context = readCampaignLoreContext, targetFor = readManifestPinTarget,
     request = multihogFetch, headers = getRequestHeaders, flush = flushStateSaves, refresh = refreshDatabaseCampaign,
-    mutationId = () => crypto.randomUUID(), notify = detail => document.dispatchEvent(new CustomEvent('rt_lore_agent_updated', { detail })),
+    mutationId = generateUuid, notify = detail => document.dispatchEvent(new CustomEvent('rt_lore_agent_updated', { detail })),
 } = {}) {
     const pending = new WeakMap();
     const current = target => {

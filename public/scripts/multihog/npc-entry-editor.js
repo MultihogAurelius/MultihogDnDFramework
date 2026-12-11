@@ -1,3 +1,4 @@
+import { generateUuid } from './uuid.js';
 import { multihogFetch } from './api-fetch.js';
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { captureUtilityEditorContext, assertUtilityEditorContext } from './utility-editor-context.js';
@@ -34,7 +35,7 @@ export async function createNpcEntryEditor(entryId) {
             assertCurrent();
             const result = await post('commit', { ...contract, expectedEntryRevision: view.entry.revision,
                 expectedBookRevision: view.entry.bookRevision, expectedScopeRevision: view.scopeRevision,
-                content, mutationId: crypto.randomUUID() });
+                content, mutationId: generateUuid() });
             assertCurrent();
             view = result;
             return view.entry;

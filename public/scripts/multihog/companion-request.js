@@ -1,3 +1,4 @@
+import { generateUuid } from './uuid.js';
 import { getRequestHeaders } from '../../script.js';
 import { getChatIdentity } from '../chat-state-client.js';
 import { AGENT_CONNECTION_BINDINGS } from '../generation-client.js';
@@ -44,7 +45,7 @@ export async function captureCompanionRequest(text, { identity = getChatIdentity
         }
         return { callerId: 'companion-turn', purpose: 'Adventure Companion', scope: 'global',
             expectedGlobalRevision: global.revision, profileId: own.id, expectedProfileRevision: own.revision,
-            mutationId: crypto.randomUUID(), intent: { kind: 'companion-turn', text, history: boundHistory(history) } };
+            mutationId: generateUuid(), intent: { kind: 'companion-turn', text, history: boundHistory(history) } };
     }
     if (chat.state !== 'loaded') throw new Error('A loaded or unloaded chat state is required for Companion.');
     const global = read('global-config', { fields });
@@ -76,6 +77,6 @@ export async function captureCompanionRequest(text, { identity = getChatIdentity
     return { callerId: 'companion-turn', purpose: 'Adventure Companion', scope: 'campaign', chatId: chat.chatId,
         expectedChatRevision: chat.revision, expectedGlobalRevision: global.revision, expectedCampaignRevision: campaign.revision,
         expectedTrackerRevision: tracker.revision, expectedCompanionRevision: companion.revision,
-        profileId: own.id, expectedProfileRevision: own.revision, mutationId: crypto.randomUUID(),
+        profileId: own.id, expectedProfileRevision: own.revision, mutationId: generateUuid(),
         intent: { kind: 'companion-turn', text, profiles } };
 }

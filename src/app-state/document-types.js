@@ -1,5 +1,6 @@
 export const DOCUMENT_TYPES = Object.freeze({
     NATIVE_SETTINGS: 'native-settings',
+    SCENARIO_LIBRARY: 'scenario-library',
     MULTIHOG_GLOBAL: 'multihog-global',
     MULTIHOG_CAMPAIGN: 'multihog-campaign',
 });

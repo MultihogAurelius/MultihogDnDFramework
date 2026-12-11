@@ -56,6 +56,31 @@ router.post('/status', (request, response) => {
     }
 });
 
+router.post('/scenario-library/get', (request, response) => {
+    try {
+        const document = repositoryFor(request).getDocument(DOCUMENT_TYPES.SCENARIO_LIBRARY, SINGLETON_DOCUMENT_KEY);
+        response.json({ scenarios: document?.value ?? [], revision: document?.revision ?? 0 });
+    } catch (error) { sendError(response, error); }
+});
+
+router.post('/scenario-library/save', (request, response) => {
+    try {
+        const { value } = request.body ?? {};
+        const ids = new Set();
+        if (!Array.isArray(value) || value.some(scenario => {
+            if (!scenario || typeof scenario !== 'object') return true;
+            const { id, title, openingScene, context } = scenario;
+            if (typeof id !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id) || ids.has(id)) return true;
+            ids.add(id);
+            return typeof title !== 'string' || !title.trim() || (openingScene !== undefined && typeof openingScene !== 'string')
+                || typeof context !== 'string' || !(openingScene?.trim() || context.trim());
+        })) {
+            throw new AppStateError('Each scenario needs a unique ID, a title, and some initial scenario or lore.', 'INVALID_SCENARIOS', 400);
+        }
+        response.json(commit(repositoryFor(request), request.body, DOCUMENT_TYPES.SCENARIO_LIBRARY, SINGLETON_DOCUMENT_KEY));
+    } catch (error) { sendError(response, error); }
+});
+
 router.post('/multihog/bootstrap', (request, response) => {
     try {
         const repository = repositoryFor(request);

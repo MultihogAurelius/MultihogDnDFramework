@@ -1,4 +1,20 @@
-<label for="del_chat_checkbox" class="checkbox_label justifyCenter" data-i18n="[title]If necessary, you can later restore this chat file from the /backups folder" title="If necessary, you can later restore this chat file from the /backups folder">
-    <input type="checkbox" id="del_chat_checkbox" />
-    <small data-i18n="Also delete the current chat file">Also delete the current chat file</small>
-</label>
+<div class="flex-container flexFlowColumn">
+    <h3 data-i18n="Start New Chat">Start New Chat</h3>
+    {{#if narrators.length}}
+    <label>
+        <span data-i18n="Narrator">Narrator</span>
+        <select class="text_pole" data-new-chat-narrator>
+            <option value="" selected disabled data-i18n="Choose a narrator">Choose a narrator</option>
+            {{#each narrators}}
+            <option value="{{avatar}}">{{name}}</option>
+            {{/each}}
+        </select>
+    </label>
+    {{/if}}
+    {{#if allowDelete}}
+    <label class="checkbox_label">
+        <input type="checkbox" data-delete-current-chat>
+        <small data-i18n="Also delete the current chat">Also delete the current chat</small>
+    </label>
+    {{/if}}
+</div>

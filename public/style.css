@@ -836,6 +836,13 @@ body .panelControlBar {
     display: none;
 }
 
+#chat-start-hint .menu_button {
+    min-width: 5rem;
+    width: auto;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+}
+
 #form_sheld {
     white-space: nowrap;
     width: 100%;
@@ -3448,6 +3455,15 @@ input[type=search]:focus::-webkit-search-cancel-button {
     align-items: flex-start;
     gap: 12px;
     margin: 8px 0 12px;
+}
+
+.narrator-legacy-fields > summary {
+    cursor: pointer;
+    padding: 6px;
+}
+
+.narrator-legacy-fields > div {
+    padding: 6px;
 }
 
 .narrator-portrait {

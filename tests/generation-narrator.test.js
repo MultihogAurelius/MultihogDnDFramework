@@ -113,6 +113,67 @@ describe('server-owned Narrator execution', () => {
         fs.rmSync(directories.root, { recursive: true, force: true });
     });
 
+    test.each([false, true])('dispatches all six legacy prompts with preset text overrides enabled: %s', async customText => {
+        const characters = path.join(directories.root, 'characters');
+        fs.mkdirSync(characters);
+        const png = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082', 'hex');
+        fs.writeFileSync(path.join(characters, 'sera.png'), writeCharacterCard(png, JSON.stringify({
+            data: {
+                name: 'Sera', description: 'Keeper of the gate.', personality: 'Patient.',
+                scenario: 'Original card scenario.', mes_example: '<START>\n{{char}}: Original card example.',
+            },
+        })));
+        chat = chats.createChat({
+            kind: 'character', ownerKey: 'sera', name: 'Legacy preset', messages: [],
+            metadata: { persona: 'traveler.png', scenario: 'The last train is due.', mes_example: '<START>\n{{user}}: Is it late?\n{{char}}: It is early.' },
+            mutationId: 'legacy-preset-chat',
+        });
+        const order = ['main', 'personaDescription', 'charDescription', 'charPersonality', 'scenario',
+            'enhanceDefinitions', 'dialogueExamples', 'chatHistory'].map(identifier => ({ identifier, enabled: true }));
+        const overrides = {
+            personaDescription: 'Traveler wears a blue coat.',
+            charDescription: 'Sera runs the station.',
+            charPersonality: 'Impatient.',
+            scenario: 'The service has ended.',
+            dialogueExamples: '<START>\n{{user}}: What now?\n{{char}}: Wait until morning.',
+        };
+        const presetPrompts = [{ identifier: 'enhanceDefinitions', role: 'system', content: 'Keep {{char}} consistent.' }];
+        if (customText) {
+            presetPrompts.push(...Object.entries(overrides).map(([identifier, content]) => ({ identifier, role: 'system', marker: true, content })));
+        }
+        app.commitDocument({ type: 'native-settings', key: 'current', expectedRevision: 0, mutationId: 'legacy-native-settings', value: {
+            power_user: {
+                personas: { 'traveler.png': 'Traveler' },
+                persona_descriptions: { 'traveler.png': { description: 'The traveler carries a lantern.', position: 0 } },
+            },
+            oai_settings: {
+                prompt_order: [{ character_id: 100000, order }],
+                prompts: presetPrompts,
+                personality_format: 'Demeanor: {{personality}}',
+                scenario_format: 'Scene: {{scenario}}',
+                new_example_chat_prompt: 'Example dialogue',
+            },
+        } });
+        const queued = queue({ profileConfig: { stream: false } });
+        const requests = [];
+        await coordinator(createProviderDispatcher({ fetchImpl: async (_url, init) => {
+            requests.push(JSON.parse(init.body));
+            return Response.json({ choices: [{ message: { content: 'Narrated.' }, finish_reason: 'stop' }] });
+        } })).waitForIdle();
+        const run = multihog.getGenerationRun(queued.runId);
+        expect(run.assistantMessage.payload.mes).toBe('Narrated.');
+        expect(requests[0].messages.slice(1, 9)).toEqual([
+            { role: 'system', content: customText ? overrides.personaDescription : 'The traveler carries a lantern.' },
+            { role: 'system', content: customText ? overrides.charDescription : 'Keeper of the gate.' },
+            { role: 'system', content: `Demeanor: ${customText ? overrides.charPersonality : 'Patient.'}` },
+            { role: 'system', content: `Scene: ${customText ? overrides.scenario : 'The last train is due.'}` },
+            { role: 'system', content: 'Keep Sera consistent.' },
+            { role: 'system', content: 'Example dialogue' },
+            { role: 'system', name: 'example_user', content: customText ? 'What now?' : 'Is it late?' },
+            { role: 'system', name: 'example_assistant', content: customText ? 'Wait until morning.' : 'It is early.' },
+        ]);
+    });
+
     test('freezes authorized text uploads into an attachment-only Narrator turn', async () => {
         const files = path.join(directories.root, 'user', 'files');
         fs.mkdirSync(files, { recursive: true });
@@ -410,15 +471,20 @@ describe('server-owned Narrator execution', () => {
     });
 
     test.each([false, true])('explicit empty send after assistant=%s creates no synthetic user row', async hasAssistant => {
-        const identity = hasAssistant ? chats.commitChat({ chatId: chat.chatId, expectedRevision: chat.revision,
+        const instruction = 'Begin the adventure.';
+        const context = 'The village bell rings only when the tide turns.';
+        const identity = chats.commitChat({ chatId: chat.chatId, expectedRevision: chat.revision,
             loadToken: chat.loadToken, mutationId: 'seed-empty-send', operations: [
-                { type: 'message.append', payload: { name: 'Narrator', mes: 'A quiet square.' } },
-            ] }) : chat;
+                ...(hasAssistant
+                    ? [{ type: 'message.append', payload: { name: 'Narrator', mes: 'A quiet square.' } }]
+                    : [{ type: 'metadata.patch', patch: { multihogScenario: { title: 'The bell', context } } }]),
+            ] });
         const before = chats.getChat(chat.chatId).messages;
         const profile = multihog.saveGenerationProfile({ name: 'Narrator', provider: 'openrouter', config: { model: 'test/model' },
             secretRefs: { apiKey: 'api_key_openrouter' }, expectedRevision: 0, mutationId: 'empty-send-profile' });
         const request = { chatId: chat.chatId, expectedRevision: identity.revision, loadToken: identity.loadToken,
-            mutationId: 'empty-send', mode: 'reply', targetMessageId: before.at(-1)?.message_id ?? null, profileId: profile.id };
+            mutationId: 'empty-send', mode: 'reply', targetMessageId: before.at(-1)?.message_id ?? null, profileId: profile.id,
+            ...(hasAssistant ? {} : { instruction }) };
         if (hasAssistant) expect(() => chats.queueGeneration({ ...request, mutationId: 'wrong-empty', targetMessageId: null }))
             .toThrow(expect.objectContaining({ code: 'INVALID_GENERATION_TARGET' }));
         const queued = chats.queueGeneration(request);
@@ -430,6 +496,11 @@ describe('server-owned Narrator execution', () => {
         expect(after.slice(0, before.length)).toEqual(before);
         expect(after.at(-1).mes).toBe('The bell rings.');
         expect(capture.requests[0].messages.at(-1).role).toBe('user');
+        if (!hasAssistant) {
+            expect(capture.requests[0].messages[0].content).toContain(context);
+            expect(capture.requests[0].messages.at(-1).content).toBe(instruction);
+            expect(capture.requests[0].messages.some(message => message.role === 'assistant')).toBe(false);
+        }
         expect(multihog.getGenerationRun(queued.runId).selectedVariantId).toBeTruthy();
     });
 

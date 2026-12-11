@@ -169,6 +169,7 @@ import {
 } from './scripts/utils.js';
 import { debounce_timeout, GENERATION_TYPE_TRIGGERS, IGNORE_SYMBOL, inject_ids, MEDIA_DISPLAY, MEDIA_SOURCE, MEDIA_TYPE, OVERSWIPE_BEHAVIOR, SCROLL_BEHAVIOR, SWIPE_DIRECTION, SWIPE_SOURCE, SWIPE_STATE } from './scripts/constants.js';
 import { appStateClient } from './scripts/app-state-client.js';
+import { chooseChatScenario, saveLegacyFieldsAsScenario } from './scripts/multihog/scenario-library.js';
 import { runApplicationStartup } from './scripts/startup-failure.js';
 import { RevisionedSaveQueue } from './scripts/revisioned-save-queue.js';
 import { createNativeSettingsSaveScheduler, registerNativeSettingsFlusher } from './scripts/native-settings-source.js';
@@ -180,6 +181,8 @@ import {
     deleteSqliteChat,
     discardChatOutboxMutations,
     ensureStableMessageIds,
+    createSqliteChatMessageAppend,
+    createSqliteChatMetadataPatch,
     failChatLoad,
     getChatIdentity,
     getChatViewSignal,
@@ -1321,9 +1324,9 @@ export async function getCharacters() {
         body: JSON.stringify({}),
     });
     if (response.ok) {
+        const getData = await response.json();
         const previousAvatar = this_chid !== undefined ? characters[this_chid]?.avatar : null;
         characters.splice(0, characters.length);
-        const getData = await response.json();
         for (let i = 0; i < getData.length; i++) {
             characters[i] = getData[i];
             characters[i].name = DOMPurify.sanitize(characters[i].name);
@@ -2033,13 +2036,92 @@ export async function openChatView(identity) {
     await notifyFirstPartyChatOpened(identity);
     const isCurrentChat = !signal.aborted && getChatIdentity().chatId === identity.chatId;
     if (!isCurrentChat) return;
-    if (identity.state === 'loaded' && identity.chatId && !chatElement.children('#chat-start-hint').length) {
-        chatElement.prepend($('<p>', {
-            id: 'chat-start-hint',
-            text: t`Type “Begin” to start your roleplay, or write your own opening to set the scene and describe what your character is doing.`,
-        }));
-    }
+    if (identity.state === 'loaded' && identity.chatId && !selected_group) renderChatStartControls(signal);
     await generationSession.open();
+}
+
+function renderChatStartControls(signal) {
+    if (chatElement.children('#chat-start-hint').length) return;
+    const panel = $('<div>', { id: 'chat-start-hint' });
+    const choose = $('<button>', { type: 'button', class: 'menu_button', id: 'choose-chat-scenario' });
+    const start = $('<button>', { type: 'button', class: 'menu_button', id: 'start-chat-narrative', text: t`Start` });
+    const available = () => !signal.aborted && getChatIdentity().state === 'loaded' && !chat.length && !is_send_press;
+    let working = false;
+    let openingCommit;
+    let scenarioCommit;
+
+    function renderSelection() {
+        const scenario = chat_metadata.multihogScenario;
+        const title = scenario?.legacy ? t`Narrator’s First Message` : scenario?.title;
+        choose.text(title ? t`Scenario: ${title}` : t`Choose Scenario`);
+    }
+
+    async function run(action) {
+        if (working || !available()) return;
+        working = true;
+        choose.add(start).prop('disabled', true);
+        try {
+            await action();
+        } catch (error) {
+            if (!signal.aborted && error.name !== 'AbortError') toastr.error(error.message);
+        } finally {
+            working = false;
+            choose.add(start).prop('disabled', false);
+        }
+    }
+
+    choose.on('click', () => run(async () => {
+        await chooseChatScenario({
+            current: chat_metadata.multihogScenario,
+            hasLegacyOpening: Boolean(getFirstMessage().mes),
+            async apply(scenario) {
+                if (!available()) throw new Error(t`The chat has changed. Reopen it before choosing a scenario.`);
+                if (JSON.stringify(scenario) === JSON.stringify(chat_metadata.multihogScenario ?? null)) return;
+                const key = JSON.stringify(scenario);
+                if (scenarioCommit?.key !== key) {
+                    scenarioCommit = { key, task: createSqliteChatMetadataPatch({
+                        patch: { multihogScenario: scenario }, headers: getRequestHeaders(), signal,
+                    }) };
+                }
+                const result = await scenarioCommit.task.commit();
+                if (result.detached) return;
+                chat_metadata.multihogScenario = scenario;
+                openingCommit = undefined;
+                scenarioCommit = undefined;
+                renderSelection();
+            },
+        });
+    }));
+
+    start.on('click', () => run(async () => {
+        const scenario = chat_metadata.multihogScenario;
+        const message = scenario?.legacy ? getFirstMessage() : null;
+        if (!message?.mes.trim()) {
+            await submitThroughServerGeneration({
+                mode: 'reply', source: 'scenario-start',
+                instruction: 'Begin the adventure. Write the opening scene for the player using the available scenario, lore, and character information.',
+            });
+            return;
+        }
+        if (!openingCommit) {
+            message.message_id = crypto.randomUUID();
+            openingCommit = { message, task: createSqliteChatMessageAppend({ message, headers: getRequestHeaders(), signal }) };
+        }
+        const result = await openingCommit.task.commit();
+        if (result.detached) return;
+        chat.push(openingCommit.message);
+        addOneMessage(openingCommit.message);
+        openingCommit = undefined;
+        await eventSource.emit(event_types.MESSAGE_RECEIVED, 0, 'first_message');
+        if (!signal.aborted) await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, 0, 'first_message');
+    }));
+
+    renderSelection();
+    panel.append(
+        $('<p>').text(t`When you’re ready, press Start or write your own opening below.`),
+        $('<div>', { class: 'flex-container justifyCenter' }).append(choose, start),
+    );
+    chatElement.prepend(panel);
 }
 
 async function submitThroughServerGeneration({ text, source, mode = 'append', targetMessageId = null, instruction, callerSignal, continuationPrefix, skipWIAN, speakerAvatar }) {
@@ -5033,6 +5115,11 @@ export async function Generate(type = 'normal', { automatic_trigger, force_name2
         }
         case 'openai': {
             let [prompt] = await prepareOpenAIMessages({
+                personaDescription: readCampaignChatPlayer() || power_user.persona_description_position === persona_description_positions.IN_PROMPT
+                    ? persona : '',
+                charDescription: description,
+                charPersonality: personality,
+                scenario,
                 worldInfoBefore: worldInfoBefore,
                 worldInfoAfter: worldInfoAfter,
                 extensionPrompts: extension_prompts,
@@ -5044,6 +5131,7 @@ export async function Generate(type = 'normal', { automatic_trigger, force_name2
                 systemPromptOverride: system,
                 jailbreakPromptOverride: jailbreak,
                 messages: oaiMessages,
+                messageExamples: mesExamplesRawArray,
             }, dryRun);
             generate_data = { prompt: prompt };
 
@@ -6904,7 +6992,7 @@ export async function getChat() {
 
 let pendingNarratorCampaign;
 
-/** Create a blank campaign for character setup and open the exact committed chat. */
+/** Create a campaign and open the exact committed chat. */
 export async function createNarratorCampaign(avatar, signal, title) {
     const assertAvailable = () => {
         signal.throwIfAborted();
@@ -6921,8 +7009,9 @@ export async function createNarratorCampaign(avatar, signal, title) {
     if (!narrator || narrator.shallow) throw new Error('The narrator card could not be loaded.');
 
     // Keep an uncertain create on the same mutation and UUID when the action is retried.
-    if (pendingNarratorCampaign?.signal !== signal || pendingNarratorCampaign.avatar !== avatar) {
-        pendingNarratorCampaign = { signal, avatar, chatId: crypto.randomUUID(), mutationId: crypto.randomUUID(),
+    if (pendingNarratorCampaign?.signal !== signal || pendingNarratorCampaign.avatar !== avatar
+        || pendingNarratorCampaign.title !== title) {
+        pendingNarratorCampaign = { signal, avatar, title, chatId: crypto.randomUUID(), mutationId: crypto.randomUUID(),
             name: `${title || narrator.name} - ${humanizedDateTime()}` };
     }
     const { chatId, mutationId, name } = pendingNarratorCampaign;
@@ -6992,9 +7081,7 @@ async function loadOrCreateCharacterChat() {
     name2 = character.name;
     character.chat = preferredName || `${name2} - ${humanizedDateTime()}`;
     chat_metadata = {};
-    const firstMessage = getFirstMessage();
-    chat.splice(0, chat.length, ...(firstMessage.mes ? [firstMessage] : []));
-    ensureStableMessageIds(chat);
+    chat.length = 0;
     await createSqliteChat({
         kind: 'character',
         ownerKey: String(character.avatar || '').replace(/\.png$/i, ''),
@@ -8200,6 +8287,7 @@ export function select_selected_character(chid, { switchMenu = true } = {}) {
     if (!selected_group) $('#rm_button_selected_ch h2').text(narrator.name);
     $('#form_create').attr('actiontype', 'editcharacter');
     $('#create_button').text(t`Save`);
+    $('#delete_narrator_button').show();
     $('#add_avatar_button').val('');
     crop_data = undefined;
     $('#character_name_pole').val(narrator.name);
@@ -8224,6 +8312,7 @@ function select_rm_create() {
     selectRightMenuWithAnimation('rm_ch_create_block');
     $('#form_create').attr('actiontype', 'createcharacter');
     $('#create_button').text(t`Create narrator`);
+    $('#delete_narrator_button').hide();
     $('#character_name_pole').val(create_save.name);
     $('#description_textarea').val(create_save.description);
     $('#firstmessage_textarea').val(create_save.first_message);
@@ -8843,10 +8932,10 @@ export function cancelTtsPlay() {
     }
 }
 
-let narratorSaveInProgress = false;
+let narratorMutationInProgress = false;
 
 export async function createOrEditCharacter() {
-    if (!settingsReady || narratorSaveInProgress) return;
+    if (!settingsReady || narratorMutationInProgress) return;
 
     const form = /** @type {HTMLFormElement} */ (document.getElementById('form_create'));
     const formData = new FormData(form);
@@ -8871,7 +8960,7 @@ export async function createOrEditCharacter() {
     const picture = formData.get('avatar');
     const hasPicture = picture instanceof File && picture.size > 0;
     const saveControls = $('#form_create :is(button, input:not([type="hidden"]), textarea)');
-    narratorSaveInProgress = true;
+    narratorMutationInProgress = true;
     saveControls.prop('disabled', true);
     try {
         if (hasPicture) {
@@ -8978,8 +9067,40 @@ export async function createOrEditCharacter() {
         console.error('Could not save narrator:', error);
         toastr.error(t`Could not save the narrator. Check the picture format and try again.`);
     } finally {
-        narratorSaveInProgress = false;
+        narratorMutationInProgress = false;
         saveControls.prop('disabled', false);
+    }
+}
+
+async function confirmNarratorDeletion() {
+    if (!settingsReady || narratorMutationInProgress || $('#form_create').attr('actiontype') !== 'editcharacter') return;
+
+    const avatar = $('#avatar_url_pole').val();
+    const narrator = characters.find(character => character.avatar === avatar);
+    if (!narrator) return;
+
+    const content = $('<div></div>')
+        .append($('<h3></h3>').text(t`Delete narrator ${narrator.name}?`))
+        .append($('<p></p>').text(t`This permanently deletes the narrator card. Kept chats require a card with the same filename to reopen.`));
+    const deleteChatsId = 'delete_narrator_chats';
+    const popup = new Popup(content, POPUP_TYPE.CONFIRM, '', {
+        okButton: t`Delete`,
+        cancelButton: t`Cancel`,
+        defaultResult: POPUP_RESULT.NEGATIVE,
+        customInputs: [{ id: deleteChatsId, label: t`Also delete this narrator's chats` }],
+    });
+
+    narratorMutationInProgress = true;
+    const deleteButton = $('#delete_narrator_button').prop('disabled', true);
+    try {
+        if (await popup.show() !== POPUP_RESULT.AFFIRMATIVE) return;
+        await deleteCharacter(narrator.avatar, { deleteChats: popup.inputResults.get(deleteChatsId) === true });
+    } catch (error) {
+        console.error('Could not delete narrator:', error);
+        toastr.error(t`Could not delete the narrator.`);
+    } finally {
+        narratorMutationInProgress = false;
+        deleteButton.prop('disabled', false);
     }
 }
 
@@ -9693,34 +9814,38 @@ export async function doNewChat({ deleteCurrentChat = false } = {}) {
         return;
     }
 
+    const sourceView = getChatViewSignal();
     //Fix it; New chat doesn't create while open create character menu
     await waitUntilCondition(() => !isChatSaving, debounce_timeout.extended, 10);
+    sourceView.throwIfAborted();
     const previousIdentity = getChatIdentity();
     chat_file_for_del = getCurrentChatDetails()?.sessionName;
     if (deleteCurrentChat) await saveChatConditional();
     await appStateClient.guardChatChange('');
-    await clearChat({ clearData: true });
+    sourceView.throwIfAborted();
 
     if (selected_group) {
+        await clearChat({ clearData: true });
         await createNewGroupChat(selected_group);
         if (deleteCurrentChat) await deleteGroupChat(selected_group, chat_file_for_del, { jumpToNewChat: false }); // don't jump, new chat was already created and jumped to above
     } else {
-        //RossAscends: added character name to new chat filenames and replaced Date.now() with humanizedDateTime;
+        const narrator = characters[this_chid];
+        const name = `${narrator.name} - ${humanizedDateTime()}`;
+        let created;
+        try {
+            created = await createSqliteChat({
+                kind: 'character', ownerKey: narrator.avatar.replace(/\.png$/i, ''), name, metadata: {}, messages: [],
+                headers: getRequestHeaders(), activate: false, signal: sourceView,
+            });
+        } catch (error) {
+            if (!sourceView.aborted) await appStateClient.completeChatChange(previousIdentity.chatId);
+            throw error;
+        }
+        sourceView.throwIfAborted();
+        await clearChat({ clearData: true });
+        narrator.chat = created.name;
         chat_metadata = {};
-        characters[this_chid].chat = `${name2} - ${humanizedDateTime()}`;
-        $('#selected_chat_pole').val(characters[this_chid].chat);
-        name2 = characters[this_chid].name;
-        const firstMessage = getFirstMessage();
-        chat.splice(0, chat.length, ...(firstMessage.mes ? [firstMessage] : []));
-        ensureStableMessageIds(chat);
-        await createSqliteChat({
-            kind: 'character',
-            ownerKey: String(characters[this_chid].avatar || '').replace(/\.png$/i, ''),
-            name: characters[this_chid].chat,
-            metadata: chat_metadata,
-            messages: chat,
-            headers: getRequestHeaders(),
-        });
+        setLoadedChatIdentity(created);
         await getChatResult();
         await eventSource.emit(event_types.CHAT_CREATED, { chatId: getCurrentChatId(), name: getCurrentChatName() });
         await createOrEditCharacter();
@@ -9728,6 +9853,48 @@ export async function doNewChat({ deleteCurrentChat = false } = {}) {
             await deleteSqliteChat({ headers: getRequestHeaders(), identity: previousIdentity });
         }
     }
+}
+
+async function startBlankChat({ confirm = false } = {}) {
+    if (is_send_press || is_group_generating || menu_type === 'create') return false;
+    const view = getChatViewSignal();
+    const narrator = characters[this_chid];
+    const needsNarrator = !narrator && !selected_group;
+    if (needsNarrator && !characters.length) {
+        select_rm_characters();
+        if (!$('#right-nav-panel').hasClass('openDrawer')) $('#rightNavDrawerIcon').trigger('click');
+        toastr.info(t`Create a narrator in the Narrator Library to start a chat.`);
+        return false;
+    }
+
+    let avatar = narrator?.avatar;
+    let deleteCurrentChat = false;
+    const allowDelete = confirm && !needsNarrator && Boolean(getCurrentChatId());
+    if (allowDelete || needsNarrator) {
+        const narrators = needsNarrator ? characters.map(({ avatar, name }) => ({ avatar, name })) : [];
+        const dialog = new Popup(await renderTemplateAsync('newChatConfirm', { allowDelete, narrators }), POPUP_TYPE.CONFIRM, '', {
+            okButton: t`New Chat`,
+            onClosing(popup) {
+                if (!needsNarrator || popup.result !== POPUP_RESULT.AFFIRMATIVE) return true;
+                const selector = popup.content.querySelector('[data-new-chat-narrator]');
+                if (selector?.value) return true;
+                selector?.focus();
+                return false;
+            },
+        });
+        if (await dialog.show() !== POPUP_RESULT.AFFIRMATIVE) return false;
+        deleteCurrentChat = Boolean(dialog.content.querySelector('[data-delete-current-chat]')?.checked);
+        if (needsNarrator) avatar = dialog.content.querySelector('[data-new-chat-narrator]')?.value;
+    }
+    if (view.aborted || is_send_press || is_group_generating) return false;
+    if (needsNarrator) {
+        if (!avatar || !characters.some(character => character.avatar === avatar)) return false;
+        await createNarratorCampaign(avatar, view);
+    } else {
+        if (!selected_group && characters[this_chid]?.avatar !== avatar) return false;
+        await doNewChat({ deleteCurrentChat });
+    }
+    return true;
 }
 
 /**
@@ -9917,10 +10084,13 @@ export async function deleteCharacter(characterKey, { deleteChats = true } = {})
         }
     }
 
-    const closeChatResult = await closeCurrentChat();
-    if (!closeChatResult) {
+    const narrator = characters[this_chid];
+    const preserveChat = narrator && !characterKey.includes(narrator.avatar);
+    if (preserveChat && is_send_press) {
+        toastr.info(t`Please stop the message generation first.`);
         return false;
     }
+    if (!preserveChat && !await closeCurrentChat()) return false;
 
     let deleted = false;
 
@@ -9965,7 +10135,11 @@ export async function deleteCharacter(characterKey, { deleteChats = true } = {})
         deleted = true;
     }
 
-    await removeCharacterFromUI();
+    if (preserveChat) {
+        if (deleted) await getCharacters();
+    } else {
+        await removeCharacterFromUI();
+    }
     return deleted;
 }
 
@@ -10570,12 +10744,25 @@ jQuery(async function () {
         event.preventDefault();
         void createOrEditCharacter();
     });
+    $('#delete_narrator_button').on('click', confirmNarratorDeletion);
 
     $('#character_name_pole, #description_textarea, #firstmessage_textarea').on('input', () => {
         if (menu_type !== 'create') return;
         create_save.name = String($('#character_name_pole').val());
         create_save.description = String($('#description_textarea').val());
         create_save.first_message = String($('#firstmessage_textarea').val());
+    });
+    $('#save_narrator_fields_as_scenario').on('click', async () => {
+        try {
+            const saved = await saveLegacyFieldsAsScenario({
+                title: String($('#character_name_pole').val()),
+                openingScene: String($('#firstmessage_textarea').val()),
+                context: String($('#description_textarea').val()),
+            });
+            if (saved) toastr.success(t`Saved to Scenario Library.`);
+        } catch (error) {
+            toastr.error(error.message);
+        }
     });
     $(document).on('click', '.renameChatButton', async function (e) {
         e.stopPropagation();
@@ -10724,20 +10911,11 @@ jQuery(async function () {
                 }
             }
         } else if (id == 'option_start_new_chat') {
-            if ((selected_group || this_chid !== undefined) && !is_send_press) {
-                let deleteCurrentChat = false;
-                const result = await Popup.show.confirm(t`Start new chat?`, await renderTemplateAsync('newChatConfirm'), {
-                    onClose: () => { deleteCurrentChat = !!$('#del_chat_checkbox').prop('checked'); },
-                });
-                if (!result) {
-                    return;
-                }
-
-                await doNewChat({ deleteCurrentChat: deleteCurrentChat });
-            }
-            if (!selected_group && this_chid === undefined && !is_send_press) {
-                const alreadyInTempChat = this_chid === undefined && name2 === neutralCharacterName;
-                await newAssistantChat({ temporary: alreadyInTempChat });
+            hideMenu();
+            try {
+                await startBlankChat({ confirm: true });
+            } catch (error) {
+                if (error.name !== 'AbortError') toastr.error(error.message, t`Could not start chat`);
             }
         } else if (id == 'option_regenerate') {
             //Attempting to regenerate a user message will instead generate a new message.
@@ -10788,8 +10966,11 @@ jQuery(async function () {
     });
 
     $('#newChatFromManageScreenButton').on('click', async function () {
-        await doNewChat({ deleteCurrentChat: false });
-        $('#select_chat_cross').trigger('click');
+        try {
+            if (await startBlankChat()) $('#select_chat_cross').trigger('click');
+        } catch (error) {
+            if (error.name !== 'AbortError') toastr.error(error.message, t`Could not start chat`);
+        }
     });
 
     //////////////////////////////////////////////////////////////////////////////////////////////

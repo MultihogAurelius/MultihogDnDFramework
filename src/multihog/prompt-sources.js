@@ -6,6 +6,7 @@ import { read as readCharacterCard } from '../character-card-parser.js';
 import { buildManagedMainPrompt, resolvePromptSettings } from '../../public/scripts/multihog/managed-main.js';
 import { mergeSnapshotSettings } from '../../public/scripts/multihog/prompt-snapshot.js';
 import { resolveCampaignPlayer } from '../../public/scripts/extensions/multihog/src/state/player-identity.js';
+import { getSillyTavernPromptOrder, LEGACY_PROMPTS, LEGACY_PROMPT_IDS, LEGACY_PROMPT_PRESET_DEFAULTS } from '../../public/scripts/multihog/sillytavern-legacy-prompts.js';
 
 function asObject(value) {
     return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
@@ -30,24 +31,47 @@ function metadataFromChat(chat) {
 function loadPromptManager(settings) {
     const openai = asObject(settings.oai_settings);
     const prompts = openai.prompts || settings.prompts || [];
+    const order = getSillyTavernPromptOrder(openai.prompt_order);
+    const promptOrder = order.filter(entry => typeof entry.identifier === 'string').map(entry => entry.identifier);
+    const legacyPrompts = order.filter(entry => LEGACY_PROMPT_IDS.has(entry.identifier)).map(entry => {
+        const prompt = promptById(prompts, entry.identifier)
+            || LEGACY_PROMPTS.find(item => item.identifier === entry.identifier);
+        return {
+            identifier: entry.identifier,
+            enabled: entry.enabled === true,
+            role: prompt.role,
+            content: typeof prompt.content === 'string' ? prompt.content : '',
+            depth: prompt.injection_position === 1 ? Number(prompt.injection_depth ?? 4) : null,
+            priority: Number(prompt.injection_order ?? 100),
+            triggers: Array.isArray(prompt.injection_trigger) ? prompt.injection_trigger.filter(value => typeof value === 'string') : [],
+        };
+    });
     return {
         main: text(promptById(prompts, 'main')?.content || openai.main_prompt),
         jailbreak: text(promptById(prompts, 'jailbreak')?.content || openai.jailbreak_prompt),
         nsfw: text(promptById(prompts, 'nsfw')?.content),
+        ...(legacyPrompts.length ? {
+            legacyPrompts,
+            promptOrder,
+            legacyFormats: Object.fromEntries(Object.entries(LEGACY_PROMPT_PRESET_DEFAULTS).map(([key, fallback]) =>
+                [key, typeof openai[key] === 'string' ? openai[key] : fallback])),
+        } : {}),
     };
 }
 
 function loadPersona(settings, chatMetadata) {
     const power = asObject(settings.power_user);
     const metadata = asObject(chatMetadata);
-    const avatar = text(metadata.persona || power.default_persona || settings.user_avatar);
+    const avatar = text(metadata.persona || settings.user_avatar || power.default_persona);
     const named = asObject(power.personas)[avatar];
     const description = asObject(power.persona_descriptions)[avatar];
+    const position = description?.position ?? power.persona_description_position;
     return {
         name: text(metadata.persona_name || (typeof named === 'string' ? named : named?.name)
             || power.persona_name || settings.name1),
         avatar,
         description: text(description?.description ?? named?.description ?? power.persona_description),
+        ...(position != null ? { position: Number(position) } : {}),
     };
 }
 
@@ -71,6 +95,7 @@ export function loadCharacter(userRoot, ownerKind, ownerKey) {
                 description: text(data.description || card.description),
                 personality: text(data.personality || card.personality),
                 scenario: text(data.scenario || card.scenario),
+                ...(text(data.mes_example || card.mes_example) ? { messageExamples: text(data.mes_example || card.mes_example) } : {}),
                 systemPrompt: text(data.system_prompt),
                 postHistory: text(data.post_history_instructions),
             };

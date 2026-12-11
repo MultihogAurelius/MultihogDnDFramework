@@ -64,6 +64,19 @@ describe('SQLite chat authority', () => {
         expect(repository.getChat(created.chatId).revision).toBe(2);
     });
 
+    test('native metadata saves preserve the selected scenario and the empty transcript', () => {
+        const created = repository.createChat({ kind: 'character', ownerKey: 'sera', name: 'Awaiting opening', mutationId: 'create-empty' });
+        const scenario = { title: 'Last Train', openingScene: 'The last train arrives.', context: 'The conductor has a secret.' };
+        const patched = repository.commitChat({ ...created, expectedRevision: created.revision, mutationId: 'select-scenario',
+            operations: [{ type: 'metadata.patch', patch: { multihogScenario: scenario } }] });
+        const saved = repository.commitChat({ ...patched, expectedRevision: patched.revision, mutationId: 'native-settings-save',
+            operations: [{ type: 'metadata.replace', metadata: { custom: true } }] });
+        expect(repository.getChat(created.chatId)).toMatchObject({ messages: [], metadata: { multihogScenario: scenario, custom: true } });
+        repository.commitChat({ ...saved, expectedRevision: saved.revision, mutationId: 'native-snapshot-save',
+            operations: [{ type: 'snapshot.replace', messages: [], metadata: { custom: false } }] });
+        expect(repository.getChat(created.chatId)).toMatchObject({ messages: [], metadata: { multihogScenario: scenario, custom: false } });
+    });
+
     test('invalid metadata patches roll back otherwise valid operations and preserve the loaded revision', () => {
         const created = create(), before = repository.getChat(created.chatId);
         for (const patch of [[], 'invalid', null, { storage: {} }, JSON.parse('{"__proto__":{}}')]) {

@@ -12,6 +12,7 @@ import {
 } from '../public/scripts/multihog/prompt-snapshot.js';
 import { write as writeCharacterCard } from '../src/character-card-parser.js';
 import { loadPromptSources } from '../src/multihog/prompt-sources.js';
+import { CHAT_COMPLETION_ORDER_ID, withLegacyPromptSlots } from '../public/scripts/multihog/sillytavern-legacy-prompts.js';
 
 function sequentialRandom() {
     let value = 0.1;
@@ -22,6 +23,57 @@ function sequentialRandom() {
 }
 
 describe('first-party prompt composer', () => {
+    test('shows omitted legacy prompts as disabled without changing the saved order', () => {
+        const order = [
+            { identifier: 'main', enabled: true },
+            { identifier: 'scenario', enabled: true },
+            { identifier: 'nsfw', enabled: true },
+            { identifier: 'chatHistory', enabled: true },
+        ];
+        const display = withLegacyPromptSlots(order);
+        expect(display.filter(entry => order.includes(entry))).toEqual(order);
+        expect(display.filter(entry => !order.includes(entry))).toEqual([
+            { identifier: 'personaDescription', enabled: false },
+            { identifier: 'charDescription', enabled: false },
+            { identifier: 'charPersonality', enabled: false },
+            { identifier: 'enhanceDefinitions', enabled: false },
+            { identifier: 'dialogueExamples', enabled: false },
+        ]);
+        expect(order).toHaveLength(4);
+    });
+
+    test.each(['The conductor knows what happened.', ''])('uses chat-scoped scenario context in place of card description (%j)', context => {
+        const messages = composeNarratorMessages({
+            managedMain: 'Narrate the campaign.',
+            character: { name: 'Game Master', description: 'The card describes another setting.' },
+            chat: {
+                metadata: { multihogScenario: { title: 'Last Train', context } },
+                messages: [{ payload: { mes: 'You wake up on the last train.' } }],
+            },
+        });
+        expect(messages[0]).toEqual({
+            role: 'system',
+            content: ['Narrate the campaign.', context && `## Initial Scenario / Lore\n${context}`].filter(Boolean).join('\n\n'),
+        });
+        expect(messages[1]).toEqual({ role: 'assistant', content: 'You wake up on the last train.' });
+    });
+
+    test('uses saved opening text and lore as prompt context for a generated first reply', () => {
+        const openingScene = 'The last train rolls into the station.';
+        const context = 'The conductor knows who closed the station.';
+        const instruction = 'Begin the adventure.';
+        const snapshot = { mode: 'reply', instruction, chat: {
+            metadata: { multihogScenario: { title: 'Last Train', openingScene, context } }, messages: [],
+        } };
+        const messages = composeNarratorMessages(snapshot);
+        expect(messages[0]).toEqual({ role: 'system', content: `## Initial Scenario / Lore\n${openingScene}\n\n${context}` });
+        expect(messages.some(message => message.role === 'assistant')).toBe(false);
+        expect(messages.at(-1)).toEqual({ role: 'user', content: instruction });
+        const typed = composeNarratorMessages({ chat: { ...snapshot.chat, messages: [{ payload: { is_user: true, mes: 'I hail the conductor.' } }] } });
+        expect(typed[0]).toEqual(messages[0]);
+        expect(typed.at(-1).content).toContain('I hail the conductor.');
+    });
+
     test('filters old assistant choice blocks from frozen history without a browser prompt hook', () => {
         const messages = Array.from({ length: 6 }, (_, index) => ({ payload: {
             is_user: false, mes: `Reply ${index}<choices>choice-${index}</choices>`,
@@ -190,6 +242,7 @@ describe('first-party prompt composer', () => {
                 description: 'Keeps the table honest.',
                 personality: 'Even.',
                 scenario: 'A riverside campaign.',
+                mes_example: '<START>\n{{user}}: What lies ahead?\n{{char}}: A ford.',
                 api_key: 'should-not-matter',
             },
         });
@@ -264,6 +317,50 @@ describe('first-party prompt composer', () => {
         const disabled = loadPromptSources({ userRoot: root, database, chat: { metadata: { persona: 'p.png' } },
             components: { ...components, 'global-config': { value: { enabled: false } } } });
         expect(disabled.persona).toEqual(locked.persona);
+
+        const legacyOrder = [
+            'personaDescription', 'main', 'charDescription', 'charPersonality', 'scenario',
+            'enhanceDefinitions', 'dialogueExamples', 'chatHistory', 'jailbreak',
+        ].map(identifier => ({ identifier, enabled: identifier !== 'charDescription' }));
+        database.prepare('UPDATE documents SET payload = ?').run(JSON.stringify({
+            ...nativeSettings,
+            oai_settings: {
+                ...nativeSettings.oai_settings,
+                prompts: [
+                    ...nativeSettings.oai_settings.prompts,
+                    { identifier: 'enhanceDefinitions', content: 'Keep {{char}} consistent.', role: 'assistant', injection_position: 1, injection_depth: 1 },
+                ],
+                prompt_order: [{ character_id: String(CHAT_COMPLETION_ORDER_ID), order: legacyOrder }],
+                scenario_format: 'Setting: {{scenario}}',
+                new_example_chat_prompt: 'Example dialogue',
+            },
+        }));
+        const legacy = loadPromptSources({ userRoot: root, database, chat: { owner_kind: 'character', owner_external_key: 'gm.png' } });
+        const snapshot = {
+            ...legacy,
+            managedMain: 'Narrate.',
+            components: { 'global-config': { value: { enabled: false } } },
+            chat: { messages: [{ payload: { is_user: true, mes: 'I head north.' } }] },
+        };
+        snapshot.contributions = composePromptContributions(snapshot).contributions;
+        expect(composeNarratorMessages(snapshot)).toEqual([
+            { role: 'system', content: 'Cormac of the ford.' },
+            { role: 'system', content: 'Narrate.' },
+            { role: 'system', content: 'Even.' },
+            { role: 'system', content: 'Setting: A riverside campaign.' },
+            { role: 'system', content: 'Example dialogue' },
+            { role: 'system', name: 'example_user', content: 'What lies ahead?' },
+            { role: 'system', name: 'example_assistant', content: 'A ford.' },
+            { role: 'assistant', content: 'Keep Game Master consistent.' },
+            { role: 'user', content: 'I head north.' },
+            { role: 'system', content: 'End in the footer.' },
+        ]);
+        const noPersona = composePromptContributions({ ...snapshot, persona: { ...snapshot.persona, position: 9 } }).contributions;
+        expect(noPersona.some(item => item.kind === 'personaDescription')).toBe(false);
+        const legacyCampaign = loadPromptSources({ userRoot: root, database, chat: { metadata: { persona: 'p.png' } }, components });
+        const legacyContributions = composePromptContributions({ ...legacyCampaign, components }).contributions;
+        expect(legacyContributions.filter(item => item.content.includes('A dwarven forgecleric.')).map(item => item.kind))
+            .toEqual(['personaDescription']);
         database.close();
         fs.rmSync(root, { recursive: true, force: true });
     });

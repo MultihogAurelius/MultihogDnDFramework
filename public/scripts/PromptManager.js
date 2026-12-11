@@ -13,6 +13,7 @@ import { Popup } from './popup.js';
 import { t } from './i18n.js';
 import { isMobile } from './RossAscends-mods.js';
 import { getManagedMainSlot, onManagedMainChanged, registerManualMainResolver } from './multihog/main-prompt-slot.js';
+import { getSillyTavernPromptOrder, LEGACY_PROMPTS, LEGACY_PROMPT_IDS, withLegacyPromptSlots } from './multihog/sillytavern-legacy-prompts.js';
 
 function debouncePromise(func, delay) {
     let timeoutId;
@@ -31,14 +32,6 @@ function debouncePromise(func, delay) {
 
 const DEFAULT_DEPTH = 4;
 const DEFAULT_ORDER = 100;
-const REMOVED_PROMPT_IDENTIFIERS = new Set([
-    'charDescription',
-    'charPersonality',
-    'personaDescription',
-    'dialogueExamples',
-    'scenario',
-    'enhanceDefinitions',
-]);
 
 /**
  * @enum {number}
@@ -309,6 +302,10 @@ export class PromptCollection {
 class PromptManager {
     get promptSources() {
         return {
+            charDescription: t`Character Description`,
+            charPersonality: t`Character Personality`,
+            scenario: t`Character Scenario`,
+            personaDescription: t`Persona Description`,
             worldInfoBefore: t`World Info (↑Char)`,
             worldInfoAfter: t`World Info (↓Char)`,
         };
@@ -319,6 +316,7 @@ class PromptManager {
             'main',
             'nsfw',
             'jailbreak',
+            'enhanceDefinitions',
         ];
 
         this.overridablePrompts = [
@@ -445,7 +443,15 @@ class PromptManager {
         // Enable and disable prompts
         this.handleToggle = (event) => {
             const promptID = event.target.closest('.' + this.configuration.prefix + 'prompt_manager_prompt').dataset.pmIdentifier;
-            const promptOrderEntry = this.getPromptOrderEntry(this.activeCharacter, promptID);
+            let promptOrderEntry = this.getPromptOrderEntry(this.activeCharacter, promptID);
+            if (!promptOrderEntry && LEGACY_PROMPT_IDS.has(promptID)) {
+                const order = this.getPromptOrderForCharacter(this.activeCharacter);
+                const displayOrder = withLegacyPromptSlots(order);
+                const index = displayOrder.findIndex(entry => entry.identifier === promptID);
+                promptOrderEntry = displayOrder[index];
+                const nextSaved = displayOrder.slice(index + 1).find(entry => order.includes(entry));
+                order.splice(nextSaved ? order.indexOf(nextSaved) : order.length, 0, promptOrderEntry);
+            }
             const counts = this.tokenHandler.getCounts();
 
             counts[promptID] = null;
@@ -524,6 +530,11 @@ class PromptManager {
             const promptId = event.target.dataset.pmPrompt;
             if (promptId === 'main' && getManagedMainSlot()) return;
             const prompt = this.getPromptById(promptId);
+            const legacyDefault = LEGACY_PROMPTS.find(item => item.identifier === promptId);
+            if (legacyDefault) {
+                this.loadPromptIntoEditForm({ ...prompt, ...legacyDefault, content: legacyDefault.content ?? '', injection_trigger: [] });
+                return;
+            }
             const isPulledPrompt = Object.keys(this.promptSources).includes(promptId);
 
             switch (promptId) {
@@ -631,7 +642,8 @@ class PromptManager {
         // Export all user prompts
         this.handleFullExport = () => {
             const prompts = this.serviceSettings.prompts.reduce((userPrompts, prompt) => {
-                if (false === prompt.system_prompt && false === prompt.marker) userPrompts.push(prompt);
+                if ((false === prompt.system_prompt && false === prompt.marker)
+                    || LEGACY_PROMPT_IDS.has(prompt.identifier)) userPrompts.push(prompt);
                 return userPrompts;
             }, []);
 
@@ -1001,15 +1013,11 @@ class PromptManager {
      * @returns {void}
      */
     sanitizeServiceSettings() {
-        this.serviceSettings.prompts = (this.serviceSettings.prompts ?? []).filter(
-            prompt => prompt && !REMOVED_PROMPT_IDENTIFIERS.has(prompt.identifier),
-        );
-        this.serviceSettings.prompt_order = this.serviceSettings.prompt_order ?? [];
+        this.serviceSettings.prompts = (this.serviceSettings.prompts ?? []).filter(Boolean);
+        this.serviceSettings.prompt_order = (this.serviceSettings.prompt_order ?? []).filter(Boolean);
         this.serviceSettings.prompt_order.forEach(list => {
             if (Array.isArray(list?.order)) {
-                list.order = list.order.filter(
-                    entry => entry && !REMOVED_PROMPT_IDENTIFIERS.has(entry.identifier),
-                );
+                list.order = list.order.filter(Boolean);
             }
         });
 
@@ -1017,12 +1025,16 @@ class PromptManager {
             const dummyCharacter = { id: this.configuration.promptOrder.dummyId };
             const promptOrder = this.getPromptOrderForCharacter(dummyCharacter);
 
-            if (0 === promptOrder.length) this.addPromptOrderForCharacter(dummyCharacter, promptManagerDefaultPromptOrder);
+            if (0 === promptOrder.length) {
+                const legacyOrder = getSillyTavernPromptOrder(this.serviceSettings.prompt_order);
+                this.removePromptOrderForCharacter(dummyCharacter);
+                this.addPromptOrderForCharacter(dummyCharacter, legacyOrder.length ? legacyOrder : promptManagerDefaultPromptOrder);
+            }
         }
 
         // Check whether the referenced prompts are present.
         this.serviceSettings.prompts.length === 0
-            ? this.setPrompts(chatCompletionDefaultPrompts.prompts)
+            ? this.setPrompts(structuredClone(chatCompletionDefaultPrompts.prompts))
             : this.checkForMissingPrompts(this.serviceSettings.prompts);
 
         // Add identifiers if there are none assigned to a prompt
@@ -1056,7 +1068,7 @@ class PromptManager {
         missingIdentifiers.forEach(identifier => {
             const defaultPrompt = chatCompletionDefaultPrompts.prompts.find(prompt => prompt?.identifier === identifier);
             if (defaultPrompt) {
-                prompts.push(defaultPrompt);
+                prompts.push(structuredClone(defaultPrompt));
                 this.log(`Missing system prompt: ${defaultPrompt.identifier}. Added default.`);
             }
         });
@@ -1087,11 +1099,8 @@ class PromptManager {
      */
     isPromptEditAllowed(prompt) {
         if (prompt.identifier === 'main' && getManagedMainSlot()) return false;
-        const forceEditPrompts = [
-            'worldInfoBefore',
-            'worldInfoAfter',
-        ];
-        return forceEditPrompts.includes(prompt.identifier) || !prompt.marker;
+        return !prompt.marker || LEGACY_PROMPT_IDS.has(prompt.identifier)
+            || ['worldInfoBefore', 'worldInfoAfter'].includes(prompt.identifier);
     }
 
     /**
@@ -1107,7 +1116,8 @@ class PromptManager {
             'main',
             'chatHistory',
         ];
-        return prompt.marker && !forceTogglePrompts.includes(prompt.identifier) ? false : !this.configuration.toggleDisabled.includes(prompt.identifier);
+        return (!prompt.marker || forceTogglePrompts.includes(prompt.identifier) || LEGACY_PROMPT_IDS.has(prompt.identifier))
+            && !this.configuration.toggleDisabled.includes(prompt.identifier);
     }
 
     /**
@@ -1357,22 +1367,34 @@ class PromptManager {
         const forbidOverridesBlock = /** @type {HTMLDivElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_forbid_overrides_block'));
         const entrySourceBlock = /** @type {HTMLDivElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_source_block'));
         const entrySource = /** @type {HTMLSpanElement} */(document.getElementById(this.configuration.prefix + 'prompt_manager_popup_entry_source'));
-        const isPulledPrompt = Object.keys(this.promptSources).includes(prompt.identifier);
+        const isLegacyPrompt = LEGACY_PROMPT_IDS.has(prompt.identifier);
+        const isDialogueExamples = prompt.identifier === 'dialogueExamples';
+        const isPulledPrompt = !isLegacyPrompt && Object.keys(this.promptSources).includes(prompt.identifier);
+        const placeholders = {
+            personaDescription: t`Leave blank to use the current persona or campaign player description.`,
+            charDescription: t`Leave blank to use the character card description.`,
+            charPersonality: t`Leave blank to use the character card personality.`,
+            scenario: t`Leave blank to use the current chat or character card scenario.`,
+            dialogueExamples: t`Use <START> between examples. Leave blank to use the current chat or character card examples.`,
+        };
 
         nameField.value = prompt.name ?? '';
-        roleField.value = prompt.role || 'system';
+        roleField.value = isDialogueExamples ? 'system' : prompt.role || 'system';
+        roleField.disabled = isDialogueExamples;
         promptField.value = prompt.content ?? '';
-        promptField.disabled = (prompt.identifier === 'main' && Boolean(getManagedMainSlot())) || (prompt.marker ?? false);
-        injectionPositionField.value = (prompt.injection_position ?? INJECTION_POSITION.RELATIVE).toString();
+        promptField.placeholder = placeholders[prompt.identifier] ?? t`The prompt to be sent.`;
+        promptField.disabled = (prompt.identifier === 'main' && Boolean(getManagedMainSlot())) || (prompt.marker && !isLegacyPrompt);
+        const injectionPosition = isDialogueExamples ? INJECTION_POSITION.RELATIVE : prompt.injection_position ?? INJECTION_POSITION.RELATIVE;
+        injectionPositionField.value = injectionPosition.toString();
         injectionDepthField.value = (prompt.injection_depth ?? DEFAULT_DEPTH).toString();
         injectionOrderField.value = (prompt.injection_order ?? DEFAULT_ORDER).toString();
         Array.from(injectionTriggerField.options).forEach(option => {
             option.selected = Array.isArray(prompt.injection_trigger) && prompt.injection_trigger.includes(option.value);
         });
         injectionTriggerField.dispatchEvent(new Event('change', { bubbles: true }));
-        injectionDepthBlock.style.visibility = prompt.injection_position === INJECTION_POSITION.ABSOLUTE ? 'visible' : 'hidden';
-        injectionOrderBlock.style.visibility = prompt.injection_position === INJECTION_POSITION.ABSOLUTE ? 'visible' : 'hidden';
-        injectionPositionField.removeAttribute('disabled');
+        injectionDepthBlock.style.visibility = injectionPosition === INJECTION_POSITION.ABSOLUTE ? 'visible' : 'hidden';
+        injectionOrderBlock.style.visibility = injectionPosition === INJECTION_POSITION.ABSOLUTE ? 'visible' : 'hidden';
+        injectionPositionField.disabled = isDialogueExamples;
         forbidOverridesField.checked = prompt.forbid_overrides ?? false;
         forbidOverridesBlock.style.visibility = this.overridablePrompts.includes(prompt.identifier) ? 'visible' : 'hidden';
         entrySourceBlock.style.display = isPulledPrompt ? '' : 'none';
@@ -1474,6 +1496,7 @@ class PromptManager {
         nameField.value = '';
         roleField.selectedIndex = 0;
         promptField.value = '';
+        promptField.placeholder = t`The prompt to be sent.`;
         promptField.disabled = false;
         injectionPositionField.selectedIndex = 0;
         injectionPositionField.removeAttribute('disabled');
@@ -1591,6 +1614,7 @@ class PromptManager {
             selectedPromptIndex = existingAppendSelect.selectedIndex;
         }
         const promptManagerDiv = this.containerElement;
+        const legacyOpen = promptManagerDiv.querySelector('.prompt-manager-legacy-drawer')?.open ?? false;
         promptManagerDiv.innerHTML = '';
 
         const errorDiv = this.error ? `
@@ -1605,6 +1629,7 @@ class PromptManager {
         promptManagerDiv.insertAdjacentHTML('beforeend', headerHtml);
 
         this.listElement = promptManagerDiv.querySelector(`#${this.configuration.prefix}prompt_manager_list`);
+        promptManagerDiv.querySelector('.prompt-manager-legacy-drawer').open = legacyOpen;
 
         if (null !== this.activeCharacter) {
             const prompts = [...this.serviceSettings.prompts]
@@ -1645,18 +1670,24 @@ class PromptManager {
         if (!this.serviceSettings.prompts) return;
 
         const promptManagerList = this.listElement;
+        const legacyList = this.containerElement.querySelector('.prompt-manager-legacy-list');
         promptManagerList.innerHTML = '';
+        legacyList.innerHTML = '';
 
         const { prefix } = this.configuration;
 
-        let listItemHtml = await renderTemplateAsync('promptManagerListHeader', { prefix });
+        const header = await renderTemplateAsync('promptManagerListHeader', { prefix });
+        let listItemHtml = header;
+        let legacyItemHtml = header;
+        const order = this.getPromptOrderForCharacter(this.activeCharacter);
 
-        this.getPromptsForCharacter(this.activeCharacter).forEach(prompt => {
+        const displayOrder = this.activeCharacter ? withLegacyPromptSlots(order) : order;
+        displayOrder.forEach(listEntry => {
+            const prompt = this.getPromptById(listEntry.identifier);
             if (!prompt) return;
 
-            const listEntry = this.getPromptOrderEntry(this.activeCharacter, prompt.identifier);
             const enabledClass = listEntry.enabled ? '' : `${prefix}prompt_manager_prompt_disabled`;
-            const draggableClass = `${prefix}prompt_manager_prompt_draggable`;
+            const draggableClass = order.includes(listEntry) ? `${prefix}prompt_manager_prompt_draggable` : '';
             const markerClass = prompt.marker ? `${prefix}prompt_manager_marker` : '';
             const tokens = this.tokenHandler?.getCounts()[prompt.identifier] ?? 0;
 
@@ -1726,7 +1757,7 @@ class PromptManager {
             const roleIcon = promptRoles[iconLookup]?.roleIcon || '';
             const roleTitle = promptRoles[iconLookup]?.roleTitle || '';
 
-            listItemHtml += `
+            const rowHtml = `
                 <li class="${prefix}prompt_manager_prompt ${draggableClass} ${enabledClass} ${markerClass} ${importantClass}" data-pm-identifier="${escapeHtml(prompt.identifier)}">
                     <span class="drag-handle">☰</span>
                     <span class="${prefix}prompt_manager_prompt_name" data-pm-name="${encodedName}">
@@ -1751,24 +1782,27 @@ class PromptManager {
                     <span class="prompt_manager_prompt_tokens" data-pm-tokens="${calculatedTokens}"><span class="${warningClass}" title="${warningTitle}"> </span>${calculatedTokens}</span>
                 </li>
             `;
+            if (LEGACY_PROMPT_IDS.has(prompt.identifier)) legacyItemHtml += rowHtml;
+            else listItemHtml += rowHtml;
         });
 
         promptManagerList.insertAdjacentHTML('beforeend', listItemHtml);
+        legacyList.insertAdjacentHTML('beforeend', legacyItemHtml);
 
         // Now that the new elements are in the DOM, you can add the event listeners.
-        Array.from(promptManagerList.getElementsByClassName('prompt-manager-detach-action')).forEach(el => {
+        this.containerElement.querySelectorAll('.prompt-manager-detach-action').forEach(el => {
             el.addEventListener('click', this.handleDetach);
         });
 
-        Array.from(promptManagerList.getElementsByClassName('prompt-manager-inspect-action')).forEach(el => {
+        this.containerElement.querySelectorAll('.prompt-manager-inspect-action').forEach(el => {
             el.addEventListener('click', this.handleInspect);
         });
 
-        Array.from(promptManagerList.getElementsByClassName('prompt-manager-edit-action')).forEach(el => {
+        this.containerElement.querySelectorAll('.prompt-manager-edit-action').forEach(el => {
             el.addEventListener('click', this.handleEdit);
         });
 
-        Array.from(promptManagerList.querySelectorAll('.prompt-manager-toggle-action')).forEach(el => {
+        this.containerElement.querySelectorAll('.prompt-manager-toggle-action').forEach(el => {
             el.addEventListener('click', this.handleToggle);
         });
     }
@@ -1840,8 +1874,11 @@ class PromptManager {
         this.log('Prompt import succeeded');
 
         if ('global' === this.configuration.promptOrder.strategy) {
-            const promptOrder = this.getPromptOrderForCharacter({ id: this.configuration.promptOrder.dummyId });
-            Object.assign(promptOrder, importData.data.prompt_order);
+            const character = { id: this.configuration.promptOrder.dummyId };
+            if (Array.isArray(importData.data.prompt_order)) {
+                this.removePromptOrderForCharacter(character);
+                this.addPromptOrderForCharacter(character, importData.data.prompt_order);
+            }
             this.log('Prompt order import succeeded');
         } else if ('character' === this.configuration.promptOrder.strategy) {
             if ('character' === importData.type) {
@@ -1908,15 +1945,19 @@ class PromptManager {
      * @returns {void}
      */
     makeDraggable() {
-        $(`#${this.configuration.prefix}prompt_manager_list`).sortable({
+        $(this.containerElement).find('.prompt-manager-list').sortable({
             delay: this.configuration.sortableDelay,
             handle: isMobile() ? '.drag-handle' : null,
             items: `.${this.configuration.prefix}prompt_manager_prompt_draggable`,
-            update: (event, ui) => {
+            update: (event) => {
                 const promptOrder = this.getPromptOrderForCharacter(this.activeCharacter);
-                const promptListElement = $(`#${this.configuration.prefix}prompt_manager_list`).sortable('toArray', { attribute: 'data-pm-identifier' });
+                const identifiers = $(event.target).sortable('toArray', { attribute: 'data-pm-identifier' });
+                const moved = new Set(identifiers);
                 const idToObjectMap = new Map(promptOrder.map(prompt => [prompt.identifier, prompt]));
-                const updatedPromptOrder = promptListElement.map(identifier => idToObjectMap.get(identifier));
+                let index = 0;
+                // Only replace the positions represented in the list that moved.
+                const updatedPromptOrder = promptOrder.map(prompt => moved.has(prompt.identifier)
+                    ? idToObjectMap.get(identifiers[index++]) : prompt);
 
                 this.removePromptOrderForCharacter(this.activeCharacter);
                 this.addPromptOrderForCharacter(this.activeCharacter, updatedPromptOrder);
@@ -2031,6 +2072,7 @@ const chatCompletionDefaultPrompts = {
             'system_prompt': true,
             'marker': true,
         },
+        ...LEGACY_PROMPTS,
     ],
 };
 

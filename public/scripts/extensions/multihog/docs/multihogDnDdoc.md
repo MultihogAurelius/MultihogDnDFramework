@@ -57,7 +57,7 @@ Multihog D&D Framework is now a **standalone platform** forked from SillyTavern,
 - **Personas No More (PC Card System):** The SillyTavern Persona system has been removed in its entirety in favor of Multihog's own **PC Card** system. Your character's name and image are now derived from your **PC Card** in Lorebook Agent, or from the `[CHARACTER]` block in the State Tracker if there is no PC Card.
 - **Dedicated Multihog Lore Editor:** The **open-book button** (**Multihog Lore Editor**) in the top bar lets you edit Multihog's lore recorded by the Lorebook Agent as well as view and edit map data (in addition to viewing it through Lorebook Agent). SillyTavern **World Info** (the atlas/globe book icon) is still available and works as it always used to, but it is now completely separate from Multihog-recorded lore.
 - **Bulk Deletion in Chat History:** The **Manage chat files** ("Chat History") menu now includes a **Bulk Delete** button to select and delete multiple chats at once.
-- **No More Character Cards (Narrator Configuration):** Almost everything was removed from the old Character Card menu, and it has been renamed to **Narrator Configuration** (with **Narrator Library** to create or switch narrators). All that remains is what is actually useful for Multihog's operation — the narrator's name and picture.
+- **Narrator Configuration:** Set the narrator’s name and picture, or open **Narrator Library** to switch narrators. Use **Choose Scenario** in an empty chat to select a reusable opening.
 
 For the latest dev blogs and update notes, see [GitHub Discussions](https://github.com/MultihogAurelius/MultihogDnDFramework-Standalone/discussions).
 
@@ -124,11 +124,15 @@ Multihog ships with a D&D-inspired ruleset built for any setting. Unlike a 1-on-
 
 ### Narrator Configuration (formerly Character Cards)
 
-Traditional Character Cards have been replaced by **Narrator Configuration** in the right-hand panel (with **Narrator Library** to create or switch narrators). You only need to configure what Multihog actually uses: the narrator's **name** and **picture**. All game logic is handled through Multihog's system prompt and State Memo.
+Use **Narrator Configuration** in the right-hand panel to set the narrator’s **name** and **picture**. Open **Narrator Library** to create or switch narrators. The **Legacy SillyTavern Prompt Fields** drawer lets you edit the card’s Description and First Message. **Save as Scenario** copies those fields into a new scenario.
 
 Use **AI Response Configuration → System Prompt Editor** to inspect the assembled prompt (or edit it manually when Custom System Prompt mode is active).
 
 ### Starting Options: Instant Action, Character Creator & Other Ways to Begin
+
+#### Scenario Library
+
+Open a new chat, then use **Choose Scenario** to pick or write a scenario. You can still create your character after applying it. **Initial Scenario / Lore** goes into the Game Master’s prompt. Press **Start** to have the Game Master write the opening, or send your own first action. Each chat gets its own copy. **Narrator’s First Message** is the option for playing a legacy SillyTavern greeting as written.
 
 #### Instant Action (fastest path)
 
@@ -165,8 +169,6 @@ Created modules and custom system-prompt snippets live in a reusable library. Sw
 - **GLOBAL** — its enabled state is shared across chats. Use it for a rule you want active everywhere. The module/snippet definition is always shared; the scope only controls activation. Module order and Control Room order remain part of each chat's setup.
 
 Choose the scope from the dropdown on a standalone module or snippet. The setting is saved immediately.
-
-**Scenario Profiles** are a separate feature: named snapshots of memo + modules + campaign-related fields you can save/load manually. They are not a full dump of connection settings or UI preferences.
 
 ---
 

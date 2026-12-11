@@ -23,6 +23,8 @@ import {
 import { MULTIHOG_COMPONENTS } from './schema-registry.js';
 import { resolvePromptSettings } from './managed-main.js';
 import { RNG_DEFAULTS } from './rng-configuration-contract.js';
+import { scenarioContext } from './scenario-context.js';
+import { LEGACY_PROMPT_IDS, legacyPromptContributions } from './sillytavern-legacy-prompts.js';
 
 export const RNG_QUEUE_LEN = 12;
 export const RNG_QUEUE_VERSION = 'v7.0';
@@ -30,7 +32,7 @@ export const RNG_QUEUE_TAG_D20 = `[RNG_QUEUE ${RNG_QUEUE_VERSION}]`;
 export const RNG_QUEUE_TAG_D100 = `[RNG_QUEUE_d100 ${RNG_QUEUE_VERSION}]`;
 
 export const SYSTEM_CONTRIBUTION_KINDS = Object.freeze([
-    'managed-main', 'character', 'persona',
+    'managed-main', 'character', 'scenario-context', 'persona',
 ]);
 export const POST_HISTORY_CONTRIBUTION_KINDS = Object.freeze(['jailbreak']);
 export const USER_CORE_CONTRIBUTION_KINDS = Object.freeze([
@@ -293,12 +295,24 @@ export function composePromptContributions(snapshot, options = {}) {
     };
 
     add('managed-main', managedMain(source, settings));
-    add('character', asObject(source.character).description);
-    add('persona', asObject(source.persona).description);
+    const legacySlots = new Set(source.promptManager?.legacyPrompts?.map(prompt => prompt.identifier));
+    const scenario = source.chat?.metadata?.multihogScenario;
+    if (typeof scenario?.context === 'string') {
+        const context = scenarioContext(scenario);
+        if (context) add('scenario-context', `## Initial Scenario / Lore\n${context}`);
+    } else if (!legacySlots.has('charDescription')) {
+        add('character', asObject(source.character).description);
+    }
+    if (!legacySlots.has('personaDescription')) add('persona', asObject(source.persona).description);
     add('jailbreak', source.promptManager?.jailbreak);
+    const legacy = legacyPromptContributions(source, value => expandPromptMacros(value, source));
+    contributions.push(...legacy);
 
     if (enabled) {
-        add('player-character', formatPlayerCharacter(settings.playerCharacter));
+        const player = settings.playerCharacter;
+        const bio = expandPromptMacros(text(player?.bio), source).trim();
+        const bioInLegacyPrompt = bio && legacy.some(item => item.kind === 'personaDescription' && item.content === bio);
+        add('player-character', formatPlayerCharacter(bioInLegacyPrompt ? { ...player, bio: '' } : player));
         add('npc-relations', formatRelations(settings, source));
     }
     if (enabled || hasInjectableNarrativePacing(settings.narrativePacing)) {
@@ -420,7 +434,12 @@ export function composeNarratorMessages(promptSnapshot, options = {}) {
     const system = contributions.filter(item => SYSTEM_CONTRIBUTION_KINDS.includes(item.kind));
     const postHistory = contributions.filter(item => POST_HISTORY_CONTRIBUTION_KINDS.includes(item.kind));
     const userCore = contributions.filter(item => USER_CORE_CONTRIBUTION_KINDS.includes(item.kind));
+    const legacy = contributions.filter(item => LEGACY_PROMPT_IDS.has(item.kind));
+    const legacyMessage = ({ role, content, name }) => ({ role, content, ...(name ? { name } : {}) });
+    const appendLegacy = position => messages.push(...legacy.filter(item => item.depth == null && item.position === position).map(legacyMessage));
+    appendLegacy('beforeMain');
     if (system.length) messages.push({ role: 'system', content: joinContents(system) });
+    appendLegacy('beforeHistory');
     const settings = mergeSnapshotSettings(snapshot);
     const rawHistory = chatMessages(snapshot, options.resolveMedia);
     const history = userCore.some(item => item.kind === 'cyoa') && settings.cyoaConfig?.stripOldChoicesFromPrompt !== false
@@ -438,12 +457,24 @@ export function composeNarratorMessages(promptSnapshot, options = {}) {
             content: `${joinContents(userCore)}\n\n### CURRENT USER INPUT\n[Continue the narrative]`,
         });
     }
-    messages.push(...history.filter(message => text(message.content) || message.media?.length || message.tool_calls?.length).map(({ media, ...message }) =>
-        media?.length ? { ...message, content: [...(message.content ? [{ type: 'text', text: message.content }] : []), ...media] } : message));
+    const retainedHistory = history.filter(message => text(message.content) || message.media?.length || message.tool_calls?.length);
+    const inChat = new Map();
+    for (const item of legacy.filter(item => item.depth != null).sort((a, b) => a.priority - b.priority)) {
+        const index = Math.max(0, retainedHistory.length - item.depth);
+        if (!inChat.has(index)) inChat.set(index, []);
+        inChat.get(index).push(legacyMessage(item));
+    }
+    for (const [index, { media, ...message }] of retainedHistory.entries()) {
+        messages.push(...(inChat.get(index) || []));
+        messages.push(media?.length ? { ...message, content: [...(message.content ? [{ type: 'text', text: message.content }] : []), ...media] } : message);
+    }
+    messages.push(...(inChat.get(retainedHistory.length) || []));
+    appendLegacy('afterHistory');
     if (postHistory.length) messages.push({ role: 'system', content: joinContents(postHistory) });
+    appendLegacy('afterJailbreak');
     if (snapshot.mode === 'continue') messages.push({ role: 'user',
         content: 'Continue the last assistant message exactly from where it ends. Output only the new continuation; do not repeat the existing text.' });
-    if (snapshot.mode === 'reply' && history.at(-1)?.role !== 'user') messages.push({ role: 'user',
+    if (snapshot.mode === 'reply' && history.at(-1)?.role !== 'user' && (snapshot.targetMessageId || !snapshot.instruction)) messages.push({ role: 'user',
         content: 'Write the next assistant reply, continuing the narrative from the committed conversation.' });
     if (snapshot.instruction) messages.push({ role: 'user', content: snapshot.instruction });
     return messages;

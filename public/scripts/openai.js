@@ -6,6 +6,7 @@
 import { Fuse, DOMPurify } from '../lib.js';
 import { COMPLETION_MODEL_FIELDS, readCompletionModel } from './multihog/completion-model.js';
 import { getCompletionMediaSupport } from './multihog/completion-media.js';
+import { CHAT_COMPLETION_ORDER_ID, LEGACY_PROMPT_PRESET_DEFAULTS, formatLegacyField, legacyPromptText } from './multihog/sillytavern-legacy-prompts.js';
 
 import {
     abortStatusCheck,
@@ -26,6 +27,7 @@ import {
     main_api,
     name1,
     name2,
+    parseMesExamples,
     resultCheckStatus,
     saveSettingsDebounced,
     setOnlineStatus,
@@ -310,6 +312,9 @@ export const settingsToUpdate = {
     stream_openai: ['#stream_toggle', 'stream_openai', true, false],
     prompts: ['', 'prompts', false, false],
     prompt_order: ['', 'prompt_order', false, false],
+    scenario_format: ['', 'scenario_format', false, false],
+    personality_format: ['', 'personality_format', false, false],
+    new_example_chat_prompt: ['', 'new_example_chat_prompt', false, false],
     show_external_models: ['#openai_show_external_models', 'show_external_models', true, true],
     proxy_password: ['#openai_proxy_access_key', 'proxy_password', false, true],
     vertexai_auth_mode: ['#vertexai_auth_mode', 'vertexai_auth_mode', false, true],
@@ -342,6 +347,7 @@ const default_settings = {
     openai_max_tokens: 20_000,
     ...chatCompletionDefaultPrompts,
     ...promptManagerDefaultPromptOrders,
+    ...LEGACY_PROMPT_PRESET_DEFAULTS,
     sort_models: 'alphabetically',
     group_models: false,
     openai_model: 'gpt-5.6-terra',
@@ -545,7 +551,7 @@ function setupChatCompletionPromptManager(openAiSettings) {
         },
         promptOrder: {
             strategy: 'global',
-            dummyId: 100001,
+            dummyId: CHAT_COMPLETION_ORDER_ID,
         },
     };
 
@@ -940,7 +946,7 @@ export function getPromptRole(role) {
  * @param {object[]} options.messageExamples - Array containing all message examples.
  * @returns {Promise<void>}
  */
-async function populateChatCompletion(prompts, chatCompletion, { bias, quietPrompt, quietImage, type, cyclePrompt, messages }) {
+async function populateChatCompletion(prompts, chatCompletion, { bias, quietPrompt, quietImage, type, cyclePrompt, messages, messageExamples }) {
     // Helper function for preparing a prompt, that already exists within the prompt collection, for completion
     const addToChatCompletion = async (source, target = null) => {
         // We need the prompts array to determine a position for the source.
@@ -989,15 +995,17 @@ async function populateChatCompletion(prompts, chatCompletion, { bias, quietProm
     chatCompletion.reserveBudget(controlPrompts);
 
     // Add ordered system and user prompts
-    const systemPrompts = ['nsfw', 'jailbreak'];
+    const systemPrompts = ['nsfw', 'jailbreak', 'personaDescription', 'charDescription', 'charPersonality', 'scenario', 'enhanceDefinitions'];
     const userRelativePrompts = prompts.collection
-        .filter((prompt) => false === prompt.system_prompt && prompt.injection_position !== INJECTION_POSITION.ABSOLUTE)
+        .filter((prompt) => false === prompt.system_prompt
+            && !systemPrompts.includes(prompt.identifier) && prompt.identifier !== 'dialogueExamples'
+            && prompt.injection_position !== INJECTION_POSITION.ABSOLUTE)
         .reduce((acc, prompt) => {
             acc.push(prompt.identifier);
             return acc;
         }, []);
     const absolutePrompts = prompts.collection
-        .filter((prompt) => prompt.injection_position === INJECTION_POSITION.ABSOLUTE)
+        .filter((prompt) => prompt.identifier !== 'dialogueExamples' && prompt.injection_position === INJECTION_POSITION.ABSOLUTE)
         .reduce((acc, prompt) => {
             acc.push(prompt);
             return acc;
@@ -1065,6 +1073,32 @@ async function populateChatCompletion(prompts, chatCompletion, { bias, quietProm
     messages = await populationInjectionPrompts(absolutePrompts, messages);
 
     await populateChatHistory(messages, prompts, chatCompletion, type, cyclePrompt);
+    if (prompts.has('dialogueExamples')) {
+        const collection = new MessageCollection('dialogueExamples');
+        chatCompletion.add(collection, prompts.index('dialogueExamples'));
+        const separator = substituteParams(oai_settings.new_example_chat_prompt);
+        const customExamples = legacyPromptText(promptManager.getPromptById('dialogueExamples')?.content);
+        const examples = customExamples === undefined ? messageExamples
+            : parseMesExamples(prompts.get('dialogueExamples').content, false);
+        for (const [index, example] of examples.entries()) {
+            const parsed = parseExampleIntoIndividual(example.replace(/\r/g, ''), true);
+            if (!parsed.length && customExamples !== undefined) {
+                const content = example.replace(/^<START>\s*/i, '').trim();
+                if (content) parsed.push({ content });
+            }
+            if (!parsed.length) continue;
+            const block = [];
+            if (separator) block.push(await Message.createAsync('system', separator, `dialogueExamples ${index}`));
+            for (const [position, { content, name }] of parsed.entries()) {
+                const message = new Message('system', content, `dialogueExamples ${index}-${position}`);
+                message.name = name;
+                message.tokens = await tokenHandler.countAsync({ role: message.role, content, name });
+                block.push(message);
+            }
+            if (!chatCompletion.canAffordAll(block)) break;
+            for (const message of block) chatCompletion.insert(message, 'dialogueExamples');
+        }
+    }
 
     chatCompletion.freeBudget(controlPrompts);
     if (controlPrompts.collection.length) chatCompletion.add(controlPrompts);
@@ -1076,7 +1110,6 @@ async function populateChatCompletion(prompts, chatCompletion, { bias, quietProm
  * @param {Object} options - An object with optional settings.
  * @param {string} options.scenario - The scenario or context of the dialogue.
  * @param {string} options.charPersonality - Description of the character's personality.
- * @param {string} options.name2 - The second name to be used in the messages.
  * @param {string} options.worldInfoBefore - The world info to be added before the main conversation.
  * @param {string} options.worldInfoAfter - The world info to be added after the main conversation.
  * @param {string} options.charDescription - Description of the character.
@@ -1088,7 +1121,7 @@ async function populateChatCompletion(prompts, chatCompletion, { bias, quietProm
  * @param {string} options.type - The type of generation that triggered the prompt
  * @returns {Promise<Object>} prompts - The prepared and merged system and user-defined prompts.
  */
-async function preparePromptsForChatCompletion({ worldInfoBefore, worldInfoAfter, quietPrompt, bias, extensionPrompts, systemPromptOverride, jailbreakPromptOverride, type }) {
+async function preparePromptsForChatCompletion({ personaDescription, charDescription, charPersonality, scenario, worldInfoBefore, worldInfoAfter, quietPrompt, bias, extensionPrompts, systemPromptOverride, jailbreakPromptOverride, type }) {
     // Create entries for system prompts
     const systemPrompts = [
         // Ordered prompts for which a marker should exist
@@ -1158,6 +1191,17 @@ async function preparePromptsForChatCompletion({ worldInfoBefore, worldInfoAfter
 
     // This is the prompt order defined by the user
     const prompts = promptManager.getPromptCollection(type);
+
+    const legacyValue = (identifier, fallback) => legacyPromptText(promptManager.getPromptById(identifier)?.content) ?? fallback;
+    const legacyFields = {
+        charDescription: legacyValue('charDescription', charDescription),
+        charPersonality: formatLegacyField(legacyValue('charPersonality', charPersonality), oai_settings.personality_format, '{{personality}}'),
+        scenario: formatLegacyField(legacyValue('scenario', scenario), oai_settings.scenario_format, '{{scenario}}'),
+        personaDescription: legacyValue('personaDescription', personaDescription),
+    };
+    for (const [identifier, content] of Object.entries(legacyFields)) {
+        if (prompts.has(identifier)) systemPrompts.push({ role: 'system', content: content || '', identifier });
+    }
 
     // Merge system prompts with prompt manager prompts
     systemPrompts.forEach(prompt => {
@@ -1230,6 +1274,10 @@ async function preparePromptsForChatCompletion({ worldInfoBefore, worldInfoAfter
  * @returns {Promise<(any[]|boolean)[]>} An array where the first element is the prepared chat and the second element is a boolean flag.
  */
 export async function prepareOpenAIMessages({
+    personaDescription,
+    charDescription,
+    charPersonality,
+    scenario,
     worldInfoBefore,
     worldInfoAfter,
     bias,
@@ -1241,6 +1289,7 @@ export async function prepareOpenAIMessages({
     systemPromptOverride,
     jailbreakPromptOverride,
     messages,
+    messageExamples = [],
 }, dryRun) {
     // Without a character selected, there is no way to accurately calculate tokens
     if (!promptManager.activeCharacter && dryRun) return [null, false];
@@ -1254,6 +1303,10 @@ export async function prepareOpenAIMessages({
     try {
         // Merge markers and ordered user prompts with system prompts
         const prompts = await preparePromptsForChatCompletion({
+            personaDescription,
+            charDescription,
+            charPersonality,
+            scenario,
             worldInfoBefore,
             worldInfoAfter,
             quietPrompt,
@@ -1265,7 +1318,7 @@ export async function prepareOpenAIMessages({
         });
 
         // Fill the chat completion with as much context as the budget allows
-        await populateChatCompletion(prompts, chatCompletion, { bias, quietPrompt, quietImage, type, cyclePrompt, messages });
+        await populateChatCompletion(prompts, chatCompletion, { bias, quietPrompt, quietImage, type, cyclePrompt, messages, messageExamples });
     } catch (error) {
         if (error instanceof TokenBudgetExceededError) {
             toastr.error(t`Mandatory prompts exceed the context size.`);
@@ -3169,6 +3222,7 @@ class MessageCollection {
                 acc.push({
                     role: message.role,
                     content: message.content,
+                    ...(message.name && { name: message.name }),
                     ...(message.tool_calls && { tool_calls: message.tool_calls }),
                     ...(message.role === 'tool' && { tool_call_id: message.identifier }),
                     ...(message.signature && { signature: message.signature }),
@@ -4074,6 +4128,10 @@ function onSettingsPresetChange() {
                 continue;
             }
 
+            if (Object.hasOwn(LEGACY_PROMPT_PRESET_DEFAULTS, key)) {
+                oai_settings[setting] = typeof preset[key] === 'string' ? preset[key] : LEGACY_PROMPT_PRESET_DEFAULTS[key];
+                continue;
+            }
             if (preset[key] !== undefined) {
                 if (isCheckbox) {
                     updateCheckbox(selector, preset[key]);

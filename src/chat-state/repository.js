@@ -961,7 +961,7 @@ export class ChatStateRepository {
                         if (!operation.metadata || typeof operation.metadata !== 'object' || Array.isArray(operation.metadata)) {
                             throw new ChatStateError('Chat metadata must be an object.', 'INVALID_METADATA', 400);
                         }
-                        this.database.prepare('UPDATE chats SET metadata_json = ? WHERE id = ?').run(json(operation.metadata), id);
+                        this.#replaceChatMetadata(id, operation.metadata);
                         break;
                     }
                     case 'metadata.patch': {
@@ -1038,6 +1038,13 @@ export class ChatStateRepository {
         return { ...response, ...this.#loadResponseIdentity(id, response.revision), projection: this.#projectionStatus(id) };
     }
 
+    #replaceChatMetadata(chatId, metadata) {
+        // Native snapshot saves can carry metadata captured before the scenario was applied.
+        const current = parse(this.database.prepare('SELECT metadata_json FROM chats WHERE id = ?').get(chatId).metadata_json, {});
+        const next = Object.hasOwn(current, 'multihogScenario') ? { ...metadata, multihogScenario: current.multihogScenario } : metadata;
+        this.database.prepare('UPDATE chats SET metadata_json = ? WHERE id = ?').run(json(next), chatId);
+    }
+
     #replaceSnapshot(chatId, messages, metadata, now, allowClear) {
         if (!Array.isArray(messages)) {
             throw new ChatStateError('An empty snapshot requires explicit clear authorization.', 'EMPTY_SNAPSHOT_REJECTED', 400);
@@ -1080,7 +1087,7 @@ export class ChatStateRepository {
                 }
             }
         }
-        if (metadata !== undefined) this.database.prepare('UPDATE chats SET metadata_json = ? WHERE id = ?').run(json(metadata), chatId);
+        if (metadata !== undefined) this.#replaceChatMetadata(chatId, metadata);
         return affected;
     }
 

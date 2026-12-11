@@ -5268,11 +5268,20 @@
                                     <input id="character_name_pole" name="ch_name" class="text_pole" autocomplete="off" required>
                                     <div class="flex-container alignItemsCenter gap5">
                                         <button type="submit" id="create_button" class="menu_button" data-i18n="Save">Save</button>
+                                        <button type="button" id="delete_narrator_button" class="menu_button red_button" data-i18n="Delete Narrator" style="display: none;">Delete Narrator</button>
                                     </div>
                                 </div>
                             </div>
-                            <input id="description_textarea" name="description" type="hidden">
-                            <input id="firstmessage_textarea" name="first_mes" type="hidden">
+                            <details class="narrator-legacy-fields">
+                                <summary class="standoutHeader" data-i18n="Legacy SillyTavern Prompt Fields">Legacy SillyTavern Prompt Fields</summary>
+                                <div class="flex-container flexFlowColumn">
+                                    <label for="description_textarea" data-i18n="Description">Description</label>
+                                    <textarea id="description_textarea" name="description" class="text_pole" rows="4" data-macros></textarea>
+                                    <label for="firstmessage_textarea" data-i18n="First Message">First Message</label>
+                                    <textarea id="firstmessage_textarea" name="first_mes" class="text_pole" rows="5" data-macros></textarea>
+                                    <button type="button" id="save_narrator_fields_as_scenario" class="menu_button" data-i18n="Save as Scenario">Save as Scenario</button>
+                                </div>
+                            </details>
                             <input id="character_json_data" name="json_data" type="hidden">
                             <input id="avatar_url_pole" name="avatar_url" type="hidden">
                             <input id="selected_chat_pole" name="chat" type="hidden">

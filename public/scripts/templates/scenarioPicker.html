@@ -1,0 +1,16 @@
+<div class="flex-container flexFlowColumn">
+    <h3 data-i18n="Scenario Library">Scenario Library</h3>
+    <label for="chat-scenario-choice" data-i18n="Scenario">Scenario</label>
+    <select id="chat-scenario-choice" class="text_pole">
+        <option value="none" data-i18n="No scenario">No scenario</option>
+        {{#if hasLegacyOpening}}
+        <option value="legacy" data-i18n="Narrator’s First Message">Narrator’s First Message</option>
+        {{/if}}
+        <optgroup label="Saved Scenarios" data-i18n="[label]Saved Scenarios"></optgroup>
+    </select>
+    <div class="flex-container flexWrap">
+        <button type="button" class="menu_button" data-new-scenario data-i18n="New Scenario">New Scenario</button>
+        <button type="button" class="menu_button" data-edit-scenario data-i18n="Edit Scenario" disabled>Edit Scenario</button>
+    </div>
+    <div role="status" data-scenario-error></div>
+</div>

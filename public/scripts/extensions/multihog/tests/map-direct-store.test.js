@@ -12,8 +12,8 @@ it('drains real controller edits before navigation/run, retries the exact uncert
     let revision = 0, value = {}, nonce = 0, loseNext = false, conflict = false;
     const receipts = new Map(), requests = [];
     vi.stubGlobal('fetch', vi.fn(async (url, init) => {
-        if (url === '/api/app-state/status') return new Response(JSON.stringify({ healthy: true }));
         const body = JSON.parse(init.body);
+        if (url === '/api/app-state/status') return new Response(JSON.stringify({ healthy: true }));
         if (url === '/api/multihog/bootstrap') return new Response(JSON.stringify({ global: { revision: 0, value: {} },
             campaign: { 'campaign-config': { revision, value } }, history: { memoHistory: [], dungeonMapHistory: [] }, summary: {} }));
         if (url === '/api/worldinfo/scope/get') return new Response(JSON.stringify({ scopeId: body.scopeId, scopeState: { revision: 0, value: {} } }));

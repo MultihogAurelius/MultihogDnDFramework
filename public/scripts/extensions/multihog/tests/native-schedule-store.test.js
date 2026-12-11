@@ -11,8 +11,8 @@ it('coalesces native World/Evolution values and retries their exact mutation thr
     vi.stubGlobal('document', { body: { append: vi.fn() }, createElement: () => ({ style: {}, dataset: {}, setAttribute: vi.fn() }) });
     const requests = []; let accepted;
     vi.stubGlobal('fetch', vi.fn(async (url, init) => {
-        if (url === '/api/app-state/status') return new Response(JSON.stringify({ healthy: true }));
         const body = JSON.parse(init.body);
+        if (url === '/api/app-state/status') return new Response(JSON.stringify({ healthy: true }));
         if (url === '/api/multihog/bootstrap') return new Response(JSON.stringify({ global: { revision: 3, value: {} }, campaign: {}, history: { memoHistory: [], dungeonMapHistory: [] }, summary: {} }));
         if (url === '/api/worldinfo/scope/get') return new Response(JSON.stringify({ scopeId: body.scopeId, scopeState: { revision: 0, value: {} } }));
         if (url !== '/api/multihog/global/commit') throw new Error(`Unexpected ${url}`);

@@ -15,8 +15,8 @@ it('real store retries the original module intent after lost acknowledgement and
     const inspect = () => ({ chatId: session.chatId, chatRevision: 12, revisions: { ...revisions },
         settings: trackerModulePanelSettings(values['global-config'], values['campaign-config'], values.scheduler) });
     vi.stubGlobal('fetch', vi.fn(async (url, init) => {
-        if (url === '/api/app-state/status') return new Response(JSON.stringify({ healthy: true }));
         const body = JSON.parse(init.body);
+        if (url === '/api/app-state/status') return new Response(JSON.stringify({ healthy: true }));
         if (url === '/api/multihog/bootstrap') return new Response(JSON.stringify({ global: { revision: revisions['global-config'], value: values['global-config'] },
             campaign: Object.fromEntries(['campaign-config', 'scheduler', 'tracker', 'map'].map(key => [key, { revision: revisions[key] || 0, value: values[key] || {} }])), history: { memoHistory: [], dungeonMapHistory: [] }, summary: {} }));
         if (url === '/api/worldinfo/scope/get') return new Response(JSON.stringify({ scopeId: body.scopeId, scopeState: { revision: 0, value: {} } }));

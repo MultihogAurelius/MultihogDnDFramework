@@ -18,8 +18,8 @@ it('real store retries a lost composite acknowledgement despite rejected queues,
         ...NPC_CARD_DEFAULTS, ...values['global-config'], ...values['campaign-config'], ...values.tracker } });
     let loseAcknowledgement = true;
     vi.stubGlobal('fetch', vi.fn(async (url, init) => {
-        if (url === '/api/app-state/status') return new Response(JSON.stringify({ healthy: true }));
         const body = JSON.parse(init.body);
+        if (url === '/api/app-state/status') return new Response(JSON.stringify({ healthy: true }));
         if (url === '/api/multihog/bootstrap') return new Response(JSON.stringify({ global: { revision: revisions['global-config'], value: values['global-config'] }, campaign: {
             'campaign-config': { revision: revisions['campaign-config'], value: values['campaign-config'] }, tracker: { revision: revisions.tracker, value: values.tracker }, map: { revision: 0, value: {} },
         }, history: { memoHistory: [], dungeonMapHistory: [] }, summary: {} }));

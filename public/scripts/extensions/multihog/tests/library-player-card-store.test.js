@@ -9,8 +9,8 @@ it('sends only the inspected ID/revisions, retries a lost reply and validates th
     const record = { id: 'library-id', name: 'Sera', content: 'Merchant' }, requests = [];
     let loseReply = true, malformed = false;
     vi.stubGlobal('fetch', vi.fn(async (url, init) => {
-        if (url === '/api/app-state/status') return new Response(JSON.stringify({ healthy: true }));
         const body = JSON.parse(init.body);
+        if (url === '/api/app-state/status') return new Response(JSON.stringify({ healthy: true }));
         if (url === '/api/multihog/bootstrap') return new Response(JSON.stringify({ global: { revision: 3, value: { npcLibrary: [record] } }, campaign: {
             tracker: { revision: 4, value: { currentMemo: 'Preserved memo' } }, 'campaign-config': { revision: 0, value: {} } }, history: { memoHistory: [], dungeonMapHistory: [] }, summary: {} }));
         if (url === '/api/worldinfo/scope/get') return new Response(JSON.stringify({ scopeId: body.scopeId, scopeState: { revision: 0, value: {} } }));

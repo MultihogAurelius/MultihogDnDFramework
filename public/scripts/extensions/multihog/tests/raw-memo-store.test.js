@@ -13,8 +13,8 @@ it('drains memo and quests through the real store, retries the same uncertain mu
     const quests = [{ id: 'delivery', status: 'completed', title: 'Deliver' }];
     const requests = [], receipts = new Map(); let revision = 7, value = { currentMemo: 'Before', quests: [] }, lose = true;
     vi.stubGlobal('fetch', vi.fn(async (url, init) => {
-        if (url === '/api/app-state/status') return new Response(JSON.stringify({ healthy: true }));
         const body = JSON.parse(init.body);
+        if (url === '/api/app-state/status') return new Response(JSON.stringify({ healthy: true }));
         if (url === '/api/multihog/bootstrap') return new Response(JSON.stringify({ global: { revision: 0, value: {} }, campaign: {
             tracker: { revision, value }, 'campaign-config': { revision: 2, value: { syspromptModules: {} } },
         }, history: { memoHistory: [], dungeonMapHistory: [] }, summary: {} }));

@@ -1,19 +1,5 @@
-import { csrfFetch, readCsrfError } from './multihog/csrf-request.js';
-
-class AppStateDatabaseError extends Error {}
-
-function sessionTokenError(details) {
-    return new Error('Session token expired — please refresh the page', { cause: new Error(details) });
-}
-
-export function notifyAppStateInspectionFailure(error, toast, t) {
-    const title = error instanceof AppStateDatabaseError ? t`Application database recovery required` : t`Error`;
-    toast(error.message, title, { timeOut: 0, extendedTimeOut: 0 });
-}
-
 export class AppStateClient {
     #headers = null;
-    #refreshToken;
     #healthy = false;
     #nativeLoaded = false;
     #multihogLoaded = false;
@@ -26,16 +12,16 @@ export class AppStateClient {
     #transitionBefore = null;
     #startupReadyListeners = new Set();
 
-    async initialize(headersProvider, { refreshToken } = {}) {
+    async initialize(headersProvider) {
         this.#headers = headersProvider;
-        this.#refreshToken = refreshToken;
-        const status = await this.#inspectDatabase();
-        if (status.healthy === false) {
+        const statusResponse = await this.post('/api/app-state/status', {});
+        if (!statusResponse.ok) throw new Error('Unable to inspect the application database.');
+        const status = await statusResponse.json();
+        if (!status.healthy) {
             this.#failed = true;
-            const error = new AppStateDatabaseError(status.error || 'The application database is unavailable.');
-            this.#renderStatus(`Database unavailable: ${error.message}`, 'error');
+            this.#renderStatus(`Database unavailable: ${status.error || 'recovery is required'}`, 'error');
             await this.#renderRecovery(status);
-            throw error;
+            throw new Error(status.error || 'The application database is unavailable.');
         }
         this.#healthy = true;
         this.#renderStatus('Database connected; finishing startup…', 'pending');
@@ -45,30 +31,6 @@ export class AppStateClient {
                 event.returnValue = '';
             }
         });
-    }
-
-    async #inspectDatabase() {
-        let response;
-        try {
-            response = await csrfFetch('/api/app-state/status', {
-                cache: 'no-store', json: false, getHeaders: () => ({}), refreshToken: this.#refreshToken,
-            });
-        } catch (error) {
-            throw new Error('Unable to reach the application server. Please refresh the page.', { cause: error });
-        }
-
-        const csrfError = await readCsrfError(response);
-        if (csrfError) throw sessionTokenError(csrfError);
-        if (response.status === 401 || response.status === 403) {
-            throw new Error(`Your session could not be verified (HTTP ${response.status}). Please refresh the page.`);
-        }
-
-        const status = await response.json().catch(() => null);
-        if (response.ok && typeof status?.healthy === 'boolean') return status;
-        if (response.status >= 500 && status?.code === 'APP_STATE_INSPECTION_FAILED') {
-            return { healthy: false, error: status.error };
-        }
-        throw new Error(`Unable to inspect the application database (HTTP ${response.status}). Please refresh the page.`);
     }
 
     get writable() { return this.#healthy && this.#nativeLoaded && this.#multihogLoaded && !this.#failed; }
@@ -152,22 +114,8 @@ export class AppStateClient {
     async post(url, body, options = {}) {
         return fetch(url, {
             method: 'POST', headers: this.#headers?.() || { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body), cache: 'no-cache', credentials: 'same-origin', keepalive: Boolean(options.keepalive),
+            body: JSON.stringify(body), cache: 'no-cache', keepalive: Boolean(options.keepalive),
         });
-    }
-
-    async #postRecovery(url, body) {
-        const response = await csrfFetch(url, {
-            method: 'POST', getHeaders: this.#headers ?? (() => ({})), refreshToken: this.#refreshToken,
-            body: JSON.stringify(body), cache: 'no-store',
-        });
-        const csrfError = await readCsrfError(response);
-        if (csrfError) throw sessionTokenError(csrfError);
-        if (!response.ok) {
-            const result = await response.json().catch(() => null);
-            throw new Error(result?.error || `Recovery request failed (HTTP ${response.status}).`);
-        }
-        return response.json();
     }
 
     #renderReadyState() {
@@ -232,7 +180,8 @@ export class AppStateClient {
         document.body.append(overlay);
         const container = panel.querySelector('[data-backups]');
         try {
-            const backups = await this.#postRecovery('/api/app-state/backups/list', {});
+            const response = await this.post('/api/app-state/backups/list', {});
+            const backups = response.ok ? await response.json() : [];
             if (!backups.length) {
                 container.textContent = 'No whole-database backup is available.';
                 return;
@@ -251,34 +200,26 @@ export class AppStateClient {
                 restore.textContent = 'Restore and restart';
                 verify.onclick = async () => {
                     verify.disabled = true;
-                    try {
-                        const result = await this.#postRecovery('/api/app-state/backups/verify', { name: backup.name });
-                        verify.textContent = result.healthy ? 'Verified' : 'Failed';
-                    } catch (error) {
-                        console.error('Backup verification failed:', error);
-                        verify.textContent = error.message;
-                    } finally {
-                        verify.disabled = false;
-                    }
+                    const result = await this.post('/api/app-state/backups/verify', { name: backup.name });
+                    verify.textContent = result.ok && (await result.json()).healthy ? 'Verified' : 'Failed';
                 };
                 restore.onclick = async () => {
                     if (!window.confirm(`Restore ${backup.name}? The current database will be quarantined and the server will restart.`)) return;
                     restore.disabled = true;
                     restore.textContent = 'Restoring…';
-                    try {
-                        await this.#postRecovery('/api/app-state/backups/restore', { name: backup.name, confirm: 'RESTORE' });
-                        restore.textContent = 'Restarting server…';
-                    } catch (error) {
-                        console.error('Backup restore failed:', error);
-                        restore.textContent = error.message;
+                    const result = await this.post('/api/app-state/backups/restore', { name: backup.name, confirm: 'RESTORE' });
+                    if (!result.ok) {
+                        const error = await result.json().catch(() => ({}));
+                        restore.textContent = error.error || 'Restore failed';
                         restore.disabled = false;
+                        return;
                     }
+                    restore.textContent = 'Restarting server…';
                 };
                 row.append(label, verify, restore);
                 container.append(row);
             }
         } catch (error) {
-            console.error('Backup list failed:', error);
             container.textContent = `Backup list failed: ${error.message}`;
         }
     }

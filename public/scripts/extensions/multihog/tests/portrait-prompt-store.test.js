@@ -20,8 +20,8 @@ it('portrait typing, save, NPC policy and reset share the real global queue with
         savedCartridges: [{ name: 'Unrelated large payload', values: { custom: 'x'.repeat(10000) } }] };
     const requests = [];
     vi.stubGlobal('fetch', vi.fn(async (url, init) => {
-        if (url === '/api/app-state/status') return new Response(JSON.stringify({ healthy: true }));
         const body = JSON.parse(init.body);
+        if (url === '/api/app-state/status') return new Response(JSON.stringify({ healthy: true }));
         if (url === '/api/multihog/bootstrap') return new Response(JSON.stringify({ global: { revision, value: values }, campaign: {
             'campaign-config': { revision: 0, value: {} }, tracker: { revision: 0, value: {} }, map: { revision: 0, value: {} },
         }, history: { memoHistory: [], dungeonMapHistory: [] }, summary: {} }));

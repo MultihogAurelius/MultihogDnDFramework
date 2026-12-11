@@ -10,8 +10,8 @@ it('retries atomic prompt acknowledgement through real global/campaign queues an
     const requests = []; let receipt, globalRevision = 1, campaignRevision = 2;
     let globalValue = { worldProgressionSystemPrompt: 'CUSTOM WORLD' }, campaignValue = { systemPromptTemplate: 'CUSTOM TRACKER' };
     vi.stubGlobal('fetch', vi.fn(async (url, init) => {
-        if (url === '/api/app-state/status') return new Response(JSON.stringify({ healthy: true }));
         const body = JSON.parse(init.body);
+        if (url === '/api/app-state/status') return new Response(JSON.stringify({ healthy: true }));
         if (url === '/api/multihog/bootstrap') return new Response(JSON.stringify({ global: { revision: globalRevision, value: globalValue }, campaign: {
             'campaign-config': { revision: campaignRevision, value: campaignValue }, scheduler: { revision: 0, value: {} },
         }, history: { memoHistory: [], dungeonMapHistory: [] }, summary: {} }));

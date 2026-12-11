@@ -18,8 +18,8 @@ it('uses the real revision queue and write barrier, drains in-flight edits and r
         sites: [{ id: 'LOC:1', label: 'Ward', current: true, bookRevision: 1 }],
         selectedIds: [...selectedIds], intervals: {}, policy: { mapEvolutionIntervalHours: 8 } });
     vi.stubGlobal('fetch', vi.fn(async (url, init) => {
-        if (url === '/api/app-state/status') return new Response(JSON.stringify({ healthy: true }));
         const body = JSON.parse(init.body);
+        if (url === '/api/app-state/status') return new Response(JSON.stringify({ healthy: true }));
         if (url === '/api/multihog/bootstrap') return new Response(JSON.stringify({ global: { revision: 0, value: {} }, campaign: {
             map: { revision, value: { mapEvolutionSelectedSiteIds: [...selectedIds], dungeonMapRevealAll: true } },
             scheduler: { revision: 0, value: {} }, 'campaign-config': { revision: 0, value: {} },

@@ -91,7 +91,7 @@ describe('first-party runtime', () => {
         );
         expect(serverSubmission).not.toContain('return null');
         expect(serverSubmission).toContain('await generationSession.submit({');
-        expect(core).toContain('syncFirstPartyServerRun(run)');
+        expect(core).toContain('if (durableRun || !livePreview) syncFirstPartyServerRun(durableRun || run)');
         expect(core).toContain('invalidateChatView();');
         expect(core).toContain('await generationSession.open();');
         expect(core).not.toContain('reviewFailedTurnBarrier');

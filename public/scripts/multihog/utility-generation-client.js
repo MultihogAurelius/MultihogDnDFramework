@@ -1,6 +1,8 @@
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { flushNativeSettingsSource } from '../native-settings-source.js';
 
+import { csrfFetch, readErrorSnippet } from './csrf-request.js';
+
 const TERMINAL = new Set(['succeeded', 'failed', 'cancelled']);
 
 function requestError(result, status, fallback) {
@@ -16,15 +18,19 @@ async function readJson(response) {
 }
 
 async function requestJson(url, { method = 'GET', body, headers = {}, fetchImpl = globalThis.fetch } = {}) {
-    const response = await fetchImpl(url, {
+    const response = await csrfFetch(url, {
         method,
         cache: 'no-store',
         headers,
+        fetchImpl,
         body: body === undefined ? undefined : JSON.stringify(body),
     });
-    const result = await readJson(response);
-    if (!response.ok) throw requestError(result, response.status, `Request failed with HTTP ${response.status}.`);
-    return result;
+    if (!response.ok) {
+        const { result, snippet } = await readErrorSnippet(response);
+        const base = `Request failed with HTTP ${response.status}.`;
+        throw requestError(result, response.status, snippet ? `${base} ${snippet}` : base);
+    }
+    return readJson(response);
 }
 
 function wait(ms, signal) {

@@ -1,9 +1,10 @@
 import { flushNativeSettingsSource } from '../native-settings-source.js';
+import { csrfFetch } from './csrf-request.js';
 
 const TERMINAL = new Set(['succeeded', 'failed', 'cancelled']);
 
 async function request(url, { method = 'GET', body, headers = {}, fetchImpl = globalThis.fetch } = {}) {
-    const response = await fetchImpl(url, { method, headers, cache: 'no-store',
+    const response = await csrfFetch(url, { method, headers, fetchImpl, cache: 'no-store',
         body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(15_000) });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) {

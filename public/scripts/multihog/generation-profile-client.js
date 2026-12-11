@@ -1,3 +1,4 @@
+import { csrfFetch } from './csrf-request.js';
 /** Revisioned first-party profiles. Secret values never belong in this contract. */
 export { selectableGenerationProfiles } from './connection-preferences-contract.js';
 export async function listGenerationProfiles({ headers = {}, fetchImpl = globalThis.fetch } = {}) {
@@ -17,8 +18,8 @@ export async function deleteGenerationProfile(profile, { headers = {}, fetchImpl
 }
 
 async function mutateProfile(action, profile, { headers, fetchImpl }) {
-    const response = await fetchImpl('/api/multihog/profiles/' + action, {
-        method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+    const response = await csrfFetch('/api/multihog/profiles/' + action, {
+        fetchImpl, method: 'POST', headers,
         body: JSON.stringify({ ...profile, mutationId: profile.mutationId || crypto.randomUUID() }),
     });
     const result = await response.json();

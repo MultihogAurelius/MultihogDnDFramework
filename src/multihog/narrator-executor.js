@@ -473,6 +473,7 @@ export async function executeNarratorJob({
         payload: assistantPayload(run, finalDraftPayload),
         interruptMessages: finalInterrupts,
     });
+    if (finalized.loreChanged) lore?.reconcileProjections?.();
     return { status: 'finalized', ...finalized };
 }
 

@@ -109,20 +109,22 @@ describe('variant-owned derived state', () => {
         return { last, messageId: message.message_id, incoming, futureId: future.message_id };
     }
 
-    test('historical swipe selection switches the message without rewinding or queueing a rebuild', () => {
+    test('historical swipe selection rewinds and queues a single chronological replay', () => {
         const history = historicalTimeline();
         commitField('tracker', 'lastDelta', 'Hand edit', { mutationId: 'historical-hand-edit', revision: 2 });
         pruneVariantEffectData(chats.database, 0);
         const request = { chatId: chat.chatId, messageId: history.messageId, variantId: history.incoming,
             expectedRevision: history.last.revision, loadToken: history.last.loadToken, mutationId: 'historical-select' };
         const selected = chats.selectMessageVariant(request);
-        expect(selected.rebuild).toBeNull();
-        expect(chats.selectMessageVariant(request).rebuild).toBeNull();
+        expect(selected.rebuild).toMatchObject({ required: true, turns: [
+            { messageId: history.messageId, variantId: history.incoming }, { messageId: history.futureId },
+        ] });
+        expect(chats.selectMessageVariant(request).rebuild).toEqual(selected.rebuild);
         expect(chats.getChat(chat.chatId).messages.map(message => message.mes)).toEqual(['Alternate past', 'Later question', 'Future reply']);
-        expect(multihog.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toContain('02:00 PM');
+        expect(multihog.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toBeUndefined();
         expect(multihog.getComponent('campaign', chat.chatId, 'tracker').value.lastDelta).toBe('Hand edit');
-        expect(multihog.getJobsStatus({ chatId: chat.chatId }).generationReady).toBe(true);
-        expect(chats.database.prepare('SELECT count(*) AS count FROM multihog_generation_runs').get().count).toBe(0);
+        expect(multihog.getJobsStatus({ chatId: chat.chatId }).generationReady).toBe(false);
+        expect(chats.database.prepare('SELECT count(*) AS count FROM multihog_generation_runs').get().count).toBe(1);
     });
 
     test('explicitly queued rebuild runs isolate prefix history and reject waiving a missing context', () => {
@@ -169,7 +171,7 @@ describe('variant-owned derived state', () => {
         expect(chats.database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
     });
 
-    test('deleting a selected historical swipe compacts slots without rewinding or rebuilding even when pruned', () => {
+    test('deleting a selected historical swipe compacts slots and replays the remaining timeline', () => {
         const history = historicalTimeline();
         const catalog = chats.listMessageVariants({ chatId: chat.chatId, messageId: history.messageId });
         pruneVariantEffectData(chats.database, 0);
@@ -177,9 +179,11 @@ describe('variant-owned derived state', () => {
             variantId: catalog.selectedVariantId, expectedRevision: history.last.revision,
             loadToken: history.last.loadToken, mutationId: 'delete-old-selected' });
         expect(deleted.message).toMatchObject({ mes: 'Alternate past', swipe_id: 0, swipes: ['Alternate past'] });
-        expect(deleted.rebuild).toBeNull();
-        expect(multihog.getJobsStatus({ chatId: chat.chatId }).generationReady).toBe(true);
-        expect(multihog.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toContain('02:00 PM');
+        expect(deleted.rebuild).toMatchObject({ required: true, turns: [
+            { messageId: history.messageId, variantId: history.incoming }, { messageId: history.futureId },
+        ] });
+        expect(multihog.getJobsStatus({ chatId: chat.chatId }).generationReady).toBe(false);
+        expect(multihog.getComponent('campaign', chat.chatId, 'tracker').value.currentMemo).toBeUndefined();
         expect(chats.listMessageVariants({ chatId: chat.chatId, messageId: history.messageId }).variants).toHaveLength(1);
     });
 

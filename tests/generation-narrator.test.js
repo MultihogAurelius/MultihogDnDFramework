@@ -528,6 +528,11 @@ describe('server-owned Narrator execution', () => {
                     swipe_id: 0, swipes: ['The gate is closed.'], swipe_info: [{ extra: {} }] } },
             ] });
         const original = chats.getChat(chat.chatId).messages.at(-1);
+        const originalVariant = chats.listMessageVariants({ chatId: chat.chatId, messageId: original.message_id }).selectedVariantId;
+        const tracker = multihog.getComponent('campaign', chat.chatId, 'tracker');
+        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker',
+            expectedRevision: tracker.revision, mutationId: 'original-swipe-tracker-effect', variantId: originalVariant,
+            operations: [{ type: 'set', path: 'npcRelationshipValues', value: { 'NPC:1': { friendship: 3 } } }] });
         const profile = multihog.saveGenerationProfile({ name: 'Narrator', provider: 'openrouter',
             config: { model: 'test/model' }, secretRefs: { apiKey: 'api_key_openrouter' },
             expectedRevision: 0, mutationId: 'swipe-profile' });
@@ -537,6 +542,7 @@ describe('server-owned Narrator execution', () => {
         expect(queued.mode).toBe('swipe');
         expect(queued.assistantMessageId).toBe(original.message_id);
         expect(chats.getChat(chat.chatId).messages.at(-1)).toEqual(original);
+        expect(multihog.getComponent('campaign', chat.chatId, 'tracker').value.npcRelationshipValues['NPC:1'].friendship).toBe(3);
         expect(chats.getChat(chat.chatId).drafts[0].mode).toBe('swipe');
         const capture = {};
         await coordinator(scriptedProvider([{ type: 'delta', text: 'The gate opens.' }], capture)).waitForIdle();
@@ -552,6 +558,7 @@ describe('server-owned Narrator execution', () => {
         expect(chats.listMessageVariants({ chatId: chat.chatId, messageId: original.message_id }).variants)
             .toHaveLength(2);
         expect(multihog.getGenerationRun(queued.runId).selectedVariantId).toBeTruthy();
+        expect(multihog.getComponent('campaign', chat.chatId, 'tracker').value.npcRelationshipValues?.['NPC:1']).toBeUndefined();
     });
 
     test('a failed or aborted swipe leaves the original assistant variant untouched', () => {

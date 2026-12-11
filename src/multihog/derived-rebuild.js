@@ -4,8 +4,19 @@ import { MultihogStateError } from './errors.js';
 import { applyVariantDerivedState, resetVariantEffectForRebuild } from './variant-effects.js';
 import { queuePostTurnPipeline } from './post-turn-pipeline.js';
 import { pruneHistoryWithinTransaction, HISTORY_RETENTION_BYTES } from '../user-state/history-retention.js';
+import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
 
 const checksum = text => crypto.createHash('sha256').update(text).digest('hex');
+
+function readRebuildConfiguration(database, chatId) {
+    const rows = database.prepare(`SELECT component_name, revision, payload FROM multihog_components
+        WHERE (scope_type = 'global' AND scope_id = 'current' AND component_name = ?)
+           OR (scope_type = 'campaign' AND scope_id = ? AND component_name = ?)`)
+        .all(MULTIHOG_COMPONENTS.GLOBAL_CONFIG, chatId, MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG);
+    return Object.fromEntries(rows.map(row => [row.component_name, {
+        revision: Number(row.revision), value: JSON.parse(row.payload),
+    }]));
+}
 
 export function rebuildProfile(database, chatId) {
     const stored = database.prepare('SELECT profile_json, checksum FROM multihog_rebuild_profiles WHERE chat_id = ?').get(chatId);
@@ -68,11 +79,12 @@ export function queueDerivedRebuild(database, { chatId, ordinal, revision, profi
     const first = messages[0];
     const firstUser = database.prepare(`SELECT message_id FROM chat_messages WHERE chat_id = ? AND ordinal < ?
         AND json_extract(payload_json, '$.is_user') = 1 ORDER BY ordinal DESC LIMIT 1`).get(chatId, first.ordinal);
+    const prompt = { mode: 'rebuild', components: readRebuildConfiguration(database, chatId) };
     database.prepare(`INSERT INTO multihog_generation_runs(id, chat_id, user_message_id, assistant_message_id,
         selected_variant_id, status, profile_snapshot_json, prompt_snapshot_json, input_revisions_json,
         mutation_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'streaming', ?, ?, ?, ?, ?, ?)`)
         .run(runId, chatId, firstUser?.message_id || null, first.message_id, first.variant_id, JSON.stringify(profile),
-            JSON.stringify({ mode: 'rebuild' }), JSON.stringify({ chat: revision }), `${mutationId}:rebuild`, now, now);
+            JSON.stringify(prompt), JSON.stringify({ chat: revision }), `${mutationId}:rebuild`, now, now);
     const turns = [];
     let predecessor = null;
     for (const message of messages) {
@@ -102,7 +114,8 @@ export function getJobGenerationRun(repository, job) {
     if (!target || !context) throw new MultihogStateError('The rebuild step lacks committed context.', 'REBUILD_CONTEXT_REQUIRED', 409);
     return { ...run, assistantMessageId: target.throughMessageId, userMessageId: target.userMessageId,
         selectedVariantId: target.variantId, inputRevisions: context.inputRevisions,
-        promptSnapshot: { ...run.promptSnapshot, ...context, rebuild: target } };
+        promptSnapshot: { ...run.promptSnapshot, ...context,
+            components: run.promptSnapshot.components || context.components, rebuild: target } };
 }
 
 /** Each replay step sees only its historical prefix, never later narration. */

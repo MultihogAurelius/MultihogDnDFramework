@@ -255,7 +255,9 @@ export async function executeNarratorJob({
     let emittedStreamingEvent = false;
     let pendingBytes = 0;
     let lastCheckpointAt = Date.now();
-    registerPendingDraft?.(() => pendingBytes ? { revision: Number(draft.revision), payload } : null);
+    let hasPreview = false;
+    registerPendingDraft?.((includeCheckpointed = false) => pendingBytes || (includeCheckpointed && hasPreview)
+        ? { revision: Number(draft.revision), payload } : null);
 
     const persist = async (nextPayload) => {
         signal?.throwIfAborted();
@@ -323,12 +325,14 @@ export async function executeNarratorJob({
             for await (const event of provider.dispatch(request)) {
                 if (repository.getGenerationRun(run.id).status === 'aborted') return { status: 'aborted' };
                 if (event.type === 'delta' && event.text) {
+                    hasPreview = true;
                     assistantContent += event.text;
                     streamed ||= /\S/.test(event.text);
                     payload = { ...payload, mes: `${payload.mes || ''}${event.text}` };
                     pendingBytes += Buffer.byteLength(String(event.text));
                     await flushPending();
                 } else if (event.type === 'reasoning' && event.text) {
+                    hasPreview = true;
                     if (roundReasoningStart === null) roundReasoningStart = Date.now();
                     roundReasoningEnd = Date.now();
                     roundReasoning += event.text;

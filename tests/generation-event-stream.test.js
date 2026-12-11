@@ -140,4 +140,26 @@ describe('durable generation event streams', () => {
         expect(response.ended).toBe(false);
         jest.useRealTimers();
     });
+
+    test('publishes live text before the next durable poll and stops previews on disconnect', () => {
+        jest.useFakeTimers();
+        const source = repository(['queued']);
+        const getRun = jest.spyOn(source, 'getGenerationRun');
+        const request = new EventEmitter();
+        const response = responseRecorder();
+        let draft;
+        streamGenerationEvents(request, response, source, 'run-1', { readPreview: () => draft });
+        draft = { revision: 1, payload: { mes: 'Live text' } };
+        jest.advanceTimersByTime(33);
+        expect(response.body).toContain('event: generation:preview\ndata: {"revision":1,"payload":{"mes":"Live text"}}');
+        expect(getRun).toHaveBeenCalledTimes(1);
+        const body = response.body;
+        jest.advanceTimersByTime(99);
+        expect(response.body).toBe(body);
+        request.emit('close');
+        draft = { revision: 1, payload: { mes: 'After disconnect' } };
+        jest.advanceTimersByTime(500);
+        expect(response.body).toBe(body);
+        jest.useRealTimers();
+    });
 });

@@ -2,6 +2,7 @@ import { publicPromptAccounting } from './prompt-accounting.js';
 import { publicProviderAccounting } from './provider-accounting.js';
 
 const TERMINAL_RUN_STATUSES = new Set(['finalized', 'failed', 'aborted', 'barrier_failed']);
+const PREVIEW_FRAME_MS = 33;
 
 export function isTerminalGenerationStatus(status) {
     return TERMINAL_RUN_STATUSES.has(String(status || ''));
@@ -99,13 +100,25 @@ export function streamGenerationEvents(request, response, repository, runId, opt
 
     let pollTimer;
     let heartbeatTimer;
+    let previewTimer;
+    let lastPreviewPayload;
     const cleanup = () => {
         if (closed) return;
         closed = true;
         clearInterval(pollTimer);
         clearInterval(heartbeatTimer);
+        clearInterval(previewTimer);
     };
     request.once?.('close', cleanup);
+
+    const publishPreview = () => {
+        if (closed || response.writableNeedDrain) return;
+        const draft = options.readPreview();
+        if (!draft || draft.payload === lastPreviewPayload) return;
+        lastPreviewPayload = draft.payload;
+        // Preview frames are display-only and do not advance the replay cursor.
+        writeEvent(response, 'generation:preview', draft);
+    };
 
     const poll = () => {
         if (closed || polling) return;
@@ -141,6 +154,11 @@ export function streamGenerationEvents(request, response, repository, runId, opt
 
     poll();
     if (!closed) {
+        if (options.readPreview) {
+            publishPreview();
+            previewTimer = setInterval(publishPreview, PREVIEW_FRAME_MS);
+            previewTimer.unref?.();
+        }
         pollTimer = setInterval(poll, pollIntervalMs);
         heartbeatTimer = setInterval(() => {
             if (!closed) {

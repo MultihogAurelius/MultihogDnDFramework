@@ -67,6 +67,11 @@ export function createPromptReleaseController({ identity = getChatIdentity, sign
                 if (startup && view.acknowledgedVersion === view.release.version && view.acknowledgedFingerprint === view.release.fingerprint) return { ok: true, changed: false };
                 let selection = { categories: [] };
                 if (changed) {
+                    // Startup can run before a campaign is available. Keep the review action visible
+                    // so the user can apply the release to a loaded campaign with captured revisions.
+                    if (startup && !chatId && (view.autoUpdate || view.changedCategories.some(category => CAMPAIGN_CATEGORIES.has(category)))) {
+                        return { campaignRequired: true };
+                    }
                     selection = view.autoUpdate ? { categories: [...PROMPT_DEFAULTS_CATEGORIES] } : await choose(structuredClone(view));
                     if (!selection) return { cancelled: true };
                     if (!chatId && (selection.saveCartridge

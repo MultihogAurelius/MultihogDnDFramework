@@ -168,6 +168,20 @@ export function createGenerationSession({
                 jobResults: (run.jobs || []).map(job => ({ kind: job.kind, output: job.output })),
             } : {}) };
     }
+    function renderPreview(session, durableRun = null) {
+        const { run, preview } = session;
+        if (!preview || session.narratorCommitted || run.selectedVariantId || run.mode === 'manual'
+            || !['queued', 'streaming'].includes(run.status)
+            || preview.revision < Number(run.draft?.revision || 0)) return false;
+        view.onSnapshot?.({
+            ...run,
+            status: 'streaming',
+            draft: { ...run.draft, ...preview },
+            interruptMessages: preview.payload.interruptMessages,
+        }, { renderMessage: true, livePreview: true, durableRun });
+        return true;
+    }
+
     function snapshot(session, run) {
         if (!owns(session) || run?.chatId !== session.chatId || run.id !== session.run?.id) return;
         if (Number(run.updatedAt || 0) < Number(session.run.updatedAt || 0)) return;
@@ -178,7 +192,10 @@ export function createGenerationSession({
         session.run = run;
         session.error = null;
         adoptIdentity(run);
-        view.onSnapshot?.(run, { renderMessage: run.mode !== 'manual' && !session.narratorCommitted });
+        if (!renderPreview(session, run)) {
+            session.preview = null;
+            view.onSnapshot?.(run, { renderMessage: run.mode !== 'manual' && !session.narratorCommitted });
+        }
         if (isNarratorCommitted(run)) {
             session.narratorCommitted = true;
             busy(session, false);
@@ -209,6 +226,10 @@ export function createGenerationSession({
                 for await (const event of stream.events()) {
                     if (!owns(session) || session.stream !== stream) break;
                     if (event.type === 'generation:snapshot') snapshot(session, event.data);
+                    if (event.type === 'generation:preview' && event.data?.payload) {
+                        session.preview = event.data;
+                        if (!renderPreview(session)) session.preview = null;
+                    }
                     if (event.type === 'generation:error') {
                         throw Object.assign(new Error(event.data?.error || 'Generation connection failed.'),
                             { code: event.data?.code || 'GENERATION_STREAM_FAILED' });
@@ -223,6 +244,7 @@ export function createGenerationSession({
         session.stream?.close();
         session.stream = null;
         session.preparing = false;
+        session.preview = null;
         session.run = run;
         if (run?.mode === 'rebuild') session.narratorCommitted = true;
         if (!session.narratorCommitted && !isTerminalGenerationStatus(run.status)) busy(session, true);

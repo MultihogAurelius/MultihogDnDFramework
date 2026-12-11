@@ -10,6 +10,7 @@ const TERMINAL_STATUSES = new Set(['finalized', 'failed', 'aborted', 'barrier_fa
 const EVENT_TYPES = Object.freeze([
     'generation:queued',
     'generation:streaming',
+    'generation:preview',
     'generation:snapshot',
     'generation:finalized',
     'generation:failed',

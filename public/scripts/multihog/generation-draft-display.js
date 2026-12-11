@@ -1,7 +1,7 @@
 const FRAME_MS = 40;
 const REVEAL_MS = 440;
 
-/** Pace already-saved text without changing the authoritative draft or final message. */
+/** Show live frames or pace checkpoint batches when the live stream is unavailable. */
 export function createGenerationDraftDisplay() {
     let runId = null;
     let visible = '';
@@ -13,13 +13,13 @@ export function createGenerationDraftDisplay() {
         visible = '';
     }
 
-    function show(id, text, initialText, render) {
+    function show(id, text, initialText, render, { live = false } = {}) {
         clearTimeout(timer);
         if (runId !== id) {
             runId = id;
             visible = initialText;
         }
-        if (!text.startsWith(visible)) {
+        if (live || !text.startsWith(visible)) {
             visible = text;
             render(visible);
             return;

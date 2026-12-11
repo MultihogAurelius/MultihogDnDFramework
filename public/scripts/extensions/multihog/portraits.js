@@ -677,6 +677,12 @@ export function getEnemyEntities() {
 const REVISION_CONFLICT_RETRIES = 2;
 const backgroundVisualQueues = new Map();
 
+function canRetryBackgroundVisual(error, attempt) {
+    // A queued image may already have incurred provider work and be available for review.
+    return attempt < REVISION_CONFLICT_RETRIES && !error?.jobId
+        && ['REVISION_CONFLICT', 'CHAT_CHANGED', 'IMAGE_SUBJECT_CONFLICT'].includes(error?.code);
+}
+
 // Every applied image advances the campaign's shared visual revision. Wait for
 // the commit and campaign refresh before the next job inspects its subject.
 function enqueueBackgroundVisualGeneration(chatId, generate) {
@@ -732,7 +738,7 @@ export function triggerBackgroundPortraitGeneration(name, refresh, selector = nu
                     applied = true;
                     break;
                 } catch (err) {
-                    if (!['REVISION_CONFLICT', 'CHAT_CHANGED'].includes(err?.code) || attempt >= REVISION_CONFLICT_RETRIES) throw err;
+                    if (!canRetryBackgroundVisual(err, attempt)) throw err;
                     await waitForRevisionConflictRetry(err, sourceChatId, assertScanCurrent);
                 }
             }
@@ -1140,7 +1146,7 @@ export function triggerBackgroundLocationGeneration(locationPath, refresh, opts 
                     applied = true;
                     break;
                 } catch (err) {
-                    if (!['REVISION_CONFLICT', 'CHAT_CHANGED'].includes(err?.code) || attempt >= REVISION_CONFLICT_RETRIES) throw err;
+                    if (!canRetryBackgroundVisual(err, attempt)) throw err;
                     await waitForRevisionConflictRetry(err, chatId, assertScanCurrent);
                 }
             }

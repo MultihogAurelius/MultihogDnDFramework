@@ -373,8 +373,17 @@ export class GenerationCoordinator {
         return result;
     }
 
+    #activeNarrator(runId) {
+        return [...this.inFlight.values()].find(value => value.runId === runId && value.type === NARRATOR_JOB_KIND);
+    }
+
+    readNarratorPreview(runId) {
+        const narrator = this.#activeNarrator(runId);
+        return narrator?.controller.signal.aborted ? null : narrator?.readPendingDraft?.(true);
+    }
+
     abortGeneration(runId, options) {
-        const narrator = [...this.inFlight.values()].find(value => value.runId === runId && value.type === NARRATOR_JOB_KIND);
+        const narrator = this.#activeNarrator(runId);
         const pending = narrator?.readPendingDraft?.();
         const result = this.repository.abortGeneration(runId, {
             ...options,

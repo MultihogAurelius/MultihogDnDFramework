@@ -105,6 +105,10 @@ export function abortNarratorGeneration(userRoot, runId, options) {
     return coordinator ? coordinator.abortGeneration(runId, options) : getMultihogRepository(userRoot).abortGeneration(runId, options);
 }
 
+export function readNarratorPreview(userRoot, runId) {
+    return coordinators.get(userRoot)?.readNarratorPreview(runId);
+}
+
 export function commitRuntimePower(userRoot, input) {
     const coordinator = coordinators.get(userRoot);
     return coordinator ? coordinator.commitRuntimePower(input) : getMultihogRepository(userRoot).commitRuntimePower(input);

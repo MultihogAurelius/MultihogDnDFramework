@@ -6,7 +6,7 @@ function deferred() { let resolve, reject; const promise = new Promise((a, b) =>
 function stream() {
     const queue = []; let wake, closed = false;
     return { close: jest.fn(() => { closed = true; wake?.(); }),
-        push(data) { queue.push({ type: 'generation:snapshot', data }); wake?.(); },
+        push(data, type = 'generation:snapshot') { queue.push({ type, data }); wake?.(); },
         async *events() { while (!closed) {
             if (!queue.length) await new Promise(resolve => { wake = resolve; });
             if (closed) return;
@@ -72,6 +72,30 @@ describe('foreground generation session', () => {
         f.streams[0].push({ ...committed(), status: 'finalized' }); await tick();
         expect(f.view.onSnapshot.mock.calls.map(call => call[1].renderMessage)).toEqual([false, false]);
         expect(f.view.onBusy).not.toHaveBeenCalled();
+        f.session.detach();
+    });
+
+    test('renders live text between checkpoints and uses the committed reply when it arrives', async () => {
+        const checkpoint = { ...running(), draft: { revision: 1, payload: { mes: 'Hello' } } };
+        const f = fixture({ discover: async () => checkpoint });
+        await f.session.open();
+        const preview = { revision: 1, payload: { mes: 'Hello there', extra: { reasoning: 'Thinking' } } };
+        f.streams[0].push(preview, 'generation:preview');
+        await tick();
+        expect(f.view.onSnapshot).toHaveBeenLastCalledWith(expect.objectContaining({ draft: preview }),
+            expect.objectContaining({ livePreview: true }));
+        expect(f.transport.adoptIdentity).toHaveBeenCalledTimes(1);
+
+        f.streams[0].push(checkpoint);
+        await tick();
+        expect(f.view.onSnapshot).toHaveBeenLastCalledWith(expect.objectContaining({ draft: preview }),
+            expect.objectContaining({ durableRun: checkpoint }));
+        f.streams[0].push(committed());
+        await tick();
+        expect(f.view.onSnapshot).toHaveBeenLastCalledWith(committed(), { renderMessage: true });
+        f.streams[0].push(preview, 'generation:preview');
+        await tick();
+        expect(f.view.onSnapshot).toHaveBeenCalledTimes(4);
         f.session.detach();
     });
 

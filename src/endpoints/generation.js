@@ -4,7 +4,7 @@ import { getChatStateRepository } from '../chat-state/registry.js';
 import { getLorebookRepository } from '../lorebooks/registry.js';
 import { publicGenerationRun, streamGenerationEvents } from '../multihog/generation-event-stream.js';
 import { MultihogStateError } from '../multihog/errors.js';
-import { abortNarratorGeneration, getMultihogRepository } from '../multihog/registry.js';
+import { abortNarratorGeneration, getMultihogRepository, readNarratorPreview } from '../multihog/registry.js';
 import { readNpcSource } from '../multihog/npc-generation.js';
 import { readPromptInspection } from '../multihog/prompt-inspection.js';
 import { readSecret } from './secrets.js';
@@ -177,6 +177,7 @@ router.get('/:runId/events', (request, response) => {
         repository.getGenerationRun(runId);
         streamGenerationEvents(request, response, repository, runId, {
             getChatIdentity: chatId => chatIdentity(request, chatId),
+            readPreview: () => readNarratorPreview(request.user.directories.root, runId),
         });
     } catch (error) {
         sendError(response, error);

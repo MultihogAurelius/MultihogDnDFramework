@@ -1943,8 +1943,8 @@ const generationSession = createGenerationSession({
                 addOneMessage(userMessage);
             }
         },
-        onSnapshot(run, { renderMessage }) {
-            syncFirstPartyServerRun(run);
+        onSnapshot(run, { renderMessage, livePreview = false, durableRun = null }) {
+            if (durableRun || !livePreview) syncFirstPartyServerRun(durableRun || run);
             if (!renderMessage) return;
             const previous = chat.find(message => message.message_id === run.assistantMessageId);
             const previousIndex = chat.findIndex(message => message.message_id === run.assistantMessageId);
@@ -2023,7 +2023,7 @@ const generationSession = createGenerationSession({
                         updateMessageBlock(index, frame, render);
                         if (scrollHeight - clientHeight - scrollTop < 10) scrollChatToBottom();
                     } else addOneMessage(frame, { ...render, forceId: index });
-                });
+                }, { live: livePreview });
                 return;
             }
             generationDraftDisplay.reset();

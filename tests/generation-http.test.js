@@ -21,7 +21,7 @@ describe('generation HTTP restart and reconnect acceptance', () => {
     const captures = [];
     const partial = 'A durable streamed batch. '.repeat(100);
     const controllers = [];
-    let started, announce, release;
+    let started, announce, release, initialText;
     let holdTracker = null;
 
     function open() {
@@ -55,7 +55,7 @@ describe('generation HTTP restart and reconnect acceptance', () => {
                     yield { type: 'done' };
                     return;
                 }
-                yield { type: 'delta', text: partial };
+                yield { type: 'delta', text: initialText };
                 announce(request);
                 await new Promise(resolve => {
                     release = resolve;
@@ -83,6 +83,7 @@ describe('generation HTTP restart and reconnect acceptance', () => {
 
     beforeEach(async () => {
         captures.length = 0;
+        initialText = partial;
         holdTracker = null;
         started = new Promise(resolve => { announce = resolve; });
         const root = fs.mkdtempSync(path.join(os.tmpdir(), 'generation-http-'));
@@ -636,6 +637,28 @@ describe('generation HTTP restart and reconnect acceptance', () => {
         expect(subscriber.cursor).toBe(multihog.eventCursor());
         expect(adopted.map(event => event.mutationId)).toEqual(['http-config']);
         subscriber.stop();
+    });
+
+    test('streams provider text over HTTP while the SQLite draft is still empty', async () => {
+        initialText = 'Live before checkpoint. ';
+        const queued = await queue();
+        await started;
+        const controller = new AbortController();
+        controllers.push(controller);
+        const response = await fetch(`${url}/${queued.body.runId}/events`, { signal: controller.signal });
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let wire = '';
+        while (!wire.includes(initialText)) {
+            const chunk = await reader.read();
+            expect(chunk.done).toBe(false);
+            wire += decoder.decode(chunk.value, { stream: true });
+        }
+        expect(wire).toContain('event: generation:preview');
+        expect(multihog.getGenerationRun(queued.body.runId).draft.payload.mes).toBeFalsy();
+        release();
+        while (!(await reader.read()).done) { /* Drain the stream through finalization. */ }
+        expect(multihog.getGenerationRun(queued.body.runId).assistantMessage.payload.mes).toBe(`${initialText}Completed.`);
     });
 
     test('disconnect, worker restart, and SSE reconnect publish one canonical reply and finish its barrier', async () => {

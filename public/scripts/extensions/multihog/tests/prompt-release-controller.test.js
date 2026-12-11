@@ -70,6 +70,7 @@ describe('captured prompt-release review', () => {
     });
     it('saves Keep Custom even when startup invalidates the unloaded view', async () => {
         const f = fixture('');
+        f.view.changedCategories = ['lorebook'];
         f.choose.mockImplementationOnce(async () => { f.invalidate(); return { categories: [] }; });
         await f.controller.startup();
         expect(f.commit).toHaveBeenCalledOnce();
@@ -81,6 +82,23 @@ describe('captured prompt-release review', () => {
         await expect(f.controller.startup()).resolves.toEqual({ campaignRequired: true });
         expect(f.pending).toHaveBeenLastCalledWith(true);
         expect(f.commit).not.toHaveBeenCalled();
+    });
+    it('keeps tracker-only startup updates available for review without opening a popup on refresh', async () => {
+        const f = fixture('');
+        f.view.changedCategories = ['tracker'];
+        await expect(f.controller.startup()).resolves.toEqual({ campaignRequired: true });
+        await expect(f.controller.startup()).resolves.toEqual({ campaignRequired: true });
+        expect(f.pending).toHaveBeenLastCalledWith(true);
+        expect(f.choose).not.toHaveBeenCalled();
+        expect(f.commit).not.toHaveBeenCalled();
+
+        f.navigate();
+        f.view.chatId = 'b';
+        f.view.chatRevision = 7;
+        Object.assign(f.view.expectedRevisions, { 'campaign-config': 2, scheduler: 1, tracker: 0 });
+        await expect(f.controller.review()).resolves.toMatchObject({ ok: true, chatId: 'b', categories: ['tracker'] });
+        expect(f.choose).toHaveBeenCalledOnce();
+        expect(f.pending).toHaveBeenLastCalledWith(false);
     });
     it('defers manual campaign updates and cartridge backups before committing', async () => {
         const f = fixture('');

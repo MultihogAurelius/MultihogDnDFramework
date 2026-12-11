@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AppStateClient, notifyAppStateInspectionFailure } from '../../../app-state-client.js';
+import { registerCsrfTokenSource } from '../../../multihog/api-fetch.js';
 
 function createElement() {
     return {
@@ -15,6 +16,7 @@ function createElement() {
 
 describe('application-state startup', () => {
     beforeEach(() => {
+        registerCsrfTokenSource();
         vi.stubGlobal('document', {
             body: { append: vi.fn() },
             createElement: vi.fn(createElement),
@@ -44,24 +46,13 @@ describe('application-state startup', () => {
         });
     });
 
-    it.each([true, false])('refreshes and retries inspection once after a CSRF 403 (retry succeeds: %s)', async succeeds => {
-        const forbidden = () => new Response('<pre>ForbiddenError: Invalid CSRF token</pre>', { status: 403 });
-        fetch.mockResolvedValueOnce(forbidden())
-            .mockResolvedValueOnce(Response.json({ token: 'fresh' }))
-            .mockResolvedValueOnce(succeeds ? Response.json({ healthy: true }) : forbidden());
-
+    it('reports a CSRF 403 from the read-only health check as a session error', async () => {
+        fetch.mockResolvedValueOnce(new Response('<pre>ForbiddenError: Invalid CSRF token</pre>', { status: 403 }));
         const toast = await inspect();
 
-        expect(fetch.mock.calls.map(([url]) => url)).toEqual([
-            '/api/app-state/status', '/csrf-token', '/api/app-state/status',
-        ]);
-        expect(fetch).toHaveBeenNthCalledWith(2, '/csrf-token', { cache: 'no-store', credentials: 'same-origin' });
-        expect(fetch).toHaveBeenNthCalledWith(3, '/api/app-state/status', expect.objectContaining({
-            method: 'GET', headers: { 'X-CSRF-Token': 'fresh' }, credentials: 'same-origin',
-        }));
-        if (succeeds) expect(toast).not.toHaveBeenCalled();
-        else expect(toast).toHaveBeenCalledExactlyOnceWith('Session token expired — please refresh the page', 'Error', expect.any(Object));
-        expect(document.body.append).toHaveBeenCalledTimes(succeeds ? 1 : 0);
+        expect(fetch).toHaveBeenCalledTimes(1);
+        expect(toast).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Invalid CSRF token'), 'Error', expect.any(Object));
+        expect(document.body.append).not.toHaveBeenCalled();
     });
 
     it.each([
@@ -83,6 +74,24 @@ describe('application-state startup', () => {
         const toast = await inspect();
         expect(toast).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Unable to reach'), 'Error', expect.any(Object));
         expect(document.body.append).not.toHaveBeenCalled();
+    });
+
+    it('replays a SQLite write with the original envelope and leaves a domain conflict for its caller', async () => {
+        const client = new AppStateClient();
+        await client.initialize(() => ({ 'X-CSRF-Token': 'stale' }));
+        fetch.mockResolvedValueOnce(Response.json({ error: 'Invalid CSRF token' }, { status: 403 }))
+            .mockResolvedValueOnce(Response.json({ token: 'fresh' }))
+            .mockResolvedValueOnce(Response.json({ code: 'REVISION_CONFLICT', revision: 3 }, { status: 409 }));
+
+        const url = '/api/multihog/campaign/commit';
+        const envelope = { mutationId: 'original', expectedRevision: 2, operations: [] };
+        const response = await client.post(url, envelope, { keepalive: true });
+        expect(response.status).toBe(409);
+        await expect(response.json()).resolves.toEqual({ code: 'REVISION_CONFLICT', revision: 3 });
+        expect(fetch.mock.calls.slice(1).map(([route]) => route)).toEqual([url, '/csrf-token', url]);
+        const [, options] = fetch.mock.lastCall;
+        expect(options).toMatchObject({ body: JSON.stringify(envelope), keepalive: true, credentials: 'same-origin' });
+        expect(options.headers.get('X-CSRF-Token')).toBe('fresh');
     });
 
     it.each([
@@ -120,14 +129,18 @@ describe('application-state startup', () => {
         expect(fetch.mock.calls.map(([request]) => request)).toEqual(initialToken ? [url, '/csrf-token', url] : ['/csrf-token', url]);
         if (initialToken) {
             expect(fetch).toHaveBeenNthCalledWith(1, url, expect.objectContaining({
-                headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': initialToken },
+                headers: expect.any(Headers),
             }));
+            expect(fetch.mock.calls[0][1].headers.get('X-CSRF-Token')).toBe(initialToken);
         }
         expect(fetch).toHaveBeenLastCalledWith(url, expect.objectContaining({
             method: 'POST', credentials: 'same-origin',
-            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': 'fresh' },
+            headers: expect.any(Headers),
             body: JSON.stringify({ name: 'backup.sqlite3', confirm: 'RESTORE' }),
         }));
+        const headers = fetch.mock.lastCall[1].headers;
+        expect(headers.get('X-CSRF-Token')).toBe('fresh');
+        expect(headers.get('Content-Type')).toBe('application/json');
         expect(restore.textContent).toBe('Restarting server…');
     });
 

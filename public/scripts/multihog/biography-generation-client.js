@@ -1,3 +1,4 @@
+import { multihogFetch } from './api-fetch.js';
 import { getChatIdentity } from '../chat-state-client.js';
 import { resolveNativeUtilityProfile } from '../native-generation-profile.js';
 import { getRequestHeaders } from '../../script.js';
@@ -19,7 +20,7 @@ export async function generateCharacterBiography({ kind, name, wordCount, hints 
             ...(lookback > 0 ? { lookback } : {}) };
     } else {
         const identity = getChatIdentity();
-        const response = await fetch('/api/generation/character/reference', { method: 'POST', headers,
+        const response = await multihogFetch('/api/generation/character/reference', { method: 'POST', headers,
             body: JSON.stringify({ chatId: context.chat.chatId, expectedRevision: context.chat.revision,
                 loadToken: identity.loadToken, mutationId: crypto.randomUUID(), externalKey }) });
         const card = await response.json();

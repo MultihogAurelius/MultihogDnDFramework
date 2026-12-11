@@ -504,6 +504,7 @@ describe('Companion message edit and delete controls', () => {
         const dom = createCompanionDomFixture();
         const startedBodies = [];
         vi.stubGlobal('fetch', vi.fn(async (url, init) => {
+            if (url === '/csrf-token') return Response.json({ token: 'companion-token' });
             if (url === '/api/multihog/utility/start') {
                 startedBodies.push(JSON.parse(init.body));
                 return { ok: true, json: async () => ({ runId: `temp-run-${startedBodies.length}` }) };
@@ -561,6 +562,7 @@ describe('Companion message edit and delete controls', () => {
         const cancelBtn = dom.panel.querySelector('#companion-cancel-btn');
         let aborted = false;
         vi.stubGlobal('fetch', vi.fn(async (url) => {
+            if (url === '/csrf-token') return Response.json({ token: 'companion-token' });
             if (url === '/api/multihog/utility/start') return { ok: true, json: async () => ({ runId: 'run-pill-1' }) };
             if (url === '/api/multihog/utility/run-pill-1/abort') { aborted = true; return { ok: true, json: async () => ({ aborted: true }) }; }
             if (url === '/api/multihog/utility/run-pill-1') {

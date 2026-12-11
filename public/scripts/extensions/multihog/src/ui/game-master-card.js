@@ -1,3 +1,4 @@
+import { multihogFetch } from '../../../../multihog/api-fetch.js';
 import { characters, createNarratorCampaign, getCharacters, getRequestHeaders, selectCharacterById } from '../../../../../script.js';
 import {
     buildGameMasterCharacterCreatePayload,
@@ -16,13 +17,13 @@ export {
 
 async function getOrCreateNarratorCard(name, signal) {
     const headers = getRequestHeaders();
-    const response = await fetch('/api/characters/all', { method: 'POST', headers, body: JSON.stringify({}), signal });
+    const response = await multihogFetch('/api/characters/all', { method: 'POST', headers, body: JSON.stringify({}), signal });
     if (!response.ok) throw new Error(await response.text());
     const existing = findCharacterByName(await response.json(), name);
     if (existing?.avatar) return { avatar: existing.avatar, created: false };
 
     signal?.throwIfAborted();
-    const saved = await fetch('/api/characters/create', {
+    const saved = await multihogFetch('/api/characters/create', {
         method: 'POST', headers, body: JSON.stringify(buildGameMasterCharacterCreatePayload(name)),
     });
     if (!saved.ok) throw new Error(await saved.text());

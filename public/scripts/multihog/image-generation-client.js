@@ -1,10 +1,10 @@
 import { flushNativeSettingsSource } from '../native-settings-source.js';
-import { csrfFetch } from './csrf-request.js';
+import { multihogFetch } from './api-fetch.js';
 
 const TERMINAL = new Set(['succeeded', 'failed', 'cancelled']);
 
-async function request(url, { method = 'GET', body, headers = {}, fetchImpl = globalThis.fetch } = {}) {
-    const response = await csrfFetch(url, { method, headers, fetchImpl, cache: 'no-store',
+async function request(url, { method = 'GET', body, headers = {}, fetchImpl } = {}) {
+    const response = await multihogFetch(url, { method, headers, fetchImpl, cache: 'no-store',
         body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(15_000) });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) {
@@ -41,7 +41,7 @@ export function controlImageJob(job, action, options = {}) {
 }
 
 export async function triggerCurrentSceneArt({ chatId, expectedChatRevision, source = 'pollinations',
-    mutationId = crypto.randomUUID(), headers = {}, fetchImpl = globalThis.fetch,
+    mutationId = crypto.randomUUID(), headers = {}, fetchImpl,
     flushNative = flushNativeSettingsSource } = {}) {
     if (source === 'native') await flushNative();
     return request('/api/multihog/images/scene/trigger', { method: 'POST', headers, fetchImpl,
@@ -51,7 +51,7 @@ export async function triggerCurrentSceneArt({ chatId, expectedChatRevision, sou
 /** Inputs are captured by the caller; this service never resolves a live/visible chat. */
 export async function runImageGeneration({ prompt, source = 'pollinations', model = 'flux', allowFallback = true,
     chatId = null, expectedChatRevision = null, expectedVisualRevision = null, target = null, imageType,
-    mutationId = crypto.randomUUID(), signal, pollIntervalMs = 500, headers = {}, fetchImpl = globalThis.fetch,
+    mutationId = crypto.randomUUID(), signal, pollIntervalMs = 500, headers = {}, fetchImpl,
     flushNative = flushNativeSettingsSource, onQueued = () => {} } = {}) {
     signal?.throwIfAborted();
     if (target && (Object.keys(target).some(key => !['subjectId', 'subjectChecksum'].includes(key))

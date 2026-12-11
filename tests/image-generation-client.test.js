@@ -1,5 +1,8 @@
 import { describe, expect, jest, test } from '@jest/globals';
 import { controlImageJob, listImageJobs, runImageGeneration, triggerCurrentSceneArt } from '../public/scripts/multihog/image-generation-client.js';
+import { registerCsrfTokenSource } from '../public/scripts/multihog/api-fetch.js';
+
+registerCsrfTokenSource(() => ({ 'X-CSRF-Token': 'test-token' }));
 
 const reply = value => new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } });
 const target = { subjectId: '8a74441a-900f-4a74-8cce-035f8e07e2f4', subjectChecksum: 'a'.repeat(64) };

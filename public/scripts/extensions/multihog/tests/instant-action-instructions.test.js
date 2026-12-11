@@ -94,12 +94,12 @@ describe('Instant Action instructions', () => {
         expect(quickStartSource).toContain('resolveInstantActionPlayerCardWords(');
     });
 
-    it('makes the Instant Action starter message optional and on by default', () => {
-        expect(buildDefaultSettings().onboardingSendStarterMessage).toBe(true);
+    it('makes the Instant Action starter message opt-in by default', () => {
+        expect(buildDefaultSettings().onboardingSendStarterMessage).toBe(false);
         expect(rendererSource).toContain('id="rt-quickstart-send-starter"');
         expect(rendererSource).toContain('Send Starter Message?');
         expect(rendererSource).toContain('If this is checked, the AI automatically starts the campaign as soon as the rolled character is ready.');
-        expect(rendererSource).toContain("obSettings.onboardingSendStarterMessage !== false ? 'checked' : ''");
+        expect(rendererSource).toContain('obSettings.onboardingSendStarterMessage === true ? \'checked\' : \'\'');
         expect(quickStartSource).toMatch(/if \(s\.onboardingSendStarterMessage !== false\)/);
         expect(quickStartSource).toContain("sendStarterCheckbox?.addEventListener('change'");
         expect(quickStartSource).toContain('await saveCharacterCreatorValues(rootEl, values)');

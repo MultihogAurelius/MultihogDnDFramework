@@ -1,3 +1,4 @@
+import { multihogFetch } from './api-fetch.js';
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { refreshDatabaseCampaign } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { getRequestHeaders } from '../../script.js';
@@ -7,7 +8,7 @@ import { runUtilityGeneration } from './utility-generation-client.js';
 
 const conflict = () => Object.assign(new Error('The NPC creator context changed. Reopen it before adding.'), { code: 'REVISION_CONFLICT' });
 async function post(action, body) {
-    const response = await fetch(`/api/generation/npc/create/${action}`, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body) });
+    const response = await multihogFetch(`/api/generation/npc/create/${action}`, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body) });
     const result = await response.json();
     if (!response.ok) throw Object.assign(new Error(result.error || 'NPC creation failed.'), { code: result.code, status: response.status });
     return result;
@@ -28,7 +29,7 @@ export async function createNpcCreator(bookName) {
     const resolveSource = async ({ externalKey, libraryId }) => {
         assertCurrent();
         if (libraryId) return { type: 'library', id: libraryId };
-        const response = await fetch('/api/generation/character/reference', { method: 'POST', headers: getRequestHeaders(),
+        const response = await multihogFetch('/api/generation/character/reference', { method: 'POST', headers: getRequestHeaders(),
             body: JSON.stringify({ chatId: identity.chatId, expectedRevision: identity.revision, loadToken: identity.loadToken,
                 mutationId: crypto.randomUUID(), externalKey }) });
         const result = await response.json();

@@ -1,7 +1,7 @@
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { flushNativeSettingsSource } from '../native-settings-source.js';
 
-import { csrfFetch, readErrorSnippet } from './csrf-request.js';
+import { multihogFetch, readErrorSnippet } from './api-fetch.js';
 
 const TERMINAL = new Set(['succeeded', 'failed', 'cancelled']);
 
@@ -17,8 +17,8 @@ async function readJson(response) {
     return response.json().catch(() => ({}));
 }
 
-async function requestJson(url, { method = 'GET', body, headers = {}, fetchImpl = globalThis.fetch } = {}) {
-    const response = await csrfFetch(url, {
+async function requestJson(url, { method = 'GET', body, headers = {}, fetchImpl } = {}) {
+    const response = await multihogFetch(url, {
         method,
         cache: 'no-store',
         headers,
@@ -62,7 +62,7 @@ export async function startUtilityGeneration({
     expectedCompanionRevision,
     mutationId = crypto.randomUUID(),
     headers = {},
-    fetchImpl = globalThis.fetch,
+    fetchImpl,
     signal,
 } = {}) {
     if (scope === 'campaign' && (!chatId || !expectedChatRevision)) {
@@ -123,7 +123,7 @@ export async function waitForUtilityGeneration(runId, {
     signal,
     pollIntervalMs = 150,
     headers = {},
-    fetchImpl = globalThis.fetch,
+    fetchImpl,
 } = {}) {
     while (true) {
         if (signal?.aborted) throw new DOMException('Utility generation was aborted.', 'AbortError');

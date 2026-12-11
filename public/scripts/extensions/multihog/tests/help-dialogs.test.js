@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 const confirm = vi.hoisted(() => vi.fn());
-vi.mock('../../../popup.js', () => ({ Popup: { show: { confirm } } }));
+vi.mock('../../../popup.js', () => ({ Popup: { show: { confirm } }, POPUP_TYPE: { CONFIRM: 2 }, PopupUtils: {} }));
 import { bindSettingsHelpIcons, showComponentsExplanation, showLorebookAgentDocumentation,
     showNarrativePacingExplanation, showQuestsHardcoreExplanation, showRngExplanation,
     showSettingsHelpPopup } from '../../../multihog/help-dialogs.js';

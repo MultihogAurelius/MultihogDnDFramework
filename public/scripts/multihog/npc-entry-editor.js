@@ -1,3 +1,4 @@
+import { multihogFetch } from './api-fetch.js';
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { captureUtilityEditorContext, assertUtilityEditorContext } from './utility-editor-context.js';
 import { resolveNativeUtilityProfile } from '../native-generation-profile.js';
@@ -7,7 +8,7 @@ import { getRequestHeaders } from '../../script.js';
 const fields = ['routerConnectionSource', 'routerConnectionProfileId', 'routerCompletionPresetId', 'routerMaxTokens', 'debugMode'];
 const conflict = () => Object.assign(new Error('The NPC editor context changed. Reopen it before saving.'), { code: 'REVISION_CONFLICT' });
 async function post(action, body) {
-    const response = await fetch(`/api/generation/npc/entry/${action}`, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body) });
+    const response = await multihogFetch(`/api/generation/npc/entry/${action}`, { method: 'POST', headers: getRequestHeaders(), body: JSON.stringify(body) });
     const result = await response.json();
     if (!response.ok) throw Object.assign(new Error(result.error || 'NPC entry request failed.'), { code: result.code, status: response.status });
     return result;

@@ -169,7 +169,7 @@ import {
 } from './scripts/utils.js';
 import { debounce_timeout, GENERATION_TYPE_TRIGGERS, IGNORE_SYMBOL, inject_ids, MEDIA_DISPLAY, MEDIA_SOURCE, MEDIA_TYPE, OVERSWIPE_BEHAVIOR, SCROLL_BEHAVIOR, SWIPE_DIRECTION, SWIPE_SOURCE, SWIPE_STATE } from './scripts/constants.js';
 import { appStateClient, notifyAppStateInspectionFailure } from './scripts/app-state-client.js';
-import { fetchCsrfToken } from './scripts/multihog/csrf-request.js';
+import { fetchCsrfToken, registerCsrfTokenSource } from './scripts/multihog/api-fetch.js';
 import { chooseChatScenario, saveLegacyFieldsAsScenario } from './scripts/multihog/scenario-library.js';
 import { runApplicationStartup } from './scripts/startup-failure.js';
 import { RevisionedSaveQueue } from './scripts/revisioned-save-queue.js';
@@ -723,6 +723,7 @@ var css_send_form_display = $('<div id=send_form></div>').css('display');
 var kobold_horde_model = '';
 
 export let token;
+registerCsrfTokenSource(getRequestHeaders, value => { token = value; });
 
 
 /** The tag of the active character. (NOT the id) */
@@ -779,22 +780,17 @@ export async function pingServer() {
 }
 
 
-async function refreshCsrfToken() {
-    token = await fetchCsrfToken();
-    return token;
-}
-
 //MARK: firstLoadInit
 async function firstLoadInit() {
     try {
-        await refreshCsrfToken();
+        await fetchCsrfToken();
     } catch (error) {
         toastr.error(t`Couldn't get CSRF token. Please refresh the page.`, t`Error`, { timeOut: 0, extendedTimeOut: 0, preventDuplicates: true });
         throw error;
     }
 
     try {
-        await appStateClient.initialize(getRequestHeaders, { refreshToken: refreshCsrfToken });
+        await appStateClient.initialize(getRequestHeaders);
     } catch (error) {
         notifyAppStateInspectionFailure(error, (...args) => toastr.error(...args), t);
         throw error;

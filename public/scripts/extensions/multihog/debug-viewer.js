@@ -3,6 +3,7 @@
  * A high-fidelity context viewer for inspecting LLM input and output.
  */
 
+import { multihogFetch } from '../../multihog/api-fetch.js';
 import { escapeHtml } from './memo-processor.js';
 import { getChatIdentity } from '../../chat-state-client.js';
 import { createPromptInspectionReader } from '../../prompt-inspection-client.js';
@@ -225,7 +226,7 @@ export async function refreshDebugViewer(messages) {
 
     const reply = String(message.mes ?? '');
     try {
-        const view = await createPromptInspectionReader().read(message.message_id);
+        const view = await createPromptInspectionReader({ fetchImpl: multihogFetch }).read(message.message_id);
         if (!isOpen || version !== requestVersion) return;
         if (view.available) {
             if (transactions.some(item => item.id === view.variantId)) return;

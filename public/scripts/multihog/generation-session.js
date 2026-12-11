@@ -1,3 +1,4 @@
+import { multihogFetch } from './api-fetch.js';
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import {
     abortServerGeneration, applyRunSnapshotToChatIdentity, continueServerGenerationStale,
@@ -124,6 +125,7 @@ export function createGenerationSession({
     waive = continueServerGenerationStale, adoptIdentity = applyRunSnapshotToChatIdentity,
     requestOptions = () => ({}), showReplySaved = () => false,
 } = {}) {
+    const transportOptions = options => ({ fetchImpl: multihogFetch, ...options, ...requestOptions() });
     let active = null;
     const owns = session => active === session && !session.signal.aborted
         && getIdentity().state === 'loaded' && getIdentity().chatId === session.chatId;
@@ -224,12 +226,12 @@ export function createGenerationSession({
         if (run?.mode === 'rebuild') session.narratorCommitted = true;
         if (!session.narratorCommitted && !isTerminalGenerationStatus(run.status)) busy(session, true);
         snapshot(session, run);
-        if (!isTerminalGenerationStatus(run.status)) observe(session, follow(run.id, requestOptions()));
+        if (!isTerminalGenerationStatus(run.status)) observe(session, follow(run.id, transportOptions()));
     }
     async function discoverSession(session) {
         if (!session) return null;
         try {
-            const run = await discover(session.chatId, { ...requestOptions(), signal: session.signal });
+            const run = await discover(session.chatId, { ...transportOptions(), signal: session.signal });
             if (!owns(session)) return null;
             // A loaded, committed reply already belongs to the user; do not overwrite later edits.
             session.narratorCommitted = isNarratorCommitted(run) || run?.mode === 'rebuild';
@@ -279,7 +281,7 @@ export function createGenerationSession({
             session.settle = resolve; session.reject = reject;
             void (async () => {
                 try {
-                    const queued = await starter({ ...options, ...requestOptions(), signal: session.signal });
+                    const queued = await starter({ ...transportOptions(options), signal: session.signal });
                     if (!owns(session)) { queued.close(); return; }
                     session.preparing = false;
                     session.run = { ...queued, id: queued.runId, chatRevision: queued.revision ?? queued.chatRevision,
@@ -292,7 +294,7 @@ export function createGenerationSession({
                     session.preparing = false;
                     const conflict = task && error.code === 'GENERATION_IN_PROGRESS';
                     if (conflict || error.code === 'TURN_BARRIER_FAILED') {
-                        const run = await discover(session.chatId, { ...requestOptions(), signal: session.signal });
+                        const run = await discover(session.chatId, { ...transportOptions(), signal: session.signal });
                         if (!owns(session)) return;
                         reject(conflict ? blockedError(run ? undefined : 'Another task was finishing. Try again.') : error);
                         session.settle = null;
@@ -332,7 +334,7 @@ export function createGenerationSession({
         if (!run?.id) return false;
         session.acting = true; status(session);
         try {
-            const options = { ...requestOptions(), expectedRevision: run.chatRevision, mutationId: crypto.randomUUID() };
+            const options = { ...transportOptions(), expectedRevision: run.chatRevision, mutationId: crypto.randomUUID() };
             if (action === 'stop') {
                 const cancelPostTurn = run.mode !== 'manual' && run.mode !== 'rebuild' && isNarratorCommitted(run);
                 await abort(run.id, cancelPostTurn ? { ...options, cancelPostTurn: true } : options);
@@ -355,7 +357,7 @@ export function createGenerationSession({
                 view.onActionError?.(error);
                 // An acknowledgement may have been lost. Observe SQLite before offering another action.
                 try {
-                    const updated = await read(run.id, requestOptions());
+                    const updated = await read(run.id, transportOptions());
                     if (owns(session)) attach(session, updated);
                 } catch (readError) { failed(session, readError); }
             }

@@ -1,3 +1,4 @@
+import { multihogFetch } from './api-fetch.js';
 import { getRequestHeaders } from '../../script.js';
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { readStateComponent } from '../extensions/multihog/src/state/sqlite-state-store.js';
@@ -23,7 +24,7 @@ export function readCampaignLoreContext() {
 }
 
 function campaignLoreReader({ getContext = readCampaignLoreContext,
-    request = fetch, headers = getRequestHeaders } = {}) {
+    request = multihogFetch, headers = getRequestHeaders } = {}) {
     const context = getContext();
     if (!context) return null;
     const assertCurrent = () => {

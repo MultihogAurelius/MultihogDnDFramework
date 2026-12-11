@@ -5,6 +5,9 @@ import { startServerGeneration, startServerTrackerTask, startServerLorebookTask,
     startServerUpdaterTask, startServerWorldTask, startServerArchitectTask, resolvePreferredProfileId,
     resolveUtilityGenerationProfile, resolveNarratorGenerationProfile, syncAgentGenerationProfiles } from '../public/scripts/generation-client.js';
 import { startUtilityGeneration } from '../public/scripts/multihog/utility-generation-client.js';
+import { registerCsrfTokenSource } from '../public/scripts/multihog/api-fetch.js';
+
+registerCsrfTokenSource(() => ({ 'X-CSRF-Token': 'test-token' }));
 
 let releaseNative;
 beforeEach(() => { setLoadedChatIdentity({ chatId: 'chat-a', name: 'A', revision: 2, loadToken: 'loaded-a' }); });

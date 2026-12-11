@@ -1,8 +1,9 @@
+import { multihogFetch } from './api-fetch.js';
 import { getRequestHeaders } from '../../script.js';
 import { readCampaignLoreContext } from './lore-catalog.js';
 
 /** Read-only views carry one navigation fence; no current-chat fallback after a yield. */
-export function createCampaignLoreViews({ context = readCampaignLoreContext, request = (...args) => fetch(...args), headers = getRequestHeaders } = {}) {
+export function createCampaignLoreViews({ context = readCampaignLoreContext, request = multihogFetch, headers = getRequestHeaders } = {}) {
     async function read(kind) {
         const target = context();
         if (!target) return kind === 'maps' ? { sites: [], currentLocation: '' } : { entries: [] };

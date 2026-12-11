@@ -1,9 +1,10 @@
+import { multihogFetch } from '../../../../multihog/api-fetch.js';
 import { getRequestHeaders } from '../../../../../script.js';
 
 export async function readLorebookEntryRows(ids) {
     const requested = [...new Set((Array.isArray(ids) ? ids : [ids]).map(String).filter(Boolean))];
     if (!requested.length) return [];
-    const response = await fetch('/api/worldinfo/entries/read', {
+    const response = await multihogFetch('/api/worldinfo/entries/read', {
         method: 'POST',
         headers: getRequestHeaders(),
         body: JSON.stringify({ ids: requested }),
@@ -18,7 +19,7 @@ export async function readLorebookEntryMap(ids) {
 }
 
 async function postLorebookHistory(action, request) {
-    const response = await fetch(`/api/worldinfo/history/${action}`, {
+    const response = await multihogFetch(`/api/worldinfo/history/${action}`, {
         method: 'POST',
         headers: getRequestHeaders(),
         body: JSON.stringify(request),
@@ -36,7 +37,7 @@ export const clearLorebookHistory = request => postLorebookHistory('clear', requ
 
 
 export async function deleteLorebookScope(scopeId) {
-    const response = await fetch('/api/worldinfo/scope/delete', {
+    const response = await multihogFetch('/api/worldinfo/scope/delete', {
         method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ scopeId }),
     });
     const result = await response.json().catch(() => ({}));

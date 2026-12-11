@@ -3,6 +3,9 @@ import { registerNativeSettingsFlusher } from '../public/scripts/native-settings
 
 import { clearChatIdentity, setLoadedChatIdentity } from '../public/scripts/chat-state-client.js';
 import { runUtilityGeneration, startUtilityGeneration } from '../public/scripts/multihog/utility-generation-client.js';
+import { registerCsrfTokenSource } from '../public/scripts/multihog/api-fetch.js';
+
+registerCsrfTokenSource(() => ({ 'X-CSRF-Token': 'test-token' }));
 
 function response(status, body) {
     return { ok: status >= 200 && status < 300, status, json: async () => body };

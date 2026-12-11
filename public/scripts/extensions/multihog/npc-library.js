@@ -4,6 +4,7 @@
  * as base64 so a single `.mnpc.json` file is enough to share an NPC.
  */
 
+import { multihogFetch } from '../../multihog/api-fetch.js';
 import { readStateComponent, commitNpcLibraryOperations } from './src/state/sqlite-state-store.js';
 import { getCardAppearanceSynopsis } from './src/ui/panel/card-synopsis.js';
 import {
@@ -52,7 +53,7 @@ export async function fetchSrcAsDataUrl(src) {
     if (!src) return '';
     if (String(src).startsWith('data:image/')) return src;
     const url = /^https?:\/\//i.test(src) || src.startsWith('/') ? src : `/${src}`;
-    const res = await fetch(url);
+    const res = await multihogFetch(url);
     if (!res.ok) throw new Error(`Failed to read portrait (${res.status})`);
     const blob = await res.blob();
     const dataUrl = await blobToDataUrl(blob);

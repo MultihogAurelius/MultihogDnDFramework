@@ -1,9 +1,10 @@
+import { multihogFetch } from './api-fetch.js';
 import { getRequestHeaders } from '../../script.js';
 import { readCampaignLoreContext, readManifestPinTarget } from './lore-catalog.js';
 import { flushStateSaves, refreshDatabaseCampaign } from '../extensions/multihog/src/state/sqlite-state-store.js';
 
 export function createManifestEntryController({ context = readCampaignLoreContext, targetFor = readManifestPinTarget,
-    request = (...args) => fetch(...args), headers = getRequestHeaders, flush = flushStateSaves, refresh = refreshDatabaseCampaign,
+    request = multihogFetch, headers = getRequestHeaders, flush = flushStateSaves, refresh = refreshDatabaseCampaign,
     mutationId = () => crypto.randomUUID(), notify = detail => document.dispatchEvent(new CustomEvent('rt_lore_agent_updated', { detail })),
 } = {}) {
     const pending = new WeakMap();

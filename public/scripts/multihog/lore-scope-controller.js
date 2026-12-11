@@ -1,3 +1,4 @@
+import { multihogFetch } from './api-fetch.js';
 import { getRequestHeaders } from '../../script.js';
 import { readCampaignLoreContext, readManifestPinTarget } from './lore-catalog.js';
 import { readStateComponent, refreshDatabaseCampaign, flushStateSaves } from '../extensions/multihog/src/state/sqlite-state-store.js';
@@ -13,7 +14,7 @@ export function readRouterStatus({ read = readStateComponent, context = readCamp
 }
 
 /** A view and each retry envelope retain their immutable scope and navigation fence. */
-export function createLoreScopeController({ context = readCampaignLoreContext, request = (...args) => fetch(...args),
+export function createLoreScopeController({ context = readCampaignLoreContext, request = multihogFetch,
     headers = getRequestHeaders, flush = flushStateSaves, refresh = refreshDatabaseCampaign,
     mutationId = () => crypto.randomUUID(), manifestTarget = readManifestPinTarget,
     notify = detail => document.dispatchEvent(new CustomEvent('rt_lore_agent_updated', { detail })),

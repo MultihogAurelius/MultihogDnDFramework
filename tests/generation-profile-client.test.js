@@ -1,5 +1,8 @@
 import { describe, expect, test } from '@jest/globals';
 import { deleteGenerationProfile, listGenerationProfiles, saveGenerationProfile, selectableGenerationProfiles } from '../public/scripts/multihog/generation-profile-client.js';
+import { registerCsrfTokenSource } from '../public/scripts/multihog/api-fetch.js';
+
+registerCsrfTokenSource(() => ({ 'X-CSRF-Token': 'test-token' }));
 
 const response = (status, body) => ({ status, ok: status < 400, json: async () => body });
 
@@ -12,7 +15,7 @@ describe('first-party saved generation profile contract', () => {
                 { id: 'st-combat-narrator' }, { id: 'st-utility-abc' },
             ] });
         } });
-        expect(request).toEqual({ url: '/api/multihog/profiles', headers: { CSRF: 'token' }, cache: 'no-store' });
+        expect(request).toEqual({ url: '/api/multihog/profiles', headers: { CSRF: 'token' }, cache: 'no-store', method: 'GET', credentials: 'same-origin' });
         expect(selectableGenerationProfiles(profiles)).toEqual([{ id: 'user-profile', name: 'Small model' }]);
     });
 

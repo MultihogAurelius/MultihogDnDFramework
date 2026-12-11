@@ -3,6 +3,10 @@
  * Factory module instructions are pure; only actual host integrations need mocks.
  */
 
+import { registerCsrfTokenSource } from '../../../multihog/api-fetch.js';
+
+registerCsrfTokenSource(() => ({ 'X-CSRF-Token': 'vitest-token' }));
+
 const localStore = Object.create(null);
 
 globalThis.localStorage = {

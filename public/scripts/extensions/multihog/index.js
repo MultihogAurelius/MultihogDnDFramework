@@ -1,3 +1,4 @@
+import { multihogFetch } from '../../multihog/api-fetch.js';
 import { Popup } from '../../popup.js';
 import { showSettingsConfirmPopup, withSettingsPopupTheme } from './src/ui/settings-popup.js';
 import { refreshSettingsView } from '../../multihog/settings-view.js';
@@ -378,7 +379,7 @@ function startCommittedLifecycleFeed() {
             const cancel = () => controller.abort();
             signal.addEventListener('abort', cancel, { once: true });
             try {
-                const response = await fetch(`/api/multihog/events?after=${after}&limit=100`, {
+                const response = await multihogFetch(`/api/multihog/events?after=${after}&limit=100`, {
                     headers: getRequestHeaders(), cache: 'no-store', signal: controller.signal,
                 });
                 if (!response.ok) throw new Error(`Committed lifecycle feed failed (${response.status}).`);

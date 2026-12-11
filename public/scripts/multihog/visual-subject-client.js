@@ -1,3 +1,4 @@
+import { multihogFetch } from './api-fetch.js';
 import { getChatIdentity, getChatViewSignal } from '../chat-state-client.js';
 import { readStateComponent } from '../extensions/multihog/src/state/sqlite-state-store.js';
 import { getRequestHeaders } from '../../script.js';
@@ -24,7 +25,7 @@ export async function resolveImageSubjectContext(selector) {
         if (readStateComponent('global-config', { fields: [] }).revision !== global.revision) throw conflict();
     };
     assertCurrent();
-    const response = await fetch('/api/generation/visual/subject', { method: 'POST', headers: getRequestHeaders(),
+    const response = await multihogFetch('/api/generation/visual/subject', { method: 'POST', headers: getRequestHeaders(),
         body: JSON.stringify({ chatId: identity.chatId, expectedRevision: identity.revision, loadToken: identity.loadToken,
             mutationId: crypto.randomUUID(), selector }) });
     const result = await response.json();

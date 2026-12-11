@@ -1,10 +1,6 @@
-import { csrfFetch, readCsrfError } from './multihog/csrf-request.js';
+import { multihogFetch, multihogFetchJson, responseError } from './multihog/api-fetch.js';
 
 class AppStateDatabaseError extends Error {}
-
-function sessionTokenError(details) {
-    return new Error('Session token expired — please refresh the page', { cause: new Error(details) });
-}
 
 export function notifyAppStateInspectionFailure(error, toast, t) {
     const title = error instanceof AppStateDatabaseError ? t`Application database recovery required` : t`Error`;
@@ -13,7 +9,6 @@ export function notifyAppStateInspectionFailure(error, toast, t) {
 
 export class AppStateClient {
     #headers = null;
-    #refreshToken;
     #healthy = false;
     #nativeLoaded = false;
     #multihogLoaded = false;
@@ -26,9 +21,8 @@ export class AppStateClient {
     #transitionBefore = null;
     #startupReadyListeners = new Set();
 
-    async initialize(headersProvider, { refreshToken } = {}) {
+    async initialize(headersProvider) {
         this.#headers = headersProvider;
-        this.#refreshToken = refreshToken;
         const status = await this.#inspectDatabase();
         if (status.healthy === false) {
             this.#failed = true;
@@ -50,17 +44,16 @@ export class AppStateClient {
     async #inspectDatabase() {
         let response;
         try {
-            response = await csrfFetch('/api/app-state/status', {
-                cache: 'no-store', json: false, getHeaders: () => ({}), refreshToken: this.#refreshToken,
-            });
+            response = await multihogFetch('/api/app-state/status', { cache: 'no-store' });
         } catch (error) {
             throw new Error('Unable to reach the application server. Please refresh the page.', { cause: error });
         }
 
-        const csrfError = await readCsrfError(response);
-        if (csrfError) throw sessionTokenError(csrfError);
         if (response.status === 401 || response.status === 403) {
-            throw new Error(`Your session could not be verified (HTTP ${response.status}). Please refresh the page.`);
+            const error = await responseError(response, '');
+            const summary = error.isCsrfError ? 'Session token expired' : `Your session could not be verified (HTTP ${response.status})`;
+            error.message = `${summary}. Please refresh the page.${error.message ? ' ' + error.message : ''}`;
+            throw error;
         }
 
         const status = await response.json().catch(() => null);
@@ -150,24 +143,17 @@ export class AppStateClient {
     clearWriteFailure() { this.#failed = false; this.#failedMutationId = null; this.#renderReadyState(); }
 
     async post(url, body, options = {}) {
-        return fetch(url, {
+        return multihogFetch(url, {
             method: 'POST', headers: this.#headers?.() || { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body), cache: 'no-cache', credentials: 'same-origin', keepalive: Boolean(options.keepalive),
+            body: JSON.stringify(body), cache: 'no-cache', keepalive: Boolean(options.keepalive),
         });
     }
 
     async #postRecovery(url, body) {
-        const response = await csrfFetch(url, {
-            method: 'POST', getHeaders: this.#headers ?? (() => ({})), refreshToken: this.#refreshToken,
+        return multihogFetchJson(url, {
+            method: 'POST', headers: this.#headers?.(),
             body: JSON.stringify(body), cache: 'no-store',
-        });
-        const csrfError = await readCsrfError(response);
-        if (csrfError) throw sessionTokenError(csrfError);
-        if (!response.ok) {
-            const result = await response.json().catch(() => null);
-            throw new Error(result?.error || `Recovery request failed (HTTP ${response.status}).`);
-        }
-        return response.json();
+        }, status => `Recovery request failed (HTTP ${status}).`);
     }
 
     #renderReadyState() {

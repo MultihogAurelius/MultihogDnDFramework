@@ -52,13 +52,14 @@ export function bindPortraitPromptLibrary(root = globalThis.document, {
             line.style.cssText = `padding:4px 8px;border-radius:4px;background:${active ? 'rgba(120,180,255,0.12)' : 'rgba(255,255,255,0.05)'}`;
             if (active) line.style.outline = '1px solid rgba(120,180,255,0.35)';
             const label = root.createElement('button'); label.type = 'button'; label.textContent = name;
-            label.title = title || 'Load this portrait prompt setup'; label.className = 'interactable';
-            label.style.cssText = 'flex:1;font-size:0.85em;text-align:left;cursor:pointer;';
+            label.title = title || 'Load this portrait prompt setup'; label.className = 'menu_button interactable';
+            label.style.cssText = 'flex:1;font-size:0.85em;justify-content:flex-start;text-align:left;margin:0;';
             label.addEventListener('click', () => { void action(context => run(intent, context, `Loaded portrait style: ${name}`)); });
             line.appendChild(label);
             if (removable) {
                 const remove = root.createElement('button'); remove.type = 'button'; remove.title = 'Delete setup';
-                remove.className = 'fa-solid fa-trash-can interactable';
+                remove.className = 'menu_button fa-solid fa-trash-can interactable';
+                remove.style.margin = '0';
                 remove.addEventListener('click', () => { void action(async context => {
                     if (confirm(`Delete the portrait prompt setup "${name}"?`)) await run({ type: 'delete', name }, context, `Deleted setup: ${name}`);
                 }); });

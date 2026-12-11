@@ -37,6 +37,26 @@ describe('UI-only defeated combatants', () => {
         rendererSettings.combatDefeatedUi = [];
     });
 
+    it.each(['Initiative/Turn Order', 'INITIATIVE'])('renders %s between the round and combatants in memo order', label => {
+        const items = blockToItems('COMBAT', `COMBAT ROUND 2
+${label}: Aria & Co. (20) -> Guard (Veteran) (+14) → <Goblin> (-2) -> Unknown
+ENEMIES:
+Goblin: 6/12 HP`);
+
+        expect(items[0]).toContain('rt-combat-round');
+        expect(items[1]).toContain('Initiative/Turn Order:');
+        expect(items[1]).toContain('aria-label="Initiative order"');
+        const turns = Array.from(items[1].matchAll(/<li[^>]*><span[^>]*>(.*?)<\/span>(?: <span[^>]*>(.*?)<\/span>)?<\/li>/g));
+        expect(turns.map(([, name, score]) => [name, score])).toEqual([
+            ['Aria &amp; Co.', '20'],
+            ['Guard (Veteran)', '+14'],
+            ['&lt;Goblin&gt;', '-2'],
+            ['Unknown', undefined],
+        ]);
+        expect(items[2]).toContain('rt-combat-side-header--enemies');
+        expect(items[3]).toContain('rt-entity-name');
+    });
+
     it('requires an explicit resolved status rather than zero HP alone', () => {
         const result = partitionResolvedCombatants(`COMBAT ROUND 2
 Ghoul: 0/24 HP

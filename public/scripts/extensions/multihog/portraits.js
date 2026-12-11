@@ -668,15 +668,20 @@ export function getEnemyEntities() {
     return enemies;
 }
 
-/**
- * Starts a captured prompt request and queues a durable, non-blocking image job.
- * Image execution is serialized by the server, independently of model jobs.
- * @param {string} name
- * @param {function} refresh - callback to refresh the UI on success
- */
 const REVISION_CONFLICT_RETRIES = 2;
+const backgroundVisualQueues = new Map();
 
-async function waitForRevisionConflictRetry(err, attempt, sourceChatId, assertScanCurrent) {
+// Every applied image advances the campaign's shared visual revision. Wait for
+// the commit and campaign refresh before the next job inspects its subject.
+function enqueueBackgroundVisualGeneration(chatId, generate) {
+    const previous = backgroundVisualQueues.get(chatId) ?? Promise.resolve();
+    const queued = previous.then(generate, generate).finally(() => {
+        if (backgroundVisualQueues.get(chatId) === queued) backgroundVisualQueues.delete(chatId);
+    });
+    backgroundVisualQueues.set(chatId, queued);
+}
+
+async function waitForRevisionConflictRetry(err, sourceChatId, assertScanCurrent) {
     assertScanCurrent?.();
     if (getChatIdentity().chatId !== sourceChatId) throw err;
     await new Promise(resolve => setTimeout(resolve, 150));
@@ -684,6 +689,7 @@ async function waitForRevisionConflictRetry(err, attempt, sourceChatId, assertSc
     if (getChatIdentity().chatId !== sourceChatId) throw err;
 }
 
+/** Schedule a portrait for the captured campaign without blocking the caller. */
 export function triggerBackgroundPortraitGeneration(name, refresh, selector = null) {
     const s = readVisualState();
     try { selector ||= memoActorSelector(s.memoActorBindings, name); }
@@ -693,16 +699,18 @@ export function triggerBackgroundPortraitGeneration(name, refresh, selector = nu
     const generationKey = `${sourceChatId}:${selector.kind}:${selector.entryId || selector.actorId || 'player'}`;
     const alreadyGenerating = activeGenerations.has(generationKey);
     console.log(`[RPG Tracker] triggerBackgroundPortraitGeneration for "${name}". alreadyHasPortrait:`, alreadyHas, `alreadyGenerating:`, alreadyGenerating);
-    if (alreadyHas) return;
+    if (!sourceChatId || alreadyHas) return;
     if (alreadyGenerating) return;
 
     const assertScanCurrent = captureVisualScan();
     activeGenerations.add(generationKey);
     imageGenToast('info', `Auto-generating portrait for ${name}...`, 'RPG Tracker');
-    void (async () => {
+    enqueueBackgroundVisualGeneration(sourceChatId, async () => {
         try {
             let applied = false;
             for (let attempt = 0; ; attempt++) {
+                assertScanCurrent?.();
+                if (getChatIdentity().chatId !== sourceChatId || hasPortrait(name, selector)) return;
                 try {
                     const context = await resolveImageSubjectContext(selector);
                     const prompt = selector?.kind === 'npc'
@@ -719,7 +727,7 @@ export function triggerBackgroundPortraitGeneration(name, refresh, selector = nu
                     break;
                 } catch (err) {
                     if (err?.code !== 'REVISION_CONFLICT' || attempt >= REVISION_CONFLICT_RETRIES) throw err;
-                    await waitForRevisionConflictRetry(err, attempt, sourceChatId, assertScanCurrent);
+                    await waitForRevisionConflictRetry(err, sourceChatId, assertScanCurrent);
                 }
             }
             if (!applied) return;
@@ -729,6 +737,7 @@ export function triggerBackgroundPortraitGeneration(name, refresh, selector = nu
                 refresh();
             }
         } catch (err) {
+            if (err?.code === 'CAMPAIGN_CHANGED') return;
             console.error(`[RPG Tracker] Background portrait generation failed for ${name}:`, err);
             const errMsg = String(err.message || err);
             const is524 = errMsg.includes('524') || errMsg.includes('timeout') || errMsg.includes('Upstream');
@@ -745,7 +754,7 @@ export function triggerBackgroundPortraitGeneration(name, refresh, selector = nu
             activeGenerations.delete(generationKey);
             console.log(`[RPG Tracker] Removed "${name}" from activeGenerations. Remaining:`, Array.from(activeGenerations));
         }
-    })();
+    });
 }
 
 // Track entities already in the party/combat to avoid auto-generating on page refresh (F5)
@@ -1111,10 +1120,12 @@ export function triggerBackgroundLocationGeneration(locationPath, refresh, opts 
     activeLocationGenerations.set(generationKey, { chatId, path: normPath });
     const leaf = normPath.split(' :: ').pop() || normPath;
     imageGenToast('info', (forceReplace ? 'Regenerating' : 'Auto-generating') + ' location image for ' + leaf + '...', 'RPG Tracker');
-    void (async () => {
+    enqueueBackgroundVisualGeneration(chatId, async () => {
         try {
             let applied = false;
             for (let attempt = 0; ; attempt++) {
+                assertScanCurrent?.();
+                if (getActiveChatId() !== chatId || (!forceReplace && hasLocationImage(normPath))) return;
                 try {
                     const context = await resolveImageSubjectContext(opts.selector || { kind: 'location', label: normPath });
                     const prompt = await generateLocationImagePrompt(normPath, context);
@@ -1124,19 +1135,20 @@ export function triggerBackgroundLocationGeneration(locationPath, refresh, opts 
                     break;
                 } catch (err) {
                     if (err?.code !== 'REVISION_CONFLICT' || attempt >= REVISION_CONFLICT_RETRIES) throw err;
-                    await waitForRevisionConflictRetry(err, attempt, chatId, assertScanCurrent);
+                    await waitForRevisionConflictRetry(err, chatId, assertScanCurrent);
                 }
             }
             if (!applied) return;
             imageGenToast('success', (forceReplace ? 'Location image regenerated' : 'Location image auto-generated') + ' for ' + leaf + '!', 'RPG Tracker');
             if (typeof refresh === 'function') refresh();
         } catch (err) {
+            if (err?.code === 'CAMPAIGN_CHANGED') return;
             console.error('[RPG Tracker] Background location image generation failed:', err);
             toastr.error('Location image generation failed for ' + leaf + ': ' + String(err.message || err).substring(0, 120), 'RPG Tracker');
         } finally {
             activeLocationGenerations.delete(generationKey);
         }
-    })();
+    });
 }
 
 /**

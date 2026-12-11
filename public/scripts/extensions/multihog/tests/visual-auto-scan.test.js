@@ -119,7 +119,7 @@ describe('automatic art scheduling from scoped catalog identities', () => {
         services.entries.NPC.push(npc('NPC:3', 'Sera'));
         services.entries.LOC.push(location('LOC:4', 'City :: Ward'));
         await checkAndTriggerAutoGenerations(vi.fn());
-        await Promise.resolve();
+        await vi.waitFor(() => expect(services.resolve).toHaveBeenCalledTimes(2));
         expect(services.resolve.mock.calls.map(call => call[0])).toEqual([
             { kind: 'npc', entryId: 'NPC:3' }, { kind: 'location', entryId: 'LOC:4' },
         ]);
@@ -131,6 +131,7 @@ describe('automatic art scheduling from scoped catalog identities', () => {
     });
     it('explicit force schedules existing entries by ID without requiring their bodies', async () => {
         await forceCheckAutoGenerations(vi.fn());
+        await vi.waitFor(() => expect(services.resolve).toHaveBeenCalledTimes(2));
         expect(services.resolve.mock.calls.map(call => call[0])).toEqual([
             { kind: 'npc', entryId: 'NPC:1' }, { kind: 'location', entryId: 'LOC:2' },
         ]);
@@ -149,15 +150,40 @@ describe('automatic art scheduling from scoped catalog identities', () => {
         expect(isLocationImageGenerating(path)).toBe(true);
         // The same compact ID deduplicates even if its displayed label has changed.
         triggerBackgroundLocationGeneration('Renamed Ward', vi.fn(), { selector: { kind: 'location', entryId: 'LOC:77' } });
+        await Promise.resolve();
         expect(services.resolve).toHaveBeenCalledTimes(1);
         const original = services.chatId;
         services.chatId = 'other-campaign';
         expect(isLocationImageGenerating(path)).toBe(false);
         services.chatId = original;
         fail(new Error('Fixture interrupted job'));
-        await Promise.resolve();
-        await Promise.resolve();
-        expect(isLocationImageGenerating(path)).toBe(false);
+        await vi.waitFor(() => expect(isLocationImageGenerating(path)).toBe(false));
+    });
+    it('inspects each background portrait or location after the previous image revision is refreshed', async () => {
+        let revision = 0;
+        let finishFirstRefresh;
+        services.refresh.mockImplementationOnce(() => new Promise(resolve => {
+            finishFirstRefresh = () => { revision++; resolve(); };
+        })).mockImplementation(async () => { revision++; });
+        services.resolve.mockImplementation(async selector => ({ chatId: services.chatId, expectedChatRevision: 1,
+            expectedVisualRevision: revision, target: { subjectId: selector.entryId || selector.actorId, subjectChecksum: 'a'.repeat(64) },
+            source: 'native', imageType: selector.kind === 'location' ? 'location' : 'portrait' }));
+        generateVisualPrompt.mockResolvedValue('Artwork prompt');
+        services.image.mockResolvedValue({ output: { reference: 'managed-artwork' } });
+        const refresh = vi.fn();
+
+        triggerBackgroundPortraitGeneration('Murloc Spear-Guards', refresh, { kind: 'actor', actorId: '11111111-1111-4111-8111-111111111111' });
+        triggerBackgroundPortraitGeneration('Sera', refresh, npc('NPC:1', 'Sera').selector);
+        triggerBackgroundLocationGeneration('City :: Ward', refresh, { selector: location('LOC:2', 'City :: Ward').selector });
+        triggerBackgroundPortraitGeneration('Veyra', refresh, npc('NPC:3', 'Veyra').selector);
+
+        await vi.waitFor(() => expect(services.refresh).toHaveBeenCalledOnce());
+        expect(services.resolve).toHaveBeenCalledOnce();
+        finishFirstRefresh();
+
+        await vi.waitFor(() => expect(refresh).toHaveBeenCalledTimes(4));
+        expect(services.image.mock.calls.map(([context]) => context.expectedVisualRevision)).toEqual([0, 1, 2, 3]);
+        expect(globalThis.toastr.error).not.toHaveBeenCalled();
     });
     it('defers automatic portrait scan during an onboarding hold until endAutoGenerationHold releases', async () => {
         await checkAndTriggerAutoGenerations(vi.fn());

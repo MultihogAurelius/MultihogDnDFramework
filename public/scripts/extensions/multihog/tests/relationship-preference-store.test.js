@@ -13,8 +13,8 @@ it.each(['loaded', 'unloaded'])('relationship dialog joins the real native globa
     vi.stubGlobal('window', { addEventListener: vi.fn() }); vi.stubGlobal('document', root);
     const requests = [], saved = vi.fn(), report = vi.fn(); let accepted;
     vi.stubGlobal('fetch', vi.fn(async (url, init) => {
-        const body = JSON.parse(init.body);
         if (url === '/api/app-state/status') return new Response(JSON.stringify({ healthy: true }));
+        const body = JSON.parse(init.body);
         if (url === '/api/multihog/bootstrap') return new Response(JSON.stringify({ global: { revision: 1, value: {} },
             campaign: state === 'loaded' ? { tracker: { revision: 0, value: { npcRelationshipMax: 300 } } } : {},
             history: { memoHistory: [], dungeonMapHistory: [] }, summary: {} }));

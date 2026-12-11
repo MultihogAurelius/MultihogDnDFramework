@@ -10,8 +10,8 @@ it('real store retries a lost power acknowledgement, adopts only validated state
     vi.stubGlobal('document', { body: { append: vi.fn() }, createElement: () => ({ style: {}, dataset: {}, setAttribute: vi.fn() }) });
     let revision = 1, value = { debugMode: true }, receipt, malformed = false; const requests = [];
     vi.stubGlobal('fetch', vi.fn(async (url, init) => {
-        const body = JSON.parse(init.body);
         if (url === '/api/app-state/status') return new Response(JSON.stringify({ healthy: true }));
+        const body = JSON.parse(init.body);
         if (url === '/api/multihog/bootstrap') return new Response(JSON.stringify({ global: { revision, value }, campaign: {}, history: { memoHistory: [], dungeonMapHistory: [] }, summary: {} }));
         if (url === '/api/worldinfo/scope/get') return new Response(JSON.stringify({ scopeId: body.scopeId, scopeState: { revision: 0, value: {} } }));
         if (url !== '/api/multihog/runtime/power') throw new Error(`Unexpected request ${url}`);

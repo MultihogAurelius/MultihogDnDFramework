@@ -9,8 +9,8 @@ it('serializes only the inspected operation and rejects a bodyless clear acknowl
     const values = { currentMemo: 'Preserved memo', npcRelationshipValues: { 'NPC:3': { friendship: 25 } } };
     const requests = []; let malformed = false;
     vi.stubGlobal('fetch', vi.fn(async (url, init) => {
-        const body = JSON.parse(init.body);
         if (url === '/api/app-state/status') return new Response(JSON.stringify({ healthy: true }));
+        const body = JSON.parse(init.body);
         if (url === '/api/multihog/bootstrap') return new Response(JSON.stringify({ global: { revision: 0, value: {} }, campaign: {
             tracker: { revision: 3, value: { currentMemo: 'Preserved memo' } }, 'campaign-config': { revision: 0, value: {} } }, history: { memoHistory: [], dungeonMapHistory: [] }, summary: {} }));
         if (url === '/api/worldinfo/scope/get') return new Response(JSON.stringify({ scopeId: body.scopeId, scopeState: { revision: 0, value: {} } }));

@@ -10,8 +10,8 @@ it('retries an acknowledged manual reset through the real store without acknowle
     vi.stubGlobal('document', { body: { append: vi.fn() }, createElement: () => ({ style: {}, dataset: {}, setAttribute: vi.fn() }) });
     const requests = [], trace = []; let receipt, revision = 2, campaignValue = { systemPromptTemplate: 'CUSTOM CORE', userPromptSuffix: 'CUSTOM SUFFIX' };
     vi.stubGlobal('fetch', vi.fn(async (url, init) => {
-        const body = JSON.parse(init.body);
         if (url === '/api/app-state/status') return new Response(JSON.stringify({ healthy: true }));
+        const body = JSON.parse(init.body);
         if (url === '/api/multihog/bootstrap') return new Response(JSON.stringify({ global: { revision: 1, value: { lastSeenPromptDefaultsFingerprint: 'old-release' } }, campaign: {
             'campaign-config': { revision, value: campaignValue }, scheduler: { revision: 0, value: {} }, tracker: { revision: 0, value: {} },
         }, history: { memoHistory: [], dungeonMapHistory: [] }, summary: {} }));

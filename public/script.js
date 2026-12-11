@@ -168,7 +168,8 @@ import {
     createTimeout,
 } from './scripts/utils.js';
 import { debounce_timeout, GENERATION_TYPE_TRIGGERS, IGNORE_SYMBOL, inject_ids, MEDIA_DISPLAY, MEDIA_SOURCE, MEDIA_TYPE, OVERSWIPE_BEHAVIOR, SCROLL_BEHAVIOR, SWIPE_DIRECTION, SWIPE_SOURCE, SWIPE_STATE } from './scripts/constants.js';
-import { appStateClient } from './scripts/app-state-client.js';
+import { appStateClient, notifyAppStateInspectionFailure } from './scripts/app-state-client.js';
+import { fetchCsrfToken } from './scripts/multihog/csrf-request.js';
 import { chooseChatScenario, saveLegacyFieldsAsScenario } from './scripts/multihog/scenario-library.js';
 import { runApplicationStartup } from './scripts/startup-failure.js';
 import { RevisionedSaveQueue } from './scripts/revisioned-save-queue.js';
@@ -778,30 +779,33 @@ export async function pingServer() {
 }
 
 
+async function refreshCsrfToken() {
+    token = await fetchCsrfToken();
+    return token;
+}
+
 //MARK: firstLoadInit
 async function firstLoadInit() {
     try {
-        const tokenResponse = await fetch('/csrf-token');
-        const tokenData = await tokenResponse.json();
-        token = tokenData.token;
-    } catch {
+        await refreshCsrfToken();
+    } catch (error) {
         toastr.error(t`Couldn't get CSRF token. Please refresh the page.`, t`Error`, { timeOut: 0, extendedTimeOut: 0, preventDuplicates: true });
-        throw new Error('Initialization failed');
+        throw error;
     }
 
     try {
-        await appStateClient.initialize(() => getRequestHeaders());
-        const unresolvedChatWrites = await reconcileChatOutbox(getRequestHeaders());
-        if (unresolvedChatWrites.length) {
-            // SQLite is the authority. A sticky review toast intercepts the
-            // first click and bricks unattended smoke tests, so discard the
-            // leftover browser copies instead of asking for a review.
-            await discardChatOutboxMutations(unresolvedChatWrites);
-            console.warn(`[Multihog] Discarded ${unresolvedChatWrites.length} pending browser chat recovery record(s).`);
-        }
+        await appStateClient.initialize(getRequestHeaders, { refreshToken: refreshCsrfToken });
     } catch (error) {
-        toastr.error(error.message, t`Application database recovery required`, { timeOut: 0, extendedTimeOut: 0 });
+        notifyAppStateInspectionFailure(error, (...args) => toastr.error(...args), t);
         throw error;
+    }
+    const unresolvedChatWrites = await reconcileChatOutbox(getRequestHeaders());
+    if (unresolvedChatWrites.length) {
+        // SQLite is the authority. A sticky review toast intercepts the
+        // first click and bricks unattended smoke tests, so discard the
+        // leftover browser copies instead of asking for a review.
+        await discardChatOutboxMutations(unresolvedChatWrites);
+        console.warn(`[Multihog] Discarded ${unresolvedChatWrites.length} pending browser chat recovery record(s).`);
     }
 
     const initLoaderOverlay = loader.createOverlay();

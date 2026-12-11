@@ -24,8 +24,8 @@ it('native and onboarding pacing share the real campaign owner with Core typing,
         'global-config': {}, 'campaign-config': { systemPromptTemplate: 'Old Core', narrativePacing: 'normal' },
     }, requests = [];
     vi.stubGlobal('fetch', vi.fn(async (url, init) => {
-        const body = JSON.parse(init.body);
         if (url === '/api/app-state/status') return new Response(JSON.stringify({ healthy: true }));
+        const body = JSON.parse(init.body);
         if (url === '/api/multihog/bootstrap') return new Response(JSON.stringify({ global: { revision: 1, value: values['global-config'] }, campaign: {
             'campaign-config': { revision: 2, value: values['campaign-config'] }, tracker: { revision: 0, value: {} }, map: { revision: 0, value: {} },
         }, history: { memoHistory: [], dungeonMapHistory: [] }, summary: {} }));

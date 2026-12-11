@@ -14,8 +14,8 @@ it('keeps acknowledged source state unchanged after a lost reply, then retries t
         books: [{ id: 10, name: 'Mutable', revision: 1 }], selectedBookIds: [...selected], selectionValid: true,
         policy: { useExisting: true, useLorebooks: false, lorebookOnly: false }, token: 'a'.repeat(64) });
     vi.stubGlobal('fetch', vi.fn(async (url, init) => {
-        const body = JSON.parse(init.body);
         if (url === '/api/app-state/status') return new Response(JSON.stringify({ healthy: true }));
+        const body = JSON.parse(init.body);
         if (url === '/api/multihog/bootstrap') return new Response(JSON.stringify({ global: { revision: 0, value: {} }, campaign: {
             map: { revision, value: { worldProgressionSkeletonLorebookFilter: [...selected], dungeonMapRevealAll: true } },
             'campaign-config': { revision: 0, value: {} },

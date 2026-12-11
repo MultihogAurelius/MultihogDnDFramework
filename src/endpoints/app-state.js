@@ -46,13 +46,16 @@ function commit(repository, body, type, key) {
     });
 }
 
-router.post('/status', (request, response) => {
+router.get('/status', (request, response) => {
+    response.set('Cache-Control', 'no-store');
     const root = request.user.directories.root;
     const status = getAppStateStatus(root);
     try {
-        response.json({ ...status, storage: status.healthy ? getAppStateRepository(root).getStorageMetrics() : null });
+        const storage = status.healthy ? getAppStateRepository(root).getStorageMetrics() : null;
+        response.json({ ...status, storage });
     } catch (error) {
-        sendError(response, error);
+        console.error('[App State] Database inspection failed:', error);
+        response.status(500).json({ code: 'APP_STATE_INSPECTION_FAILED', error: error.message });
     }
 });
 

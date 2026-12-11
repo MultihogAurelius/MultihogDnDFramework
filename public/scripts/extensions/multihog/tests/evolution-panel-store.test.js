@@ -10,8 +10,8 @@ it('retries a sparse timeline reset through the actual owning store and receipt 
     vi.stubGlobal('document', { body: { append: vi.fn() }, createElement: () => ({ style: {}, dataset: {}, setAttribute: vi.fn() }) });
     const requests = []; let accepted;
     vi.stubGlobal('fetch', vi.fn(async (url, init) => {
-        const body = JSON.parse(init.body);
         if (url === '/api/app-state/status') return new Response(JSON.stringify({ healthy: true }));
+        const body = JSON.parse(init.body);
         if (url === '/api/multihog/bootstrap') return new Response(JSON.stringify({ global: { revision: 0, value: {} }, campaign: {
             scheduler: { revision: 4, value: { mapEvolutionLastFiredBySite: { 'LOC:1': 120 }, mapEvolutionTickCount: 3 } },
         }, history: { memoHistory: [], dungeonMapHistory: [] }, summary: {} }));

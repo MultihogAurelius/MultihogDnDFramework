@@ -202,20 +202,23 @@ if (!cliArgs.disableCsrf) {
     });
 
     app.get('/csrf-token', (req, res) => {
-        res.json({
+        res.set('Cache-Control', 'no-store').json({
             'token': csrfSyncProtection.generateToken(req),
         });
     });
 
-    // Customize the error message
-    csrfSyncProtection.invalidCsrfTokenError.message = color.red('Invalid CSRF token. Please refresh the page and try again.');
-    csrfSyncProtection.invalidCsrfTokenError.stack = undefined;
-
     app.use(csrfSyncProtection.csrfSynchronisedProtection);
+    app.use((error, _req, res, next) => {
+        if (error !== csrfSyncProtection.invalidCsrfTokenError) return next(error);
+        return res.status(403).set('Cache-Control', 'no-store').json({
+            code: error.code,
+            error: 'Invalid CSRF token. Please refresh the page and try again.',
+        });
+    });
 } else {
     console.warn('\nCSRF protection is disabled. This will make your server vulnerable to CSRF attacks.\n');
     app.get('/csrf-token', (req, res) => {
-        res.json({
+        res.set('Cache-Control', 'no-store').json({
             'token': 'disabled',
         });
     });

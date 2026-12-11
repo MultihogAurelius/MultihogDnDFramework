@@ -33,12 +33,14 @@ function tokenOf(headers) {
 export async function fetchCsrfToken(fetchImpl = globalThis.fetch) {
     const response = await fetchImpl('/csrf-token', { cache: 'no-store', credentials: 'same-origin' });
     if (!response.ok) throw new Error(`Could not refresh CSRF token (HTTP ${response.status}).`);
-    return String((await response.json())?.token || '');
+    const token = (await response.json())?.token;
+    if (typeof token !== 'string' || !token.trim()) throw new Error('The server did not return a CSRF token.');
+    return token;
 }
 
-export async function buildRequestHeaders(method, callerHeaders, { json = true } = {}) {
+export async function buildRequestHeaders(method, callerHeaders, { json = true, getHeaders = readLiveHeaders } = {}) {
     const caller = normalize(callerHeaders);
-    const live = await readLiveHeaders();
+    const live = normalize(await getHeaders());
     const merged = { ...live, ...caller };
     if (json && !Object.keys(merged).some(k => k.toLowerCase() === 'content-type')) merged['Content-Type'] = 'application/json';
     if (MUTATING.has(method)) {
@@ -60,25 +62,40 @@ export async function readErrorSnippet(response, max = 200) {
     return { result, snippet: snippet.length > max ? snippet.slice(0, max) + '…' : snippet };
 }
 
-function isCsrfFailure(status, snippet) {
-    return status === 403 && /csrf/i.test(snippet);
+export async function readCsrfError(response) {
+    if (response.status !== 403) return '';
+    const { result, snippet } = await readErrorSnippet(response);
+    if (result.code === 'EBADCSRFTOKEN') return snippet || 'Invalid CSRF token';
+    return /\binvalid csrf token\b/i.test(snippet) ? snippet : '';
 }
 
 /** fetch() with live CSRF headers, same-origin credentials and a single CSRF retry. */
-export async function csrfFetch(url, { method = 'GET', headers, fetchImpl = globalThis.fetch, ...init } = {}) {
+export async function csrfFetch(url, {
+    method = 'GET', headers, json = true, getHeaders = readLiveHeaders,
+    fetchImpl = globalThis.fetch, refreshToken = () => fetchCsrfToken(fetchImpl), ...init
+} = {}) {
     method = String(method).toUpperCase();
     const mutating = MUTATING.has(method);
-    let built = await buildRequestHeaders(method, headers);
-    if (mutating && !tokenOf(built) && liveHeaders) {
-        try { built = withToken(built, await fetchCsrfToken(fetchImpl)); } catch { /* server will reject with details */ }
+    let built = await buildRequestHeaders(method, headers, { json, getHeaders });
+    let refreshed = false;
+    if (mutating && !tokenOf(built) && (getHeaders !== readLiveHeaders || liveHeaders)) {
+        try {
+            built = withToken(built, await refreshToken());
+            refreshed = true;
+        } catch (error) {
+            if (getHeaders !== readLiveHeaders) throw error;
+        }
     }
     const send = hdrs => fetchImpl(url, { ...init, method, headers: hdrs, credentials: 'same-origin' });
-    let response = await send(built);
-    if (mutating && response.status === 403) {
-        const { snippet } = await readErrorSnippet(response);
-        if (isCsrfFailure(response.status, snippet)) {
-            try { response = await send(withToken(built, await fetchCsrfToken(fetchImpl))); } catch { /* keep original failure */ }
+    const response = await send(built);
+    if (!refreshed && await readCsrfError(response)) {
+        let token;
+        try {
+            token = await refreshToken();
+        } catch {
+            return response;
         }
+        return send(withToken(built, token));
     }
     return response;
 }

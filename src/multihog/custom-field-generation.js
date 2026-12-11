@@ -70,7 +70,7 @@ export function parseGeneratedCustomField(content, reservedTags = [], { editingT
         || (editingTag && field.tag !== editingTag) || reservedTags.some(tag => String(tag).toUpperCase() === field.tag)) throw fail('Custom field ID is invalid, changed or already exists.');
     if ([...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(field.icon)].length !== 1
         || !/[\p{Extended_Pictographic}\p{Regional_Indicator}\u20e3]/u.test(field.icon)) throw fail('Custom field icon must be one emoji.');
-    if (!editingTag && !/\n[ \t]*FORMAT(?: [A-Z ]+)?[ \t]*:[\s\S]+\n[ \t]*EXAMPLE(?: [A-Z ]+)?[ \t]*:[\s\S]+/i.test(field.prompt)) throw fail('Custom field instructions require FORMAT and EXAMPLE sections.');
+    if (!editingTag && !/(?:^|[\n.!?])[ \t]*FORMAT(?: [A-Z ]+)?[ \t]*:[\s\S]+?(?:^|[\n.!?])[ \t]*EXAMPLE(?: [A-Z ]+)?[ \t]*:\s*\S/i.test(field.prompt)) throw fail('Custom field instructions require FORMAT and EXAMPLE sections.');
     const markers = [...field.template.matchAll(/\(\(([^)]+)\)\)/g)].map(match => match[1]);
     if (!markers.length || markers.some(marker => MARKER_TOKEN_RE.exec(`((${marker}))`)?.[0] !== `((${marker}))`)) {
         throw fail('Custom field template requires documented rendering markers.');

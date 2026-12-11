@@ -83,7 +83,22 @@ export async function executeUtilityGeneration({
             output.content = JSON.stringify(output.theme);
         }
         if (policy.resultContract === 'custom-field-v1') {
-            output.field = parseGeneratedCustomField(output.content, policy.reservedTags, { editingTag: policy.targetTag || null });
+            const parseField = () => parseGeneratedCustomField(output.content, policy.reservedTags, { editingTag: policy.targetTag || null });
+            try {
+                output.field = parseField();
+            } catch (error) {
+                if (error?.code !== 'INVALID_CUSTOM_FIELD_OUTPUT' || signal?.aborted) throw error;
+                // One repair attempt: tell the model exactly what was wrong.
+                const repaired = await collectUtilityOutput(provider, {
+                    ...request,
+                    messages: [...run.messages,
+                        { role: 'assistant', content: output.content },
+                        { role: 'user', content: `Your JSON was rejected: ${error.message} Return the corrected JSON object only. The "prompt" value must contain a line starting with "FORMAT:" and a later line starting with "EXAMPLE:" (uppercase, followed by a colon). Do not use asterisks.` }],
+                });
+                if (signal?.aborted) throw new DOMException('Utility generation was aborted.', 'AbortError');
+                output = { ...repaired, structuredFallback: output.structuredFallback };
+                output.field = parseField();
+            }
             output.content = JSON.stringify(output.field);
         }
         if (policy.resultContract === 'stock-module-v1') {

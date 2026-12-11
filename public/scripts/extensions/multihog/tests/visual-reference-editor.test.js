@@ -99,6 +99,14 @@ describe('owned manual visual reference writes', () => {
         await expect(editor.apply('image')).rejects.toMatchObject({ code: 'REVISION_CONFLICT' });
         expect(services.commit).not.toHaveBeenCalled();
     });
+    it('uses the latest chat revision when approving the same visual target', async () => {
+        const editor = createVisualReferenceEditor({ field: 'customPortraits', key: 'Sera' });
+        services.identity.revision++;
+        await editor.apply('image');
+        expect(services.commit).toHaveBeenCalledWith('image', expect.objectContaining({
+            expectedChatRevision: 4, expectedVisualRevision: 5, target: { subjectId: 'actor-id', subjectChecksum: 'a'.repeat(64) },
+        }), expect.any(String));
+    });
     it('failed commits leave the acknowledged view untouched and release the save lock', async () => {
         const editor = createVisualReferenceEditor({ field: 'customPortraits', key: 'Sera' });
         const original = services.view;

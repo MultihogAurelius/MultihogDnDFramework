@@ -13,18 +13,20 @@ export async function generateVisualPrompt(mode, label, imageContext) {
     if (!['character', 'npc', 'location'].includes(mode)) throw new TypeError('Unknown visual prompt mode.');
     const identity = getChatIdentity();
     const signal = getChatViewSignal();
-    if (identity.state !== 'loaded' || !identity.chatId || (imageContext && (imageContext.chatId !== identity.chatId
-        || imageContext.expectedChatRevision !== identity.revision))) throw conflict();
+    if (identity.state !== 'loaded' || !identity.chatId || (imageContext && imageContext.chatId !== identity.chatId)) throw conflict();
     const context = captureUtilityEditorContext({ tracker: true, globalFields: [
         'portraitConnectionSource', 'portraitConnectionProfileId', 'portraitCompletionPresetId', 'maxTokens', 'debugMode',
     ] });
     const target = imageContext?.target?.subjectId ? imageContext : await resolveImageSubjectContext({ kind: mode, label });
-    const assertCurrent = () => {
-        if (signal.aborted) throw conflict();
-        assertUtilityEditorContext(context);
+    const assertVisualTarget = () => {
+        const current = getChatIdentity();
         const visual = readStateComponent('visual', { fields: [] });
-        if (target.chatId !== identity.chatId || target.expectedChatRevision !== identity.revision
+        if (signal.aborted || current.state !== 'loaded' || current.chatId !== identity.chatId || target.chatId !== identity.chatId
             || visual.scopeId !== identity.chatId || visual.revision !== target.expectedVisualRevision) throw conflict();
+    };
+    const assertCurrent = () => {
+        assertVisualTarget();
+        assertUtilityEditorContext(context);
     };
     assertCurrent();
     const settings = context.globalView.value;
@@ -39,7 +41,9 @@ export async function generateVisualPrompt(mode, label, imageContext) {
         expectedCampaignRevision: context.campaignView.revision, expectedTrackerRevision: context.trackerView.revision,
         expectedVisualRevision: target.expectedVisualRevision, profileId: profile.id, expectedProfileRevision: profile.revision,
         intent: { kind: 'visual-prompt', mode, subjectId: target.target.subjectId, subjectChecksum: target.target.subjectChecksum }, headers });
-    assertCurrent();
+    // The server validated the input snapshot at dispatch. New story turns do
+    // not invalidate its output. Image writes still validate the subject checksum.
+    assertVisualTarget();
     if (typeof run.output?.prompt !== 'string' || !run.output.prompt.trim()) throw new Error('The server returned no validated image prompt.');
     return run.output.prompt;
 }

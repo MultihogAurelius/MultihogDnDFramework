@@ -16,8 +16,9 @@ export function createVisualReferenceEditor({ field, key, selector = null }) {
     const assertCurrent = () => {
         const current = getChatIdentity();
         const live = readStateComponent('visual', { fields: [] });
-        if (signal.aborted || current.state !== 'loaded' || current.chatId !== identity.chatId || current.revision !== identity.revision
+        if (signal.aborted || current.state !== 'loaded' || current.chatId !== identity.chatId
             || view.scopeId !== identity.chatId || live.scopeId !== identity.chatId || live.revision !== view.revision) throw conflict();
+        return current.revision;
     };
     assertCurrent();
     const subject = resolveImageSubjectContext(selector || { kind: field === 'customLocationImages' ? 'location' : 'character', label: key });
@@ -45,10 +46,10 @@ export function createVisualReferenceEditor({ field, key, selector = null }) {
             applying = true;
             try {
                 const context = await subject;
-                assertCurrent();
+                const expectedChatRevision = assertCurrent();
                 const reference = src || null;
                 if (pending && (pending.kind !== 'apply' || pending.reference !== reference)) throw new Error('Retry the pending image change before approving a different one.');
-                pending ||= { kind: 'apply', reference, context: { ...context, expectedVisualRevision: view.revision }, mutationId: generateUuid() };
+                pending ||= { kind: 'apply', reference, context: { ...context, expectedChatRevision, expectedVisualRevision: view.revision }, mutationId: generateUuid() };
                 const result = await commitVisualReferenceValue(pending.reference, pending.context, pending.mutationId);
                 view = { ...result, scopeId: result.scopeId, revision: result.revision };
                 pending = null;
@@ -68,9 +69,9 @@ export function createVisualReferenceEditor({ field, key, selector = null }) {
             applying = true;
             try {
                 const context = await subject;
-                assertCurrent();
+                const expectedChatRevision = assertCurrent();
                 if (pending && (pending.kind !== 'reassign' || pending.unassignedId !== unassignedId)) throw new Error('Retry the pending image change before approving a different one.');
-                pending ||= { kind: 'reassign', unassignedId, context: { ...context, expectedVisualRevision: view.revision }, mutationId: generateUuid() };
+                pending ||= { kind: 'reassign', unassignedId, context: { ...context, expectedChatRevision, expectedVisualRevision: view.revision }, mutationId: generateUuid() };
                 const result = await reassignVisualReferenceValue(pending.unassignedId, pending.context, pending.mutationId);
                 view = { ...result, scopeId: result.scopeId, revision: result.revision };
                 pending = null;

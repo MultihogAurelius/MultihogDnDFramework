@@ -2316,6 +2316,10 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                             <span>Pre-Seeded Only (Recommended with CYOA Mode)</span>
                         </label>
                         <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+                            <input type="radio" name="rt_onboarding_rng_mode" value="all-tools" id="rt_onboarding_rng_all_tools" />
+                            <span>All Tools (Tool calls for all rolls)</span>
+                        </label>
+                        <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
                             <input type="radio" name="rt_onboarding_rng_mode" value="none" id="rt_onboarding_rng_none" />
                             <span>No RNG (LLM makes up numbers, not recommended)</span>
                         </label>

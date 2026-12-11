@@ -61,7 +61,7 @@ export async function showPortraitSettingsMenu(entityName, onRefresh, npcContent
         : (src) => referenceEditor.apply(src);
     const localApply = async (src) => {
         if (imageViewSignal.aborted || getChatIdentity().chatId !== imageContext.chatId
-            || getChatIdentity().revision !== imageContext.expectedChatRevision) throw new Error('Reopen the original campaign before applying this image.');
+            || (!referenceEditor && getChatIdentity().revision !== imageContext.expectedChatRevision)) throw new Error('Reopen the original campaign before applying this image.');
         await persistPortrait(src);
         refresh();
         if (typeof options.applyPortrait !== 'function') {
@@ -489,8 +489,7 @@ export async function showLocationImageSettingsMenu(locationPath, onRefresh, loc
     }
 
     const localApply = async (src) => {
-        if (imageViewSignal.aborted || getChatIdentity().chatId !== imageContext.chatId
-            || getChatIdentity().revision !== imageContext.expectedChatRevision) throw new Error('Reopen the original campaign before applying this image.');
+        if (imageViewSignal.aborted || getChatIdentity().chatId !== imageContext.chatId) throw new Error('Reopen the original campaign before applying this image.');
         let finalSrc = src;
         if (src && typeof src === 'string' && src.startsWith('data:image/')) {
             finalSrc = await scaleImageToLandscape(src);

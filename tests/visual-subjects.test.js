@@ -98,6 +98,28 @@ describe('immutable campaign visual subjects', () => {
         expect(canonicalWrite(stored, first, null)).toEqual({ [second.id]: stored[second.id] });
     });
 
+    test('NPC cards display a uniquely matching roster portrait and prefer their own portrait', () => {
+        multihog.commitComponent({ scope: 'campaign', scopeId: chat.chatId, component: 'tracker', expectedRevision: 0, mutationId: 'roster',
+            operations: [{ type: 'set', path: 'currentMemo', value: '[COMBAT]\nCorvin of the Hedge (Delirious Maniac): 11/22 HP\n[/COMBAT]\n[PARTY]\nGlimmergill (Murloc Rogue): 13/13 HP\n[/PARTY]' }] });
+        const bindings = multihog.getComponent('campaign', chat.chatId, 'tracker').value.memoActorBindings;
+        const stored = {};
+        for (const [actorId, { label }] of Object.entries(bindings)) {
+            const subject = resolve({ kind: 'actor', actorId }, `resolve-${actorId}`).subject;
+            Object.assign(stored, canonicalWrite(stored, subject, `https://example.invalid/${label.split(' ')[0]}.png`));
+        }
+        const corvin = seedNpc('Corvin of the Hedge');
+        const glimmergill = seedNpc('Glimmergill');
+        const project = references => projectVisualReferences(multihog.database, chat.chatId, references).byEntryId;
+        expect(project(stored)[corvin].reference).toBe('https://example.invalid/Corvin.png');
+        expect(project(stored)[glimmergill].reference).toBe('https://example.invalid/Glimmergill.png');
+        const ownPortrait = resolve({ kind: 'npc', entryId: corvin }).subject;
+        const direct = canonicalWrite(stored, ownPortrait, 'https://example.invalid/lore.png');
+        expect(project(direct)[corvin].reference).toBe('https://example.invalid/lore.png');
+        const duplicate = seedNpc('Glimmergill (Scout)', 'Other NPCs');
+        expect(project(stored)[glimmergill]).toBeUndefined();
+        expect(project(stored)[duplicate]).toBeUndefined();
+    });
+
     test('deleted subjects retain their reference and cannot donate it to a replacement with the same name', () => {
         const id = seedNpc();
         const subject = resolve({ kind: 'npc', entryId: id }).subject;

@@ -1,5 +1,6 @@
 import { MultihogStateError } from './errors.js';
-import { inspectVisualSelector, readVisualSubject } from './visual-subjects.js';
+import { inspectVisualSelector, readVisualSubject, visualCampaign } from './visual-subjects.js';
+import { actorName, memoActors } from './memo-actors.js';
 import { credentialConfigPaths } from '../../public/scripts/multihog/configuration-policy.js';
 import { decodeImageImport } from './managed-media.js';
 
@@ -51,6 +52,35 @@ export function applyVisualReference(database, chatId, references, target, refer
     return result;
 }
 
+const portraitName = label => actorName(String(label || '').trim().replace(/(?:\s+\([^()]*\))+$/, ''));
+
+function projectMemoPortraitsForNpcCards(database, chatId, byActorId, byEntryId) {
+    if (!Object.keys(byActorId).length) return;
+    const { scopeId, tracker } = visualCampaign(database, chatId);
+    const actorsByName = new Map();
+    for (const [actorId, { label }] of Object.entries(tracker.value.memoActorBindings || {})) {
+        const name = portraitName(label);
+        actorsByName.set(name, actorsByName.has(name) ? null : byActorId[actorId]);
+    }
+    for (const label of [tracker.value.playerCharacter?.name,
+        ...memoActors(tracker.value).filter(actor => actor.tag === 'CHARACTER').map(actor => actor.label)]) {
+        actorsByName.delete(portraitName(label));
+    }
+    const entriesByName = new Map();
+    const entries = database.prepare(`SELECT DISTINCT e.public_id, e.label FROM entries e
+        JOIN scope_books s ON s.lorebook_id = e.lorebook_id WHERE s.scope_id = ? AND e.category = 'NPC'`).all(scopeId);
+    for (const entry of entries) {
+        const name = portraitName(entry.label);
+        entriesByName.set(name, entriesByName.has(name) ? null : entry);
+    }
+    for (const [name, entry] of entriesByName) {
+        const actor = actorsByName.get(name);
+        if (name && entry && actor && !byEntryId[entry.public_id]) {
+            byEntryId[entry.public_id] = { ...actor, category: 'NPC', entryId: entry.public_id, label: entry.label };
+        }
+    }
+}
+
 /** Labels are generated presentation only. Duplicate labels never choose an arbitrary image. */
 export function projectVisualReferences(database, chatId, references) {
     validateVisualReferences(database, chatId, references);
@@ -95,5 +125,6 @@ export function projectVisualReferences(database, chatId, references) {
             map[group.key] = group.records[0].reference;
         }
     }
+    projectMemoPortraitsForNpcCards(database, chatId, byActorId, byEntryId);
     return { bySubjectId, byEntryId, byActorId, customPortraits, customLocationImages, unavailableSubjects, ambiguousLabels };
 }

@@ -16,6 +16,7 @@ import {
     ChatRevisionConflictError,
     ChatStateError,
 } from './errors.js';
+import { commitNarratorMessage, insertMessage, messageSearchText, replaceMessage } from './message-store.js';
 import { UserStateRedoLog } from './redo-log.js';
 import { userStateDatabasePath } from '../user-state/paths.js';
 import { userStateQuickCheckFailures } from '../user-state/quick-check.js';
@@ -24,7 +25,7 @@ import { ENTITY_FIELDS_TABLES } from '../lorebooks/entity-fields.js';
 import { registerRecoveryLog, unregisterRecoveryLog } from '../user-state/recovery-log-registry.js';
 import { ensureMultihogSchema } from '../multihog/schema.js';
 import { recordLifecycleEvent } from '../multihog/lifecycle-events.js';
-import { applyVariantDerivedState, inheritVariantEffect, readVariantEffect, resetVariantEffectForRebuild, variantEffectNeedsRebuild } from '../multihog/variant-effects.js';
+import { applyVariantDerivedState, readVariantEffect, variantEffectNeedsRebuild } from '../multihog/variant-effects.js';
 import { queueDerivedRebuild, rebuildProfile, rewindDerivedTimeline } from '../multihog/derived-rebuild.js';
 import { MULTIHOG_COMPONENTS } from '../../public/scripts/multihog/schema-registry.js';
 import { isGenerationAgentKind } from '../multihog/generation-profile-selection.js';
@@ -95,11 +96,6 @@ function directoryBytes(directory) {
         return total + (item.isDirectory() && !item.isSymbolicLink()
             ? directoryBytes(target) : item.isFile() ? fs.statSync(target).size : 0);
     }, 0);
-}
-
-function messageSearchText(payload) {
-    return [payload?.name, payload?.mes, payload?.extra?.reasoning]
-        .filter(value => typeof value === 'string').join('\n');
 }
 
 function publicMessage(row) {
@@ -713,7 +709,7 @@ export class ChatStateRepository {
                 throw error;
             }
             const componentRevisions = this.#initializeCampaignPreferences(chatId, mutationId, now);
-            for (const item of prepared) this.#insertMessage(chatId, item.messageId, item.ordinal, item.payload, now);
+            for (const item of prepared) insertMessage(this.database, chatId, item.messageId, item.ordinal, item.payload, now);
             this.database.prepare(`INSERT INTO chat_owner_state(owner_id, current_chat_id, revision, updated_at)
                 VALUES (?, ?, 1, ?) ON CONFLICT(owner_id) DO UPDATE SET current_chat_id = excluded.current_chat_id,
                 revision = chat_owner_state.revision + 1, updated_at = excluded.updated_at`).run(owner.id, chatId, now);
@@ -797,73 +793,6 @@ export class ChatStateRepository {
                 WHERE chat_id = ? AND draft_id IS NOT NULL
                   AND status IN ('queued', 'streaming', 'awaiting_client_tool', 'barrier_failed')
             )`).run(chatId, ...ids, chatId);
-    }
-
-    #insertMessage(chatId, messageId, ordinal, payload, now = Date.now()) {
-        const clean = { ...payload };
-        delete clean.message_id;
-        const serialized = json(clean);
-        this.database.prepare(`INSERT INTO chat_messages(message_id, chat_id, ordinal, payload_json, payload_checksum,
-            search_text, speaker, revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`)
-            .run(messageId, chatId, ordinal, serialized, checksum(serialized), messageSearchText(clean),
-                String(clean.name || ''), now, now);
-        this.#insertVariant(chatId, messageId, serialized, now);
-    }
-
-    #insertVariant(chatId, messageId, serializedPayload, now = Date.now(), { sourceRunId = null, inheritEffects = true } = {}) {
-        const payloadChecksum = checksum(serializedPayload);
-        const existing = this.database.prepare(`SELECT v.id FROM multihog_message_variants v
-            LEFT JOIN multihog_variant_tombstones t ON t.variant_id = v.id
-            WHERE v.message_id = ? AND v.checksum = ? AND t.variant_id IS NULL`).get(messageId, payloadChecksum);
-        if (!existing && this.database.prepare(`SELECT 1 FROM multihog_message_variants
-            WHERE message_id = ? AND checksum = ?`).get(messageId, payloadChecksum)) {
-            throw new ChatStateError('An identical deleted swipe cannot be reused. Change the reply before saving it.',
-                'VARIANT_PAYLOAD_REUSED', 409);
-        }
-        if (existing && this.database.prepare(`SELECT 1 FROM multihog_variant_slots
-            WHERE variant_id = ? AND swipe_id <> ?`).get(existing.id, Number(parse(serializedPayload, {})?.swipe_id ?? 0))) {
-            throw new ChatStateError('This reply belongs to a different swipe slot. Reload before saving.',
-                'VARIANT_SLOT_CONFLICT', 409);
-        }
-        const variantId = existing?.id || crypto.randomUUID();
-        const previousVariantId = this.database.prepare('SELECT variant_id FROM multihog_variant_selection WHERE message_id = ?')
-            .get(messageId)?.variant_id || null;
-        if (!existing) {
-            this.database.prepare(`INSERT INTO multihog_message_variants(
-                id, chat_id, message_id, source_run_id, payload_json, checksum, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?)`).run(variantId, chatId, messageId, sourceRunId,
-                serializedPayload, payloadChecksum, now);
-        }
-        const swipeId = Number(parse(serializedPayload, {})?.swipe_id ?? 0);
-        if (Number.isSafeInteger(swipeId) && swipeId >= 0) {
-            this.database.prepare(`INSERT INTO multihog_variant_slots(message_id, swipe_id, variant_id)
-                VALUES (?, ?, ?) ON CONFLICT(message_id, swipe_id) DO UPDATE SET variant_id = excluded.variant_id`)
-                .run(messageId, swipeId, variantId);
-        }
-        this.database.prepare(`INSERT INTO multihog_variant_selection(message_id, variant_id, revision, selected_at)
-            VALUES (?, ?, 1, ?) ON CONFLICT(message_id) DO UPDATE SET variant_id = excluded.variant_id,
-                revision = multihog_variant_selection.revision + 1, selected_at = excluded.selected_at`)
-            .run(messageId, variantId, now);
-        if (!inheritEffects) {
-            this.database.prepare('UPDATE multihog_variant_effect_sets SET selected = 0, updated_at = ? WHERE variant_id = ?')
-                .run(now, previousVariantId);
-            resetVariantEffectForRebuild(this.database, { variantId, chatId, now });
-        } else if (previousVariantId && previousVariantId !== variantId) {
-            inheritVariantEffect(this.database, { fromVariantId: previousVariantId, toVariantId: variantId, chatId, now });
-        }
-        return variantId;
-    }
-
-    #replaceMessage(chatId, messageId, payload, now, options) {
-        const clean = { ...payload };
-        delete clean.message_id;
-        const serialized = json(clean);
-        const result = this.database.prepare(`UPDATE chat_messages SET payload_json = ?, payload_checksum = ?,
-            search_text = ?, speaker = ?, revision = revision + 1, updated_at = ?
-            WHERE chat_id = ? AND message_id = ?`)
-            .run(serialized, checksum(serialized), messageSearchText(clean), String(clean.name || ''), now, chatId, messageId);
-        if (!result.changes) throw new ChatStateError(`Message not found: ${messageId}`, 'MESSAGE_NOT_FOUND', 404);
-        this.#insertVariant(chatId, messageId, serialized, now, options);
     }
 
     #parkMessageOrdinals(chatId, finalCount = 0) {
@@ -981,14 +910,14 @@ export class ChatStateRepository {
                     case 'message.append': {
                         const messageId = UUID_PATTERN.test(operation.messageId) ? operation.messageId : crypto.randomUUID();
                         const ordinal = Number(this.database.prepare('SELECT coalesce(max(ordinal), -1) + 1 AS ordinal FROM chat_messages WHERE chat_id = ?').get(id).ordinal);
-                        this.#insertMessage(id, messageId, ordinal, operation.payload || {}, now);
+                        insertMessage(this.database, id, messageId, ordinal, operation.payload || {}, now);
                         rememberMessage(messageId);
                         if (operation.clientId) createdMessageIds[operation.clientId] = messageId;
                         break;
                     }
                     case 'message.replace':
                         this.#assertNoSnapshotSwipeSwitch(id, String(operation.messageId || ''), operation.payload);
-                        this.#replaceMessage(id, String(operation.messageId || ''), operation.payload || {}, now);
+                        replaceMessage(this.database, id, String(operation.messageId || ''), operation.payload || {}, now);
                         rememberMessage(String(operation.messageId || ''));
                         break;
                     case 'message.delete': {
@@ -1080,13 +1009,13 @@ export class ChatStateRepository {
             const serialized = json(clean);
             const messageId = committedIds[ordinal];
             if (!existing.has(messageId)) {
-                this.#insertMessage(chatId, messageId, ordinal, clean, now);
+                insertMessage(this.database, chatId, messageId, ordinal, clean, now);
                 if (affected.length < 33) affected.push(messageId);
             }
             else {
                 place.run(ordinal, chatId, messageId);
                 if (existing.get(messageId) !== checksum(serialized)) {
-                    this.#replaceMessage(chatId, messageId, clean, now);
+                    replaceMessage(this.database, chatId, messageId, clean, now);
                     if (affected.length < 33) affected.push(messageId);
                 }
             }
@@ -1251,7 +1180,7 @@ export class ChatStateRepository {
                             const messagePayload = ordinal === boundary && branchMessagePayload
                                 ? { ...original, ...branchMessagePayload,
                                     extra: { ...(original.extra || {}), ...(branchMessagePayload.extra || {}) } } : original;
-                            this.#insertMessage(targetId, messageMap[row.message_id], ordinal, remap(messagePayload), now);
+                            insertMessage(this.database, targetId, messageMap[row.message_id], ordinal, remap(messagePayload), now);
                         }
                     } });
                 const rebuild = null;
@@ -1700,7 +1629,7 @@ export class ChatStateRepository {
                 const ordinal = Number(this.database.prepare(`SELECT coalesce(max(ordinal), -1) + 1 AS ordinal
                     FROM chat_messages WHERE chat_id = ?`).get(id).ordinal);
                 storedUserMessage = { ...userMessage, send_date: userMessage.send_date ?? now };
-                this.#insertMessage(id, userMessageId, ordinal, storedUserMessage, now);
+                insertMessage(this.database, id, userMessageId, ordinal, storedUserMessage, now);
             }
             const nextRevision = expectedRevision + 1;
             const groupVariantName = !groupSpeaker ? variantSpeaker?.name : undefined;
@@ -1992,89 +1921,36 @@ export class ChatStateRepository {
                     : Array.isArray(payloadInterrupts) && payloadInterrupts.length
                         ? payloadInterrupts
                         : Array.isArray(draftInterrupts) ? draftInterrupts : [];
-                const existingAssistant = this.database.prepare('SELECT message_id, ordinal, payload_json FROM chat_messages WHERE message_id = ? AND chat_id = ?')
-                    .get(run.assistant_message_id, chat.id);
-                if (['swipe', 'continue'].includes(draft.mode) && !existingAssistant) {
-                    throw new ChatStateError('The original assistant message is missing.', 'INVALID_SWIPE_TARGET', 409);
-                }
-                const isNewSwipe = draft.mode === 'swipe';
-                let derived;
-                if (isNewSwipe) {
-                    const outgoingVariantId = this.database.prepare('SELECT variant_id FROM multihog_variant_selection WHERE message_id = ?')
-                        .get(run.assistant_message_id)?.variant_id || null;
-                    derived = applyVariantDerivedState(this.database, {
-                        chatId: chat.id, outgoingVariantId, incomingVariantId: null, allowAlreadyReverted: true, now,
-                    });
-                }
-                if (existingAssistant) {
-                    if (interrupts.length) {
-                        const existingOrdinal = Number(existingAssistant.ordinal);
-                        const trailing = this.database.prepare('SELECT message_id, ordinal FROM chat_messages WHERE chat_id = ? AND ordinal >= ? ORDER BY ordinal DESC')
-                            .all(chat.id, existingOrdinal);
-                        const bump = this.database.prepare('UPDATE chat_messages SET ordinal = ? WHERE chat_id = ? AND message_id = ?');
-                        for (const row of trailing) bump.run(Number(row.ordinal) + interrupts.length, chat.id, row.message_id);
-                        for (const [offset, msg] of interrupts.entries()) {
-                            const msgId = UUID_PATTERN.test(msg?.message_id) ? msg.message_id : crypto.randomUUID();
-                            this.#insertMessage(chat.id, msgId, existingOrdinal + offset, msg, now);
-                        }
-                    }
-                    let committedPayload = cleanAssistantPayload;
-                    if (['swipe', 'continue'].includes(draft.mode)) {
-                        const previous = parse(existingAssistant.payload_json, {});
-                        const swipes = Array.isArray(previous.swipes) && previous.swipes.length
-                            ? previous.swipes.slice() : [String(previous.mes || '')];
-                        const swipeInfo = Array.isArray(previous.swipe_info) ? previous.swipe_info.slice() : [];
-                        while (swipeInfo.length < swipes.length) swipeInfo.push({ extra: {} });
-                        committedPayload = { ...previous, ...cleanAssistantPayload, swipe_id: swipes.length,
-                            swipes: [...swipes, String(cleanAssistantPayload.mes || '')],
-                            swipe_info: [...swipeInfo, {
-                                send_date: cleanAssistantPayload.send_date ?? now,
-                                gen_started: cleanAssistantPayload.gen_started,
-                                gen_finished: cleanAssistantPayload.gen_finished,
-                                extra: cleanAssistantPayload.extra || {},
-                            }] };
-                    }
-                    this.#replaceMessage(chat.id, run.assistant_message_id, committedPayload, now, { inheritEffects: !isNewSwipe });
-                }
-                else {
-                    let ordinal = Number(this.database.prepare(`SELECT coalesce(max(ordinal), -1) + 1 AS ordinal
-                        FROM chat_messages WHERE chat_id = ?`).get(chat.id).ordinal);
-                    for (const msg of interrupts) {
-                        const msgId = UUID_PATTERN.test(msg?.message_id) ? msg.message_id : crypto.randomUUID();
-                        this.#insertMessage(chat.id, msgId, ordinal++, msg, now);
-                    }
-                    this.#insertMessage(chat.id, run.assistant_message_id, ordinal, cleanAssistantPayload, now);
-                }
-                const selected = this.database.prepare('SELECT variant_id FROM multihog_variant_selection WHERE message_id = ?')
-                    .get(run.assistant_message_id);
-                this.database.prepare('UPDATE multihog_message_variants SET source_run_id = ? WHERE id = ?')
-                    .run(runId, selected.variant_id);
-                promoteNarratorToolEffects(this.database, { runId, chatId: chat.id, variantId: selected.variant_id, now });
+                const { variantId, derived } = commitNarratorMessage(this.database, {
+                    runId, chat, messageId: run.assistant_message_id, mode: draft.mode,
+                    payload: cleanAssistantPayload, interrupts, now,
+                });
+                promoteNarratorToolEffects(this.database, { runId, chatId: chat.id, variantId, now });
                 this.database.prepare('DELETE FROM chat_stream_drafts WHERE draft_id = ?').run(draft.draft_id);
                 const nextRevision = Number(chat.revision) + 1;
                 this.database.prepare(`UPDATE chats SET revision = ?, projection_dirty = 1, updated_at = ? WHERE id = ?`)
                     .run(nextRevision, now, chat.id);
                 this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'succeeded', output_json = ?,
                     lease_token = NULL, lease_expires_at = NULL, error_json = NULL, updated_at = ?, completed_at = ?
-                    WHERE id = ?`).run(json({ messageId: run.assistant_message_id, variantId: selected.variant_id }), now, now, job.id);
+                    WHERE id = ?`).run(json({ messageId: run.assistant_message_id, variantId }), now, now, job.id);
                 const jobIds = queuePostTurnPipeline(this.database, { runId, chatId: chat.id,
                     inputRevisions: run.input_revisions_json, predecessorJobId: job.id, now });
                 this.database.prepare(`UPDATE multihog_generation_runs SET status = 'streaming',
                     selected_variant_id = ?, draft_id = NULL, updated_at = ? WHERE id = ?`)
-                    .run(selected.variant_id, now, runId);
+                    .run(variantId, now, runId);
                 this.database.prepare(`INSERT INTO multihog_lifecycle_events(
                     event_type, chat_id, message_id, variant_id, generation_id, chat_revision,
                     component_revisions_json, mutation_id, payload_json, committed_at
                 ) VALUES ('generation:finalized', ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-                    .run(chat.id, run.assistant_message_id, selected.variant_id, runId, nextRevision,
+                    .run(chat.id, run.assistant_message_id, variantId, runId, nextRevision,
                         run.input_revisions_json, mutationId, json({ jobs: jobIds }), now);
                 if (derived && (derived.loreChanged || Object.keys(derived.componentRevisions).length)) {
                     recordLifecycleEvent(this.database, { type: 'message:variant-selected', chatId: chat.id,
-                        messageId: run.assistant_message_id, variantId: selected.variant_id, generationId: runId,
+                        messageId: run.assistant_message_id, variantId, generationId: runId,
                         chatRevision: nextRevision, mutationId, now, ...derived, payload: { loreChanged: derived.loreChanged } });
                 }
                 return { chatId: chat.id, revision: nextRevision, runId, messageId: run.assistant_message_id,
-                    variantId: selected.variant_id, status: 'streaming', jobs: jobIds, ...(derived || {}) };
+                    variantId, status: 'streaming', jobs: jobIds, ...(derived || {}) };
             } });
         this.#projectSafely(response.chatId);
         return { ...response, ...this.#loadResponseIdentity(response.chatId, response.revision),

@@ -140,6 +140,7 @@ export async function executeNarratorJob({
     tools = {},
     testHooks = {},
     readSecret,
+    registerPendingDraft,
     signal,
 }) {
     signal?.throwIfAborted();
@@ -254,6 +255,7 @@ export async function executeNarratorJob({
     let emittedStreamingEvent = false;
     let pendingBytes = 0;
     let lastCheckpointAt = Date.now();
+    registerPendingDraft?.(() => pendingBytes ? { revision: Number(draft.revision), payload } : null);
 
     const persist = async (nextPayload) => {
         signal?.throwIfAborted();

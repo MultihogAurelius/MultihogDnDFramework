@@ -866,6 +866,44 @@ describe('server-owned Narrator execution', () => {
         expect(chats.getChat(chat.chatId).messages.at(-1).mes).toBe('Next reply.');
     });
 
+    test('stopping after text streams commits the partial reply and includes it in the next prompt', async () => {
+        const queued = queue();
+        const opening = 'The door opens'.padEnd(2048, ' ');
+        const partial = opening + 'to reveal';
+        let streamReady;
+        const ready = new Promise(resolve => { streamReady = resolve; });
+        const worker = coordinator({ async *dispatch({ signal }) {
+            yield { type: 'delta', text: opening };
+            yield { type: 'delta', text: 'to reveal' };
+            streamReady();
+            await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }));
+        } });
+        worker.runOnce();
+        await ready;
+        expect(multihog.getGenerationRun(queued.runId).draft.payload.mes).toBe(opening);
+
+        const options = { expectedRevision: queued.revision, mutationId: 'stop-partial-reply' };
+        const stopped = worker.abortGeneration(queued.runId, options);
+        await worker.waitForIdle();
+        expect(stopped.run).toMatchObject({ status: 'aborted', draft: null, assistantMessage: {
+            payload: { mes: partial, extra: { streaming: false } },
+        } });
+        expect(stopped.run.jobs.find(job => job.kind === 'narrator')?.status).toBe('cancelled');
+        expect(stopped.run.jobs.every(job => ['pre-prompt-context', 'prompt-snapshot', 'narrator'].includes(job.kind))).toBe(true);
+        expect(worker.abortGeneration(queued.runId, options).run.selectedVariantId).toBe(stopped.run.selectedVariantId);
+
+        close();
+        open();
+        const restored = chats.getChat(chat.chatId);
+        expect(restored.messages.map(message => message.mes)).toEqual(['Enter the mine.', partial]);
+        const next = chats.queueGeneration({ chatId: chat.chatId, expectedRevision: restored.revision,
+            loadToken: restored.loadToken, mutationId: 'turn-after-partial',
+            profileId: stopped.run.profile.id, userMessage: { is_user: true, mes: 'What is inside?' } });
+        await coordinator(scriptedProvider([{ type: 'delta', text: 'A staircase.' }, { type: 'done' }])).waitForIdle();
+        expect(multihog.getGenerationRun(next.runId).promptSnapshot.chat.messages)
+            .toContainEqual(expect.objectContaining({ payload: expect.objectContaining({ mes: partial }) }));
+    });
+
     test('a live worker renews long-running jobs without consuming retries, then stops renewing after abort', async () => {
         const queued = queue();
         jest.useFakeTimers();

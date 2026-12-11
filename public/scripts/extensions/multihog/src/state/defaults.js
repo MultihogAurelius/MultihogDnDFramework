@@ -318,8 +318,8 @@ export function buildDefaultSettings() {
 
         onboardingPersonaWordsCustom: "",
 
-        /** Instant Action: when true, auto-send "Begin the adventure" after the character is ready. On by default; uncheck to type your own first action. */
-        onboardingSendStarterMessage: true,
+        /** Instant Action: when true, auto-send "Begin the adventure" after the character is ready. Off by default; uncheck to type your own first action. */
+        onboardingSendStarterMessage: false,
 
         /** Instant Action: when true, roll a starting level from 1–10. Off by default so new characters start at Level 1 with 0 XP. */
         onboardingInstantActionRandomLevel: false,

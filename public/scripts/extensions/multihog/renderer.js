@@ -1947,7 +1947,7 @@ function formatValueToCurrency(totalCp, detectedCurrency) {
                         <div class="rt-quickstart-flag">
                             <label for="rt-quickstart-send-starter" title="If this is checked, the AI automatically starts the campaign as soon as the rolled character is ready.">
                                 <span>Send Starter Message?</span>
-                                <input type="checkbox" id="rt-quickstart-send-starter" ${obSettings.onboardingSendStarterMessage !== false ? 'checked' : ''} aria-label="Send Starter Message" />
+                                <input type="checkbox" id="rt-quickstart-send-starter" ${obSettings.onboardingSendStarterMessage === true ? 'checked' : ''} aria-label="Send Starter Message" />
                             </label>
                             <span class="rt-cr-help-icon" title="If this is checked, the AI automatically starts the campaign as soon as the rolled character is ready.">?</span>
                         </div>

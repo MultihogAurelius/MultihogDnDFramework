@@ -69,7 +69,7 @@ Together they solve the four core problems of LLM tabletop RP: the AI forgetting
 ---
 
 <p align="center">
-  <img src="https://github.com/user-attachments/assets/8e615285-1eed-4312-98c6-6cb47febaed5" width="100%" alt="Combat in progress" />
+  <img src="docs/screenshots/combat-in-progress.png" width="100%" alt="Combat in progress" />
   <br>
   <em>Some combat in progress</em>
 </p>

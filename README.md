@@ -37,7 +37,7 @@ Together they solve the four core problems of LLM tabletop RP: the AI forgetting
 ---
 
 <p align="center">
-  <img src="https://github.com/user-attachments/assets/ea7d9ff2-9c32-4a81-9c28-d4f11a7e26f7" width="60%" alt="Combat in progress" />
+  <img src="https://github.com/user-attachments/assets/9d7303bf-1a1a-4309-b5f8-5a2d78e026e2" width="60%" alt="Combat in progress" />
   <br>
   <em>What is even Map Evolution? Well, this screenshot illustrates it quite well!</em>
 </p>

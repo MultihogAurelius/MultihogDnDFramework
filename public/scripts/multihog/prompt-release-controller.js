@@ -4,6 +4,7 @@ import { inspectPromptRelease, commitPromptRelease, resetPromptDefaults } from '
 import { PROMPT_DEFAULTS_CATEGORIES } from '../extensions/multihog/src/state/factory-and-diff.js';
 
 const DEFINITIVE_REJECTIONS = new Set(['GENERATION_IN_PROGRESS', 'COMPANION_IN_PROGRESS', 'CAMPAIGN_REQUIRED', 'REVISION_CONFLICT']);
+const CAMPAIGN_CATEGORIES = new Set(['sysprompt', 'tracker']);
 
 function verify(view, chatId) {
     if (view?.chatId !== chatId || typeof view.release?.fingerprint !== 'string' || !view.release.fingerprint
@@ -68,6 +69,10 @@ export function createPromptReleaseController({ identity = getChatIdentity, sign
                 if (changed) {
                     selection = view.autoUpdate ? { categories: [...PROMPT_DEFAULTS_CATEGORIES] } : await choose(structuredClone(view));
                     if (!selection) return { cancelled: true };
+                    if (!chatId && (selection.saveCartridge
+                        || (Array.isArray(selection.categories) && selection.categories.some(category => CAMPAIGN_CATEGORIES.has(category))))) {
+                        return { campaignRequired: true };
+                    }
                     if (selection.saveCartridge) {
                         if (!current()) return { detached: true };
                         if (!await saveCartridge(view.release.version) || !current()) return { cancelled: true };

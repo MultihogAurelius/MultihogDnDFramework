@@ -66,6 +66,7 @@ const bindings = new WeakMap();
 export function installPromptReleaseUpdates(root = globalThis.document, { create = createPromptReleaseController,
     ready = callback => appStateClient.onStartupReady(callback), render = () => renderPromptReleaseUi(root),
     report = error => globalThis.toastr?.error(error.message, 'Prompt update was not acknowledged'),
+    reportCampaignRequired = () => globalThis.toastr?.info('Open a campaign, then review the pending prompt update.', 'Prompt Defaults'),
     notify = result => globalThis.toastr?.success(result.categories.length ? `Updated ${result.categories.length} prompt categories.` : 'Kept custom prompts unchanged.', 'Prompt Defaults'),
     choose = choosePromptRelease, saveCartridge,
 } = {}) {
@@ -74,7 +75,9 @@ export function installPromptReleaseUpdates(root = globalThis.document, { create
     const onPending = pending => { if (button) { button.style.display = pending ? '' : 'none'; button.classList.toggle('rt-prompt-upgrade-pending', pending); button.setAttribute('aria-hidden', pending ? 'false' : 'true'); } };
     const controller = create({ choose, saveCartridge, onPending, onSaved: (result, { startup, reviewed } = {}) => { render(); if (!startup || reviewed || result.categories.length) notify(result); } });
     const failed = error => { onPending(true); report(error); };
-    const review = () => { void controller.review().catch(failed); };
+    const review = () => {
+        void controller.review().then(result => { if (result?.campaignRequired) reportCampaignRequired(); }).catch(failed);
+    };
     button?.addEventListener('click', review);
     const startup = new Promise(resolve => {
         ready(() => { void controller.startup().catch(failed).finally(resolve); });

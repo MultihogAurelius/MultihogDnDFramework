@@ -3,7 +3,8 @@ import { createPromptReleaseController } from '../../../multihog/prompt-release-
 
 function fixture(chatId = 'a') {
     let target = { state: chatId ? 'loaded' : 'unloaded', chatId }, n = 0;
-    const fence = new AbortController(), view = { chatId, chatRevision: chatId ? 7 : null,
+    let fence = new AbortController();
+    const view = { chatId, chatRevision: chatId ? 7 : null,
         expectedRevisions: { 'global-config': 3, ...(chatId ? { 'campaign-config': 2, scheduler: 1, tracker: 0 } : {}) },
         release: { version: 'new', fingerprint: 'new-fingerprint' }, acknowledgedFingerprint: 'old', acknowledgedVersion: 'old',
         changedCategories: ['tracker', 'world'], autoUpdate: false };
@@ -15,7 +16,7 @@ function fixture(chatId = 'a') {
         choose, saveCartridge, onSaved: saved, onPending: pending, mutationId: () => `release-${++n}` });
     return { controller, view, inspect, commit, choose, saveCartridge, saved, pending,
         invalidate() { fence.abort(); },
-        navigate() { target = { state: 'loaded', chatId: 'b' }; fence.abort(); } };
+        navigate() { target = { state: 'loaded', chatId: 'b' }; fence.abort(); fence = new AbortController(); } };
 }
 describe('captured prompt-release review', () => {
     it('acknowledges a fresh install without prompting or sending prompt snapshots', async () => {
@@ -73,6 +74,27 @@ describe('captured prompt-release review', () => {
         await f.controller.startup();
         expect(f.commit).toHaveBeenCalledOnce();
         expect(f.saved).toHaveBeenCalledWith(expect.objectContaining({ ok: true }), { startup: true, reviewed: true });
+    });
+    it('keeps an automatic campaign update pending while no campaign is loaded', async () => {
+        const f = fixture('');
+        f.view.autoUpdate = true;
+        await expect(f.controller.startup()).resolves.toEqual({ campaignRequired: true });
+        expect(f.pending).toHaveBeenLastCalledWith(true);
+        expect(f.commit).not.toHaveBeenCalled();
+    });
+    it('defers manual campaign updates and cartridge backups before committing', async () => {
+        const f = fixture('');
+        await expect(f.controller.review()).resolves.toEqual({ campaignRequired: true });
+        f.choose.mockResolvedValueOnce({ categories: [], saveCartridge: true });
+        await expect(f.controller.review()).resolves.toEqual({ campaignRequired: true });
+        expect(f.saveCartridge).not.toHaveBeenCalled();
+        expect(f.commit).not.toHaveBeenCalled();
+        f.navigate();
+        f.view.chatId = 'b';
+        f.view.chatRevision = 7;
+        Object.assign(f.view.expectedRevisions, { 'campaign-config': 2, scheduler: 1, tracker: 0 });
+        await expect(f.controller.review()).resolves.toMatchObject({ ok: true, chatId: 'b' });
+        expect(f.commit).toHaveBeenCalledOnce();
     });
     it('backs up as a Cartridge before inspecting fresh revisions and resetting all', async () => {
         const f = fixture(); f.choose.mockResolvedValueOnce({ categories: [], saveCartridge: true });

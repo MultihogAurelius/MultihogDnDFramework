@@ -347,7 +347,7 @@ describe('complete server-owned modeled-agent pipeline', () => {
         expect(lore.readEntries([id])[0].renderedCore).toContain('Species: Human');
     });
 
-    test('a rejected bare record leaves lore untouched and the next attempt receives the validation error', async () => {
+    test.each([false, true])('a rejected commit leaves lore untouched and gives the retry field feedback (unknown ID: %s)', async unknownId => {
         const { args, id, job } = loreExecutorFixture();
         const bareRecord = { category: 'NPC', label: "Anna's Brother", parentId: 'LOC:0' };
         const update = [{ id, content: 'Her brother arrived unannounced.' }];
@@ -358,15 +358,19 @@ describe('complete server-owned modeled-agent pipeline', () => {
         } });
         let error;
         try {
-            await executeLorebookAgentJob({ ...args, provider: dispatchCommit({ record: [bareRecord, bareRecord], update }) });
+            const action = unknownId ? { activate: ['NPC:263'], update } : { record: [bareRecord, bareRecord], update };
+            await executeLorebookAgentJob({ ...args, provider: dispatchCommit(action) });
         } catch (rejected) {
             error = rejected;
         }
-        expect(error).toMatchObject({ code: 'LOREBOOK_AGENT_INVALID_ACTION',
-            message: 'record[0] requires nonempty fields or chronicle content.' });
+        const validation = unknownId ? { rule: 'unknown_entry_id', path: 'activate[0]', rejectedId: 'NPC:263' }
+            : { rule: 'commit_shape', path: 'record[0]' };
+        expect(error).toMatchObject({ code: 'LOREBOOK_AGENT_INVALID_ACTION', details: validation,
+            message: unknownId ? expect.stringMatching(/^activate\[0\].*NPC:263.*New records activate automatically/)
+                : 'record[0] requires nonempty fields or chronicle content.' });
         expect(lore.getBook('Scoped NPCs')).toEqual(before);
         expect(multihog.getComponent('campaign', chat.chatId, MULTIHOG_COMPONENTS.SCHEDULER)).toEqual(scheduler);
-        multihog.completeJob({ jobId: job.id, leaseToken: job.leaseToken, error: { code: error.code, message: error.message } });
+        multihog.completeJob({ jobId: job.id, leaseToken: job.leaseToken, error: { code: error.code, message: error.message, validation } });
         multihog.database.prepare('UPDATE multihog_generation_jobs SET next_attempt_at = 0 WHERE id = ?').run(job.id);
         const retry = multihog.claimNextJob({ kinds: ['lorebook-agent'] });
         await executeLorebookAgentJob({ ...args, job: retry, provider: { async *dispatch(input) {
@@ -379,6 +383,10 @@ describe('complete server-owned modeled-agent pipeline', () => {
         expect(catalog.filter(row => row.label === bareRecord.label)).toHaveLength(1);
         expect(lore.readEntries([id])[0].entry.content).toContain(update[0].content);
         expect(multihog.getGenerationRun(job.runId).jobs.find(row => row.id === job.id).status).toBe('succeeded');
+        const event = multihog.database.prepare(`SELECT payload_json FROM multihog_lifecycle_events
+            WHERE generation_id = ? AND json_extract(payload_json, '$.stage') = 'attempt-retry'`).get(job.runId);
+        expect(JSON.parse(event.payload_json)).toEqual({ jobId: job.id, attempt: 1, source: 'lorebook-agent',
+            stage: 'attempt-retry', code: 'LOREBOOK_AGENT_INVALID_ACTION', validation });
     });
 
     test('all parallel read calls receive correctly paired observations before the sole commit', async () => {

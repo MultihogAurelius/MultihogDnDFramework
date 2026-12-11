@@ -2625,6 +2625,12 @@ export class MultihogRepository {
                 { jobId: job.id, attempt: Number(job.attempt_count), source: 'map-updater',
                     stage: retrying ? 'revision-retry' : 'revision-failed' }, now);
         }
+        if (job.kind === 'lorebook-agent' || job.kind === 'lorebook-cleanup') {
+            this.#recordRunLifecycle(job.run_id, 'generation:activity', `lorebook-attempt-failed:${job.id}:${crypto.randomUUID()}`,
+                { jobId: job.id, attempt: Number(job.attempt_count), source: job.kind,
+                    stage: retrying ? 'attempt-retry' : 'attempt-failed', code: error.code,
+                    ...(error.validation ? { validation: error.validation } : {}) }, now);
+        }
     }
 
     completeJob({ jobId, leaseToken, output = null, error = null, validated = false, componentWrites = [], scopeWrite = null,

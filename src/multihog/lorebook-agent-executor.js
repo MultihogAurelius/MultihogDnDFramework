@@ -172,6 +172,12 @@ function dueForPass(messages, settings) {
     return { due: userTurns >= Math.max(1, Number(settings.routerRunEvery) || 1), watermark, userTurns };
 }
 
+function invalidCommit(message, rule, path, rejectedId) {
+    throw new MultihogStateError(message, 'LOREBOOK_AGENT_INVALID_ACTION', 502, {
+        rule, path, ...(rejectedId ? { rejectedId } : {}),
+    });
+}
+
 function validateCommit(args) {
     const shapes = {
         record: ['label', 'keys', 'fields', 'content', 'category', 'parentId'], update: ['id', 'content'],
@@ -181,34 +187,38 @@ function validateCommit(args) {
         rel: ['id', 'field', 'delta'],
         activate: null, deactivate: null, delete_ids: null,
     };
-    const invalid = (message = 'Lorebook Agent returned an unsupported or malformed commit.') => { throw new MultihogStateError(message,
-        'LOREBOOK_AGENT_INVALID_ACTION', 502); };
-    if (Object.keys(args).some(key => !Object.hasOwn(shapes, key))
-        || Buffer.byteLength(JSON.stringify(args)) > 2 * 1024 * 1024) invalid();
+    const invalid = (path, message) => invalidCommit(message || `Invalid ${path}: check the commit tool schema.`,
+        'commit_shape', path);
+    if (Object.keys(args).some(key => !Object.hasOwn(shapes, key))) {
+        invalid('commit', 'Commit contains an unsupported operation. Use only operations listed in the commit tool schema.');
+    }
+    if (Buffer.byteLength(JSON.stringify(args)) > 2 * 1024 * 1024) invalid('commit', 'Commit exceeds the size limit.');
     for (const [key, items] of Object.entries(args)) {
-        if (!Array.isArray(items) || items.length > 1000) invalid();
+        if (!Array.isArray(items) || items.length > 1000) invalid(key);
         for (const [index, item] of items.entries()) {
+            const path = `${key}[${index}]`;
             const shape = shapes[key];
             if (!shape) {
-                if (typeof item !== 'string' || !item) invalid();
+                if (typeof item !== 'string' || !item) invalid(path);
                 continue;
             }
             if (!item || typeof item !== 'object' || Array.isArray(item)
-                || Object.keys(item).some(field => !shape.includes(field))) invalid();
+                || Object.keys(item).some(field => !shape.includes(field))) invalid(path);
             for (const [field, value] of Object.entries(item)) {
+                const fieldPath = `${path}.${field}`;
                 if (field === 'keys' || field === 'targets') {
                     if (!Array.isArray(value) || value.length > (field === 'keys' ? 6 : 1000)
-                        || value.some(text => typeof text !== 'string' || !text.trim())) invalid();
+                        || value.some(text => typeof text !== 'string' || !text.trim())) invalid(fieldPath);
                 } else if (key === 'record' && field === 'fields') {
-                    if (!value || typeof value !== 'object' || Array.isArray(value)) invalid();
+                    if (!value || typeof value !== 'object' || Array.isArray(value)) invalid(fieldPath);
                     for (const [fKey, fVal] of Object.entries(value)) {
-                        if (typeof fKey !== 'string' || !fKey.trim() || fKey.length > 128 || /[\r\n:]/.test(fKey) || typeof fVal !== 'string' || /\[\/?(?:CORE|MAP)\]/i.test(fVal)) invalid();
+                        if (typeof fKey !== 'string' || !fKey.trim() || fKey.length > 128 || /[\r\n:]/.test(fKey) || typeof fVal !== 'string' || /\[\/?(?:CORE|MAP)\]/i.test(fVal)) invalid(fieldPath);
                     }
                 } else if (key === 'rename' && field === 'parentId') {
-                    if (value !== null && typeof value !== 'string') invalid();
+                    if (value !== null && typeof value !== 'string') invalid(fieldPath);
                 } else if (key === 'rel' && field === 'delta') {
-                    if (!Number.isSafeInteger(value)) invalid();
-                } else if (typeof value !== 'string') invalid();
+                    if (!Number.isSafeInteger(value)) invalid(fieldPath);
+                } else if (typeof value !== 'string') invalid(fieldPath);
             }
             const required = key === 'record' ? ['label', 'category']
                 : key === 'consolidate' ? ['survivor', 'content', 'targets']
@@ -216,27 +226,32 @@ function validateCommit(args) {
                     : key === 'core' ? ['id', 'field', 'content']
                     : key === 'rename' ? ['id'] : ['id', 'content'];
             if (key === 'record' && !Object.hasOwn(item, 'content') && !Object.hasOwn(item, 'fields')) {
-                invalid(`record[${index}] requires nonempty fields or chronicle content.`);
+                invalid(path, `${path} requires nonempty fields or chronicle content.`);
             }
             if (key === 'record' && item.parentId !== undefined && String(item.category).toUpperCase() !== 'LOC') {
-                invalid(`record[${index}].parentId is allowed only on LOC records.`);
+                invalid(`${path}.parentId`, `${path}.parentId is allowed only on LOC records.`);
             }
-            if (required.some(field => !Object.hasOwn(item, field))
-                || (key === 'rename' && item.label === undefined && item.keys === undefined && item.parentId === undefined)) invalid();
+            const missing = required.find(field => !Object.hasOwn(item, field));
+            if (missing) invalid(`${path}.${missing}`, `${path}.${missing} is required.`);
+            if (key === 'rename' && item.label === undefined && item.keys === undefined && item.parentId === undefined) {
+                invalid(path, `${path} requires a label, keys, or parentId change.`);
+            }
         }
     }
 }
 
 function prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expectedBookRevisions, tracker, manual) {
     const known = new Set(catalog.map(row => row.id));
-    const assertKnown = id => {
-        const value = String(id || '');
-        if (!known.has(value)) throw new MultihogStateError(`Unknown lore entry ID: ${value}.`, 'LOREBOOK_AGENT_INVALID_ACTION', 502);
-        return value;
+    const assertKnown = (id, path) => {
+        if (known.has(id)) return id;
+        const rejectedId = typeof id === 'string' && /^[A-Z][A-Z0-9_]{0,31}:[1-9]\d{0,15}$/.test(id) ? id : null;
+        const hint = path.startsWith('activate[') ? ' New records activate automatically.' : '';
+        invalidCommit(`${path}: unknown lore entry ID${rejectedId ? ` ${rejectedId}` : ''}. Use an exact ID from the campaign catalog.${hint}`,
+            'unknown_entry_id', path, rejectedId);
     };
     const operations = [];
     const createdRefs = [];
-    for (const record of args.record || []) {
+    for (const [index, record] of (args.record || []).entries()) {
         const category = String(record?.category || '').toUpperCase();
         if (!enabledCategories(settings).includes(category)) {
             throw new MultihogStateError(`Lore category ${category || '(empty)'} is not enabled.`, 'LOREBOOK_AGENT_INVALID_ACTION', 502);
@@ -245,7 +260,7 @@ function prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expecte
         let resolvedParentId;
         if (record.parentId !== undefined) {
             const match = String(record.parentId).match(/^\$record:(\d+)$/);
-            resolvedParentId = match ? createdRefs[Number(match[1])] : assertKnown(record.parentId);
+            resolvedParentId = match ? createdRefs[Number(match[1])] : assertKnown(record.parentId, `record[${index}].parentId`);
             if (!resolvedParentId) throw new MultihogStateError(`Unknown parent record reference: ${record.parentId}.`, 'LOREBOOK_AGENT_INVALID_ACTION', 502);
             const parentCategory = match ? args.record[Number(match[1])].category : catalog.find(row => row.id === resolvedParentId)?.category;
             if (String(parentCategory).toUpperCase() !== 'LOC') {
@@ -275,22 +290,24 @@ function prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expecte
         const original = lore.readEntries([id])[0]?.entry.content || '';
         return prepareLorebookRewrite(original, content);
     };
-    for (const update of args.update || []) operations.push({ op: 'append', id: assertKnown(update.id), content: validateLorebookAppend(update.content) });
-    for (const rewrite of args.rewrite || []) operations.push({
-        op: 'replace', id: assertKnown(rewrite.id), content: protectedRewrite(rewrite.id, rewrite.content),
+    for (const [index, update] of (args.update || []).entries()) operations.push({ op: 'append', id: assertKnown(update.id, `update[${index}].id`), content: validateLorebookAppend(update.content) });
+    for (const [index, rewrite] of (args.rewrite || []).entries()) operations.push({
+        op: 'replace', id: assertKnown(rewrite.id, `rewrite[${index}].id`), content: protectedRewrite(rewrite.id, rewrite.content),
     });
-    for (const rename of args.rename || []) operations.push({
-        op: 'patch', id: assertKnown(rename.id),
+    for (const [index, rename] of (args.rename || []).entries()) operations.push({
+        op: 'patch', id: assertKnown(rename.id, `rename[${index}].id`),
         ...(rename.label === undefined ? {} : { label: rename.label }),
         ...(rename.keys === undefined ? {} : { keys: rename.keys }),
-        ...(rename.parentId === undefined ? {} : { parentId: rename.parentId === null ? null : assertKnown(rename.parentId) }),
+        ...(rename.parentId === undefined ? {} : { parentId: rename.parentId === null ? null : assertKnown(rename.parentId, `rename[${index}].parentId`) }),
     });
-    for (const id of args.delete_ids || []) operations.push({ op: 'delete', id: assertKnown(id) });
+    for (const [index, id] of (args.delete_ids || []).entries()) {
+        operations.push({ op: 'delete', id: assertKnown(id, `delete_ids[${index}]`) });
+    }
 
     const consolidated = new Set();
-    for (const item of args.consolidate || []) {
-        const survivorId = assertKnown(item.survivor);
-        const targetIds = (item.targets || []).map(assertKnown);
+    for (const [index, item] of (args.consolidate || []).entries()) {
+        const survivorId = assertKnown(item.survivor, `consolidate[${index}].survivor`);
+        const targetIds = (item.targets || []).map((id, targetIndex) => assertKnown(id, `consolidate[${index}].targets[${targetIndex}]`));
         if (!targetIds.length || targetIds.includes(survivorId) || new Set(targetIds).size !== targetIds.length) {
             throw new MultihogStateError('Consolidation needs distinct targets and a separate survivor.', 'LOREBOOK_AGENT_INVALID_ACTION', 502);
         }
@@ -319,10 +336,10 @@ function prepareCommit(lore, args, settings, catalog, scope, scopeBooks, expecte
 
     const pinned = new Set(scope.value.pinnedRouterKeys || []);
     const deleted = new Set([...(args.delete_ids || []), ...consolidated]);
-    const deactivated = new Set((args.deactivate || []).map(assertKnown).filter(id => !pinned.has(id)));
+    const deactivated = new Set((args.deactivate || []).map((id, index) => assertKnown(id, `deactivate[${index}]`)).filter(id => !pinned.has(id)));
     const nextActive = [...new Set([
         ...scopedActiveLoreIds(scope.value, catalog).filter(id => !deleted.has(id) && !deactivated.has(id)),
-        ...(args.activate || []).map(assertKnown),
+        ...(args.activate || []).map((id, index) => assertKnown(id, `activate[${index}]`)),
         ...createdRefs,
     ])];
     const nextState = {

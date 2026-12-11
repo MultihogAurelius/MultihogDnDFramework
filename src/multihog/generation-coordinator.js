@@ -81,7 +81,16 @@ export class GenerationCoordinator {
     #safeJobError(error, job, fallbackCode) {
         const code = error instanceof MultihogStateError && /^[A-Z][A-Z0-9_]{0,63}$/.test(error.code)
             ? error.code : fallbackCode;
-        return { code, message: this.#safeJobErrorMessage(error, job) };
+        const message = this.#safeJobErrorMessage(error, job);
+        const { rule, path, rejectedId } = error?.details || {};
+        const validation = code === 'LOREBOOK_AGENT_INVALID_ACTION'
+            && ['commit_shape', 'unknown_entry_id'].includes(rule)
+            && typeof path === 'string' && /^[a-zA-Z0-9_.\[\]]{1,96}$/.test(path)
+            ? { rule, path, ...(rule === 'unknown_entry_id' && typeof rejectedId === 'string'
+                && /^[A-Z][A-Z0-9_]{0,31}:[1-9]\d{0,15}$/.test(rejectedId)
+                && message.includes(`unknown lore entry ID ${rejectedId}.`) ? { rejectedId } : {}) }
+            : undefined;
+        return { code, message, ...(validation ? { validation } : {}) };
     }
 
     runOnce({ limit = 25 } = {}) {

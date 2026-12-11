@@ -1,6 +1,6 @@
 import { Popup, POPUP_TYPE, POPUP_RESULT as PR } from '../popup.js';
 import { applySettingsThemeToPopup } from '../extensions/multihog/src/ui/settings-popup.js';
-import { buildCyoaPrompt, DEFAULT_CYOA_SLOTS } from '../extensions/multihog/constants.js';
+import { buildCyoaPrompt, DEFAULT_CYOA_SLOTS, resolveCyoaChoiceMode } from '../extensions/multihog/constants.js';
 import { escapeHtml } from '../extensions/multihog/memo-processor.js';
 import { createCyoaConfigurationEditor } from './cyoa-configuration-editor.js';
 import { CYOA_DEFAULTS, parseCyoaPresetExport } from './cyoa-configuration-contract.js';
@@ -62,6 +62,8 @@ function readSlotsFromPopup(container) {
 function readConfigFromPopup(popupEl) {
     return {
         slots:        readSlotsFromPopup(popupEl),
+        choiceMode:   popupEl.querySelector('#cyoa-choice-mode')?.value ?? 'narrative',
+        useDcInChoices: popupEl.querySelector('#cyoa-use-dc')?.checked !== false,
         useEmojis:    !!popupEl.querySelector('#cyoa-use-emojis')?.checked,
         useXmlTag:    !!popupEl.querySelector('#cyoa-use-xml')?.checked,
         useButtonTags: !!popupEl.querySelector('#cyoa-use-buttons')?.checked,
@@ -274,6 +276,7 @@ export async function showCyoaSettingsPopup({ visualsOnly = false } = {}) {
     try { editor = await createCyoaConfigurationEditor(); }
     catch (error) { toastr.error(error.message, 'CYOA editor unavailable'); return; }
     const cfg = editor.read();
+    const choiceMode = resolveCyoaChoiceMode(cfg);
 
     const slots = (Array.isArray(cfg.slots) && cfg.slots.length ? cfg.slots : DEFAULT_CYOA_SLOTS)
         .map((sl) => (sl?.type === 'roll' ? { ...sl, type: 'narrative' } : sl));
@@ -292,10 +295,20 @@ export async function showCyoaSettingsPopup({ visualsOnly = false } = {}) {
         <div style="font-size:15px;font-weight:bold;margin-bottom:10px;color:var(--SmartThemeBodyColor, #eee);">${visualsOnly ? 'CYOA Appearance' : '⚙️ CYOA Mode Settings'}</div>
         ${visualsOnly ? '' : `
         <div style="margin-bottom:14px;padding:8px 10px;border-radius:6px;background:rgba(120,80,220,0.12);border:1px solid rgba(120,80,220,0.35);font-size:11.5px;line-height:1.45;color:var(--SmartThemeBodyColor,#eee);">
-            <div style="font-weight:600;margin-bottom:4px;">Recommended: Pre-Seeded RNG (RNG Queue)</div>
-            <div style="opacity:0.9;">In Narrator Configuration, prefer <b>Pre-Seeded RNG</b> / the RNG Queue for CYOA mode. <b>RollTheDice</b> tool calls mostly add cost and latency here — choice DCs are already pre-committed in the buttons, so there is no sycophancy risk to solve with live tool rolls.</div>
+            <div style="opacity:0.9;">With <b>Use DC in choices</b> enabled, choice DCs are set before the next RNG Queue is revealed. With it disabled, <b>RollTheDice</b> can resolve checks after the player selects a choice.</div>
         </div>
 
+        <label style="display:flex;align-items:center;gap:8px;margin-bottom:10px;font-size:12px;">
+            Choice generation
+            <select id="cyoa-choice-mode" class="text_pole" style="flex:1;">
+                <option value="narrative" ${choiceMode === 'narrative' ? 'selected' : ''}>Narrative-decided choices</option>
+                <option value="custom" ${choiceMode === 'custom' ? 'selected' : ''}>Custom</option>
+            </select>
+        </label>
+        <label id="cyoa-narrative-count" ${choiceMode === 'custom' ? 'hidden' : ''} style="font-size:12px;">
+            Number of choices <input type="number" id="cyoa-choice-count" class="text_pole" min="1" max="32" value="${slots.length}" style="width:60px;" />
+        </label>
+        <div id="cyoa-custom-slots" ${choiceMode === 'custom' ? '' : 'hidden'}>
         <div style="font-size:11px;font-weight:bold;opacity:0.6;text-transform:uppercase;letter-spacing:0.05em;margin-bottom:6px;">Presets</div>
         <div style="display:flex;gap:5px;margin-bottom:12px;align-items:center;">
             <button id="cyoa-reset-slots" style="background:rgba(200,150,50,0.15);border:1px solid rgba(200,150,50,0.4);border-radius:4px;color:var(--SmartThemeBodyColor,#eee);padding:2px 8px;cursor:pointer;font-size:11px;" title="Reset all slots to default configuration">↺</button>
@@ -315,9 +328,13 @@ export async function showCyoaSettingsPopup({ visualsOnly = false } = {}) {
             ${slots.map((sl, i) => buildCyoaSlotRow(sl, i)).join('')}
         </div>
         <button id="cyoa-add-slot" style="margin-top:6px;width:100%;background:rgba(120,80,220,0.15);border:1px dashed rgba(120,80,220,0.5);border-radius:5px;color:var(--SmartThemeBodyColor,#eee);padding:4px 0;cursor:pointer;font-size:12px;">+ Add Choice</button>
+        </div>
 
         <div style="margin-top:14px;font-size:11px;font-weight:bold;opacity:0.6;text-transform:uppercase;letter-spacing:0.05em;margin-bottom:6px;">Format Options</div>
         <div style="display:flex;flex-direction:column;gap:5px;padding-left:4px;">
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12px;">
+                <input type="checkbox" id="cyoa-use-dc" ${checked(cfg.useDcInChoices)} /> Use DC in choices
+            </label>
             <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12px;">
                 <input type="checkbox" id="cyoa-use-emojis" ${checked(cfg.useEmojis)} /> Use fitting emojis
             </label>
@@ -448,7 +465,25 @@ export async function showCyoaSettingsPopup({ visualsOnly = false } = {}) {
                 if (inp) inp.disabled = !e.target.checked;
                 refreshCyoaStylePreview(dlg);
             }
-            if (e.target.matches('#cyoa-use-emojis, #cyoa-use-xml, #cyoa-use-buttons')) {
+            if (e.target.id === 'cyoa-choice-mode') {
+                const custom = e.target.value === 'custom';
+                dlg.querySelector('#cyoa-custom-slots').hidden = !custom;
+                dlg.querySelector('#cyoa-narrative-count').hidden = custom;
+                dlg.querySelector('#cyoa-choice-count').value = readSlotsFromPopup(dlg).length;
+                regeneratePromptPreview(dlg);
+            }
+            if (e.target.id === 'cyoa-choice-count') {
+                const list = dlg.querySelector('#cyoa-slot-list');
+                const rows = [...list.querySelectorAll('.cyoa-slot-row')];
+                const count = Math.min(32, Math.max(1, Math.round(e.target.valueAsNumber || rows.length)));
+                e.target.value = count;
+                rows.slice(count).forEach(row => row.remove());
+                for (let i = rows.length; i < count; i++) {
+                    list.insertAdjacentHTML('beforeend', buildCyoaSlotRow({ type: 'narrative' }, i));
+                }
+                regeneratePromptPreview(dlg);
+            }
+            if (e.target.matches('#cyoa-use-emojis, #cyoa-use-xml, #cyoa-use-buttons, #cyoa-use-dc')) {
                 regeneratePromptPreview(dlg);
             }
             if (e.target.id === 'cyoa-preset-select') {

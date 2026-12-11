@@ -3,7 +3,7 @@ import { CYOA_VISUAL_CONFIG_KEYS } from '../extensions/multihog/src/state/chat-s
 
 export const CYOA_DEFAULTS = Object.freeze(buildDefaultSettings().cyoaConfig);
 const visual = new Set(CYOA_VISUAL_CONFIG_KEYS);
-const booleans = new Set(['useCustomPrompt', 'useEmojis', 'useXmlTag', 'useButtonTags', 'stripOldChoicesFromPrompt']);
+const booleans = new Set(['useCustomPrompt', 'useDcInChoices', 'useEmojis', 'useXmlTag', 'useButtonTags', 'stripOldChoicesFromPrompt']);
 const reserved = new Set(['__proto__', 'prototype', 'constructor']);
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const bytes = value => new TextEncoder().encode(JSON.stringify(value)).length;
@@ -24,6 +24,7 @@ export function validateCyoaIntent(operation) {
         if (!object(operation.values) || !Object.keys(operation.values).length) fail('Explicit CYOA settings are required.');
         for (const [key, value] of Object.entries(operation.values)) {
             if (key === 'slots') validateCyoaSlots(value);
+            else if (key === 'choiceMode') { if (![null, 'narrative', 'custom'].includes(value)) fail('Unknown CYOA choice mode.'); }
             else if (booleans.has(key)) { if (typeof value !== 'boolean') fail('CYOA flags must be boolean.'); }
             else if (key === 'customPromptText') { if (typeof value !== 'string' || value.length > 128 * 1024) fail('CYOA prompt exceeds 128 KiB.'); }
             else if (['buttonOpacity', 'mechBgOpacity'].includes(key)) { if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) fail('CYOA opacity must be between zero and one.'); }

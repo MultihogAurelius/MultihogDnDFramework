@@ -42,7 +42,7 @@ Review live commits individually with `git show <commit>`. Port their functional
 
 ## Storage architecture
 
-This fork is migrating to one per-user SQLite authority. Inspect the current implementation and tests before assuming every Stage 1C item is complete.
+Multihog uses one authoritative SQLite database per user. Stage 1D component writers take explicit values, targets, and expected revisions. See the [acceptance matrix](docs/stage1d-acceptance-matrix.md) for verification status and [snapshot API retirement](docs/stage1d-snapshot-api-retirement.md) for the current write contracts.
 
 Preserve these rules:
 
@@ -72,16 +72,8 @@ The central safety invariant is: an older, delayed, failed, or misdirected save 
 
 ## Startup ordering
 
-Native settings and Multihog state finish bootstrapping at different times.
+Native settings and Multihog state finish bootstrapping at different times. Defer startup writes until the required state is ready. Keep pending writes available for retry after a genuine failure. Avoid waiting inside extension initialization when that would block native settings from becoming ready. Controllers own debounce and retry for their component writes.
 
-Early Multihog startup mutations must be coalesced into the latest in-memory snapshot and drained only after both documents are ready. Do not:
-
-- Call the database write barrier before startup readiness.
-- Treat ordinary startup deferral as a database failure.
-- Await readiness from inside extension initialization if doing so would prevent native settings from reaching readiness.
-- Drop the pending snapshot after a genuine write failure.
-
-The shared readiness notification must release queued work exactly once.
 
 ## SQLite and projection rules
 

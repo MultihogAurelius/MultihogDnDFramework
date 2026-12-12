@@ -127,7 +127,7 @@ export async function showPlayerCardDetail(startInEditMode = false, { editor } =
             label: pc.name,
             content: pc.bio || '',
             keys: [pc.name],
-        });
+        }, { isPlayer: true });
     });
 
     cancelBtn.addEventListener('click', () => showPane(viewPane));

@@ -1,9 +1,9 @@
 import { readVisualState } from './visual-state.js';
 import { readNpcLibrary, saveNpcToLibrary } from '../extensions/multihog/npc-library.js';
 import { findLibraryNpcByName, extractLibraryIdentityContent } from '../extensions/multihog/npc-library-lib.js';
-import { resolvePortraitSrcForPlayerCharacter } from '../extensions/multihog/portraits.js';
+import { lookupCustomPortraitSrc, resolvePortraitSrcForPlayerCharacter } from '../extensions/multihog/portraits.js';
 
-export const saveCampaignNpcToLibrary = async (item) => {
+export const saveCampaignNpcToLibrary = async (item, { isPlayer = false } = {}) => {
     const name = String(item?.label || item?.name || '').trim();
     if (!name) {
         toastr['warning']('This card has no name to save.', 'Library');
@@ -13,7 +13,9 @@ export const saveCampaignNpcToLibrary = async (item) => {
     const existing = findLibraryNpcByName({ npcLibrary: readNpcLibrary() }, name);
     if (existing && !confirm(`"${name}" is already in the Library. Overwrite it?`)) return;
     try {
-        const campaignPortrait = resolvePortraitSrcForPlayerCharacter(s, name) || '';
+        const campaignPortrait = isPlayer
+            ? resolvePortraitSrcForPlayerCharacter(s, name)
+            : lookupCustomPortraitSrc(s, name, undefined, item.id);
         await saveNpcToLibrary({
             name,
             content: extractLibraryIdentityContent(item.renderedCore ? `[CORE]\n${item.renderedCore}\n[/CORE]` : item.content || ''),

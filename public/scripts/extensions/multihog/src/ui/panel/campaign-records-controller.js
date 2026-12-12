@@ -472,7 +472,7 @@ export function mountCampaignRecordsView({ agentPanel, openMapsGuide, openNpcCre
                                 label: pc.name,
                                 content: pc.bio || '',
                                 keys: [pc.name],
-                            });
+                            }, { isPlayer: true });
                         });
                     }
 

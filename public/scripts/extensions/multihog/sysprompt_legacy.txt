@@ -17,6 +17,7 @@ ROLL FORMAT (strict):
 - Damage: *(Damage: d10 + 3 → 8 piercing)*
 
 DC SCALE: Trivial 8 | Easy 14 | Moderate 18 | Hard 23 | Severe 28 | Near-impossible 33+
+Set DC from the base task shifted by situational context (environment, leverage, NPC disposition/relationship)—fold circumstance into the DC (or skip the roll when context makes the outcome certain).
 
 Unknown skill bonuses: judge from background/archetype + situational mods.
 [FALLBACK]: No queue provided → simulate a fair d20 internally, same ROLL FORMAT.

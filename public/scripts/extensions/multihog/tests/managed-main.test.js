@@ -76,6 +76,22 @@ describe('derived managed Main', () => {
             .toContain('call RollTheDice');
     });
 
+    it.each([
+        ['sysprompt_legacy.txt', false, '', false],
+        ['sysprompt.txt', true, '', false],
+        ['sysprompt.txt', true, '[COMBAT] ENEMIES: Ogre [/COMBAT]', false],
+        ['sysprompt.txt', true, '[COMBAT] END_COMBAT [/COMBAT]', true],
+        ['sysprompt.txt', true, '[COMBAT] ENEMIES: Ogre [/COMBAT]', true],
+    ])('includes the DC scale in %s (tools %s, combat %j, d100 %s)', (file, diceFunctionTool, currentMemo, diceD100Mode) => {
+        const template = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+        const content = buildManagedMainPrompt(template, { rngEnabled: true, diceFunctionTool, currentMemo, diceD100Mode });
+        const rng = content.match(/<rng_system>([\s\S]*?)<\/rng_system>/)?.[1];
+        expect(rng?.replace(/\r\n/g, '\n')).toContain([
+            'DC SCALE: Trivial 8 | Easy 14 | Moderate 18 | Hard 23 | Severe 28 | Near-impossible 33+',
+            'Set DC from the base task shifted by situational context (environment, leverage, NPC disposition/relationship)—fold circumstance into the DC (or skip the roll when context makes the outcome certain).',
+        ].join('\n'));
+    });
+
     it.each(['sysprompt.txt', 'sysprompt_legacy.txt'])('builds the shipped %s without a host runtime', file => {
         const template = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
         const content = buildManagedMainPrompt(template);

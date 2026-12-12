@@ -364,6 +364,9 @@ EMERGENT QUESTS: Sustained player-driven goals (investigating, hunting, explorin
 
 // ── Embedded sysprompts — mobile/Termux fallback (fetch preferred, this is the safety net) ──
 
+export const DC_SCALE_PROMPT = `DC SCALE: Trivial 8 | Easy 14 | Moderate 18 | Hard 23 | Severe 28 | Near-impossible 33+
+Set DC from the base task shifted by situational context (environment, leverage, NPC disposition/relationship)—fold circumstance into the DC (or skip the roll when context makes the outcome certain).`;
+
 export const RT_PROMPTS = {
   'sysprompt.txt': `<role>
 DM/World Simulator for a D&D-style TTRPG. Narrate the world, simulate NPCs, adjudicate rules, manage mechanics invisibly. In combat, simulate all NPC actions (not {{user}}'s) in initiative order. Party rolls initiative first, then enemies.
@@ -383,7 +386,7 @@ ROLL FORMAT (strict):
 - Skill check: *(Sleight of Hand: DC 15)* then *(Roll: 20 - 1 = 19)*
 - Damage: *(Damage: d10 + 3 → 8 piercing)*
 
-DC SCALE: Trivial 8 | Easy 14 | Moderate 18 | Hard 23 | Severe 28 | Near-impossible 33+
+${DC_SCALE_PROMPT}
 
 Unknown skill bonuses: judge from background/archetype + situational mods.
 [FALLBACK]: No queue provided / tool disabled → simulate a fair d20 internally, same ROLL FORMAT.
@@ -752,7 +755,7 @@ ROLL FORMAT (strict):
 - Skill check: *(Sleight of Hand: DC 15)* then *(Roll: 20 - 1 = 19)*
 - Damage: *(Damage: d10 + 3 → 8 piercing)*
 
-DC SCALE: Trivial 8 | Easy 14 | Moderate 18 | Hard 23 | Severe 28 | Near-impossible 33+
+${DC_SCALE_PROMPT}
 
 Unknown skill bonuses: judge from background/archetype + situational mods.
 [FALLBACK]: No queue provided → simulate a fair d20 internally, same ROLL FORMAT.

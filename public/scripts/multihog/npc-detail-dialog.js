@@ -216,13 +216,13 @@ export async function showNpcDetail(item, rel = readNpcRelationship(item?.id)) {
     }
 
     let contentSaving = false;
-    const saveNpcContent = async content => {
+    const saveNpcContent = async (content, options) => {
         if (contentSaving) return false;
         contentSaving = true;
         const controls = [...popupDom.querySelectorAll('button, textarea')].map(node => [node, node.disabled]);
         controls.forEach(([node]) => { node.disabled = true; });
         try {
-            const saved = await npcEditor.saveContent(content);
+            const saved = await npcEditor.saveContent(content, options);
             npcEditor.assertCurrent();
             item = { ...item, ...saved };
             manifestDrafts.discard(chatId, item.id);
@@ -308,7 +308,7 @@ export async function showNpcDetail(item, rel = readNpcRelationship(item?.id)) {
         }
         aiApplyBtn.disabled = true;
         aiApplyBtn.textContent = '…';
-        const ok = await saveNpcContent(aiPreviewText.value);
+        const ok = await saveNpcContent(aiPreviewText.value, { fullEntry: true });
         if (ok && await refreshAcknowledgedViews()) {
             const newHtml = renderEntrySections();
             sectionsDiv.innerHTML = newHtml || `<div style="font-size:14px;color:var(--SmartThemeBodyColor, inherit);opacity:0.5;font-style:italic;padding:16px 0;">No structured sections found.</div>`;

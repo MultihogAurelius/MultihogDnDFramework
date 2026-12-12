@@ -95,6 +95,20 @@ describe('direct NPC dialog owner', () => {
         const generating = node('.rt-npc-popup-ai-generate-btn').handlers.click(); node('.rt-npc-popup-ai-cancel-btn').handlers.click();
         resolve('Late preview'); await generating; expect(node('.rt-npc-popup-ai-preview-text').value).toBe('');
     });
+    it('saves an AI preview as a full entry and renders the acknowledged fields', async () => {
+        const preview = '[CORE]\nAppearance: Blue coat.\n[/CORE]';
+        const fields = [{ key: 'Appearance', value: 'Blue coat.' }];
+        fixture.editor.generate.mockResolvedValue(preview);
+        fixture.editor.saveContent.mockResolvedValue({ ...entry, fields, content: '' });
+        await showNpcDetail(entry);
+        node('.rt-npc-popup-ai-edit-btn').handlers.click();
+        node('.rt-npc-popup-ai-instructions').value = 'New coat';
+        await node('.rt-npc-popup-ai-generate-btn').handlers.click();
+        await node('.rt-npc-popup-ai-apply-btn').handlers.click();
+        expect(fixture.editor.saveContent).toHaveBeenCalledWith(preview, { fullEntry: true });
+        expect(fixture.renderSections).toHaveBeenLastCalledWith('', false, { fields });
+        expect(fixture.refresh).toHaveBeenCalledOnce();
+    });
     it('binds the inspected relationship editor and refreshes actual view owners after its acknowledgement', async () => {
         fixture.view.npcRelationshipBars = true; await showNpcDetail(entry);
         expect(fixture.bindRelationship.mock.calls[0][1]).toBe(fixture.relationship);

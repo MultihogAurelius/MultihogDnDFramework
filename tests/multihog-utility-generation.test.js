@@ -113,7 +113,7 @@ describe('server-owned utility generation', () => {
             entryId: entry.id, entryRevision: entry.revision, bookRevision: entry.bookRevision, scopeRevision: snapshot.scopeRevision, instructions: 'Make her patient.' } });
         const queued = multihog.queueUtilityRun(input);
         const frozen = multihog.getUtilityRun(queued.runId);
-        expect(frozen.messages[1].content).toContain('Brave captain.');
+        expect(frozen.messages[1].content).toContain('[CORE]\nOverview: Brave captain.\n[/CORE]');
         expect(frozen.inputRevisions.npcEntry).toMatchObject({ id: entry.id, revision: entry.revision });
         expect(() => multihog.queueUtilityRun({ ...input, mutationId: 'forged-npc', intent: { ...input.intent, content: 'Forged browser body' } })).toThrow(expect.objectContaining({ code: 'INVALID_NPC_EDIT_INTENT' }));
         const provider = { async *dispatch() { yield { type: 'delta', text: 'Patient captain.' }; yield { type: 'done' }; } };
@@ -354,6 +354,55 @@ describe('server-owned utility generation', () => {
         expect(() => chats.readNpcEditorEntry({ ...read, chatId: other.chatId, expectedRevision: other.revision, loadToken: other.loadToken })).toThrow(expect.objectContaining({ code: 'NPC_ENTRY_UNAVAILABLE' }));
         lore.attachBookToScope(other.chatId, snapshot.entry.book);
         expect(() => chats.commitNpcEditorEntry(commit, lore)).toThrow(expect.objectContaining({ code: 'NPC_BOOK_SHARED' }));
+    });
+
+    test('applying an AI preview updates both card fields and chronicle in durable lore', () => {
+        const { read, commit, snapshot } = npcEditorFixture();
+        const preview = { ...commit, fields: undefined, fullEntry: true, content: 'Patient chronicle.' };
+        expect(() => chats.commitNpcEditorEntry(preview, lore)).toThrow(expect.objectContaining({ code: 'INVALID_NPC_EDIT_BODY' }));
+        expect(chats.readNpcEditorEntry(read)).toEqual(snapshot);
+
+        const result = chats.commitNpcEditorEntry({
+            ...preview, content: '[CORE]\nOverview: Patient captain.\nAppearance: Blue coat.\n[/CORE]\n\nPatient chronicle.',
+        }, lore);
+        const fields = [{ key: 'Overview', value: 'Patient captain.' }, { key: 'Appearance', value: 'Blue coat.' }];
+        expect(result.entry).toMatchObject({ fields, content: 'Patient chronicle.' });
+        expect(chats.readNpcEditorEntry(read).entry.fields).toEqual(fields);
+        const [record] = lore.readEntries([read.entryId]);
+        expect(record.renderedCore).toBe('Overview: Patient captain.\nAppearance: Blue coat.');
+        expect(record.entry.content).toBe('Patient chronicle.');
+    });
+
+    test('NPC AI edits recover the latest legacy profile and keep only narrative in the chronicle', () => {
+        const { read, commit } = npcEditorFixture();
+        const profile = (age, strength) => [
+            `Species: Human, female, ${age} years old`, 'Body: Pale eyes.', 'Worn Equipment: Blue coat.',
+            'Personality: Quiet.', 'Brief Background: Miller.', 'Habits/Behaviors: Feeds the wheel.',
+            `Strengths: ${strength}`, 'Flaws: Bound to the wheel.',
+        ].join('\n');
+        const note = '[Day 1, 11:05 AM] The pond answers her directly.';
+        const older = profile(19, 'Remembers the paths.');
+        const latest = profile(20, 'Knows what the pond wants.');
+        const updated = chats.commitNpcEditorEntry({
+            ...commit, fields: { Species: 'Human, female' }, content: [older, latest, note].join('\n\n'),
+        }, lore);
+        const entry = updated.entry;
+        const input = moduleRequest({ callerId: 'panel-npc-ai-edit', purpose: 'NPC Entry Editor', intent: {
+            kind: 'npc-entry-edit', entryId: read.entryId, entryRevision: entry.revision,
+            bookRevision: entry.bookRevision, scopeRevision: updated.scopeRevision, instructions: 'Give her a new coat.',
+        } });
+        const queued = multihog.queueUtilityRun(input);
+        const prompt = multihog.getUtilityRun(queued.runId).messages[1].content;
+        expect(prompt).toContain(`[CORE]\n${latest}\n[/CORE]\n\n${note}`);
+        expect(prompt).not.toContain(older);
+
+        const result = chats.commitNpcEditorEntry({ ...commit, fields: undefined, mutationId: 'npc-full-edit', fullEntry: true,
+            expectedEntryRevision: entry.revision, expectedBookRevision: entry.bookRevision, expectedScopeRevision: updated.scopeRevision,
+            content: `[CORE]\n${latest.replace('Blue coat.', 'Red coat.')}\n[/CORE]\n\n${latest}\n\n${note}`,
+        }, lore);
+        expect(result.entry.content).toBe(note);
+        expect(result.entry.renderedCore).toContain('Species: Human, female, 20 years old');
+        expect(result.entry.renderedCore).toContain('Worn Equipment: Red coat.');
     });
 
     test('injected failure rolls back NPC content, revisions, history and receipts together', () => {

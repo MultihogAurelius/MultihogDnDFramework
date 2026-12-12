@@ -55,7 +55,7 @@ describe('panel builder', () => {
         expect(source).toContain('showNpcDetail(item, parseRelationship(item.id))');
         const flow = readFileSync(new URL('../../../multihog/npc-detail-dialog.js', import.meta.url), 'utf8');
         expect(flow).toContain('await createNpcEntryEditor(item.id)');
-        expect(flow).toContain('npcEditor.saveContent(content)');
+        expect(flow).toContain('npcEditor.saveContent(content, options)');
         expect(flow).toContain('npcEditor.generate(instructions)');
         expect(flow).not.toContain('sendStateRequest');
         expect(flow).not.toContain('updateLorebookEntry');

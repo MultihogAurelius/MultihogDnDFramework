@@ -31,11 +31,11 @@ export async function createNpcEntryEditor(entryId) {
     return {
         get entry() { return view.entry; },
         assertCurrent,
-        async saveContent(content) {
+        async saveContent(content, { fullEntry = false } = {}) {
             assertCurrent();
             const result = await post('commit', { ...contract, expectedEntryRevision: view.entry.revision,
                 expectedBookRevision: view.entry.bookRevision, expectedScopeRevision: view.scopeRevision,
-                content, mutationId: generateUuid() });
+                content, ...(fullEntry ? { fullEntry } : {}), mutationId: generateUuid() });
             assertCurrent();
             view = result;
             return view.entry;

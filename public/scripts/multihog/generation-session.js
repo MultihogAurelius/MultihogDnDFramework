@@ -203,7 +203,7 @@ export function createGenerationSession({
         }
         if (isTerminalGenerationStatus(run.status)) {
             busy(session, false);
-            if (!session.narratorCommitted && run.status === 'barrier_failed') {
+            if (!session.narratorCommitted && (run.status === 'barrier_failed' || (run.mode === 'manual' && run.status === 'failed'))) {
                 const error = Object.assign(new Error(run.error?.message || 'Generation failed.'),
                     { code: run.error?.code || 'TURN_BARRIER_FAILED', runId: run.id });
                 session.reject?.(error);

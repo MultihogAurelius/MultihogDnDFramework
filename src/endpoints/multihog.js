@@ -118,6 +118,24 @@ router.post('/lore/present-npcs', (request, response) => {
     catch (error) { sendError(response, error); }
 });
 
+router.post('/skeleton/entries/inspect', (request, response) => {
+    try {
+        response.set('Cache-Control', 'no-store').json(repositoryFor(request).inspectSkeletonCreation(request.body || {},
+            getLorebookRepository(request.user.directories.root, request.user.directories.worlds)));
+    } catch (error) {
+        sendError(response, error);
+    }
+});
+
+router.post('/skeleton/entries/create', (request, response) => {
+    try {
+        response.json(repositoryFor(request).commitSkeletonCreation(request.body || {},
+            getLorebookRepository(request.user.directories.root, request.user.directories.worlds)));
+    } catch (error) {
+        sendError(response, error);
+    }
+});
+
 router.post('/lore/entries/commit', (request, response) => {
     try { response.json(repositoryFor(request).commitLoreEntryIntent(request.body || {},
         getLorebookRepository(request.user.directories.root, request.user.directories.worlds))); }

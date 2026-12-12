@@ -96,6 +96,32 @@ describe('atomic scoped World History purge', () => {
         expect(state.getComponent('campaign', chat.chatId, 'map').value.worldProgressionSkeletonAtmosphereSummary).toBe('Seed summary');
     });
 
+    test('skeleton-only purge preserves reports, ordinary lore and progression state', () => {
+        const inspection = state.inspectWorldHistory({ chatId: chat.chatId, skeletonOnly: true }, lore);
+        const scheduler = state.getComponent('campaign', chat.chatId, 'scheduler');
+        const map = state.getComponent('campaign', chat.chatId, 'map');
+        expect(purge(request(inspection))).toMatchObject({ worldCleared: 0, skeletonCleared: 1, affectedIds: [ids[1]] });
+        expect(lore.readEntries(ids).map(row => row.id)).toEqual([ids[0], ...ids.slice(2)]);
+        expect(state.getComponent('campaign', chat.chatId, 'scheduler')).toEqual(scheduler);
+        expect(state.getComponent('campaign', chat.chatId, 'map')).toEqual(map);
+    });
+
+    test('creates a first seed after clearing a skeleton, rejects stale inspection and safely retries', () => {
+        purge(request(state.inspectWorldHistory({ chatId: chat.chatId, skeletonOnly: true }, lore)));
+        const target = state.inspectSkeletonCreation({ chatId: chat.chatId }, lore);
+        const draft = { chatId: chat.chatId, revision: target.revision, mutationId: 'manual-seed',
+            category: 'LOC', label: 'New Harbor', content: 'Ships gather at the breakwater.' };
+        const added = state.commitSkeletonCreation(draft, lore);
+        expect(state.commitSkeletonCreation(draft, lore)).toEqual(added);
+        expect(() => state.commitSkeletonCreation({ ...draft, mutationId: 'stale-seed' }, lore))
+            .toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+        expect(lore.readEntries([added.entryId])).toMatchObject([{ book: target.book, category: 'LOC', entry: {
+            comment: 'LOCATION: New Harbor', content: '[Day 0 Baseline]\nShips gather at the breakwater.',
+            disable: true, extensions: { rpgSkeleton: true },
+        } }]);
+        expect(lore.catalog({ scopeId: 'independent-scope' }).map(row => row.id)).toContain(added.entryId);
+    });
+
     test.each(['scheduler', 'map', 'campaign-config', 'scope', 'book', 'new-report'])('rejects a changed %s before any purge write', kind => {
         const input = request();
         if (kind === 'scope') lore.saveScopeState({ scopeId: 'independent-scope', expectedRevision: 1,

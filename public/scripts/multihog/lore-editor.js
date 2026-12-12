@@ -1,9 +1,12 @@
-import { getCurrentChatName } from '../../script.js';
+import { getCurrentChatName, getRequestHeaders } from '../../script.js';
 import { Popup, POPUP_TYPE } from '../popup.js';
 import { parseEditableDungeonMapJson, serializeDungeonMapDocument } from '../extensions/multihog/dungeon-reality.js';
 import { readCampaignLoreCatalog, readCampaignLoreContext, readCampaignLoreEditEntry } from './lore-catalog.js';
 import { commitManifestEntry } from './manifest-entry-controller.js';
 import { createManualMapEditor } from './manual-map-editor.js';
+import { multihogFetch } from './api-fetch.js';
+import { generateUuid } from './uuid.js';
+import { flushStateSaves, refreshDatabaseCampaign } from '../extensions/multihog/src/state/sqlite-state-store.js';
 
 const editorMarkup = `
     <header class="mh-lore-header">
@@ -12,6 +15,7 @@ const editorMarkup = `
             <p data-lore="campaign"></p>
         </div>
         <div class="mh-lore-views">
+            <button type="button" class="menu_button" data-lore="new" hidden>New premise</button>
             <button type="button" class="menu_button" data-lore="reload">Reload</button>
             <button type="button" class="menu_button" data-lore="close">Close</button>
         </div>
@@ -33,6 +37,22 @@ const editorMarkup = `
             </fieldset>
         </aside>
         <section class="mh-lore-record" aria-label="Selected lore entry">
+            <fieldset data-lore="draft" hidden>
+                <legend>New premise</legend>
+                <div class="mh-lore-pane">
+                    <div class="mh-lore-metadata">
+                        <label>Category
+                            <select class="text_pole" data-lore="category">
+                                <option value="FAC">Faction</option>
+                                <option value="LOC">Location</option>
+                                <option value="EVENT">Conflict</option>
+                            </select>
+                        </label>
+                        <label>Title <input type="text" class="text_pole" data-lore="draft-title" maxlength="500"></label>
+                    </div>
+                    <label>Premise <textarea class="text_pole" data-lore="draft-text" rows="8"></textarea></label>
+                </div>
+            </fieldset>
             <p class="mh-lore-empty" data-lore="empty">Loading campaign lore…</p>
             <fieldset data-lore="record" hidden>
                 <header class="mh-lore-record-heading">
@@ -77,6 +97,7 @@ const editorMarkup = `
     </div>
     <footer class="mh-lore-footer">
         <p data-lore="status" role="status" aria-live="polite"></p>
+        <button type="button" class="menu_button" data-lore="delete" hidden>Delete premise</button>
         <button type="button" class="menu_button menu_button_default" data-lore="save" disabled>Save lore</button>
     </footer>`;
 
@@ -153,19 +174,25 @@ function buildBookTree(bookRows, bookKey) {
 }
 
 /** Every operation belongs to the campaign view captured when the workspace opens. */
-export async function openMultihogLoreEditor() {
+export async function openMultihogLoreEditor({ skeleton = false } = {}) {
     if (editorOpen) return;
+    const heading = skeleton ? 'Edit World Skeleton' : 'Multihog Lore Editor';
     const target = readCampaignLoreContext();
     if (!target) {
-        await Popup.show.text('Multihog Lore Editor', 'Open a campaign chat to edit its lore.');
+        await Popup.show.text(heading, 'Open a campaign chat to edit its lore.');
         return;
     }
 
     const root = document.createElement('div');
     root.className = 'mh-lore-editor';
     root.innerHTML = editorMarkup;
+    root.querySelector('#mh-lore-heading').textContent = heading;
     const ui = Object.fromEntries([...root.querySelectorAll('[data-lore]')].map(node => [node.dataset.lore, node]));
     ui.campaign.textContent = getCurrentChatName() || 'Current campaign';
+    ui.mapped.closest('label').hidden = skeleton;
+    ui.keywords.closest('label').hidden = skeleton;
+    ui.core.hidden = skeleton;
+    ui.new.hidden = !skeleton;
 
     let active = true;
     let busy = false;
@@ -178,6 +205,8 @@ export async function openMultihogLoreEditor() {
     let view = 'lore';
     let mapEditor = null;
     let mapBaseline = '';
+    let creation = null;
+    let createdId = null;
 
     const getContext = () => {
         const current = readCampaignLoreContext();
@@ -194,7 +223,7 @@ export async function openMultihogLoreEditor() {
         if (!entry) return {};
         const changes = {};
         if (ui.name.value !== entry.label) changes.label = ui.name.value.trim();
-        if (ui.keywords.value !== textareaText(entry.keys.join('\n'))) {
+        if (!skeleton && ui.keywords.value !== textareaText(entry.keys.join('\n'))) {
             changes.keys = ui.keywords.value.split('\n').map(key => key.trim()).filter(Boolean);
         }
         if (ui.text.value !== textareaText(entry.content)) changes.content = ui.text.value;
@@ -202,11 +231,12 @@ export async function openMultihogLoreEditor() {
             key: row.querySelector('input').value.trim(), value: row.querySelector('textarea').value.trim(),
         })).filter(field => field.key || field.value);
         const savedFields = entry.fields.map(({ key, value }) => ({ key, value: textareaText(value) }));
-        if (JSON.stringify(fields) !== JSON.stringify(savedFields)) changes.entityFields = fields;
+        if (!skeleton && JSON.stringify(fields) !== JSON.stringify(savedFields)) changes.entityFields = fields;
         return changes;
     }
 
     function isDirty() {
+        if (creation) return Boolean(ui['draft-title'].value || ui['draft-text'].value);
         return view === 'map' ? Boolean(mapEditor && ui.json.value !== mapBaseline) : Object.keys(loreChanges()).length > 0;
     }
 
@@ -214,10 +244,15 @@ export async function openMultihogLoreEditor() {
         const locked = busy || !getContext();
         ui.catalog.disabled = locked;
         ui.record.disabled = locked;
+        ui.draft.disabled = locked;
+        ui.new.disabled = locked || Boolean(creation);
+        ui.delete.hidden = !skeleton || !entry || Boolean(creation);
+        ui.delete.disabled = locked;
         ui.reload.disabled = locked;
         ui.close.disabled = saving;
-        ui.save.disabled = locked || !isDirty();
-        ui.save.textContent = view === 'map' ? 'Save map JSON' : 'Save lore';
+        ui.save.disabled = locked || (creation
+            ? !ui['draft-title'].value.trim() || !ui['draft-text'].value.trim() : !isDirty());
+        ui.save.textContent = view === 'map' ? 'Save map JSON' : skeleton ? 'Save premise' : 'Save lore';
     }
 
     function mayDiscard() {
@@ -384,7 +419,7 @@ export async function openMultihogLoreEditor() {
     }
 
     async function readEntry(row) {
-        const result = await readCampaignLoreEditEntry(row.id, row.category, { getContext });
+        const result = await readCampaignLoreEditEntry(row.id, row.category, { getContext, skeleton });
         if (!getContext()) return;
         if (!result) throw new Error('This entry is no longer available. Reload the catalog.');
         entry = result;
@@ -401,6 +436,8 @@ export async function openMultihogLoreEditor() {
     }
 
     async function chooseEntry(row) {
+        creation = null;
+        ui.draft.hidden = true;
         selection = row || null;
         entry = null;
         mapEditor = null;
@@ -416,7 +453,7 @@ export async function openMultihogLoreEditor() {
         const book = ui.book.value;
         const { entries } = await readCampaignLoreCatalog({ getContext });
         if (!getContext()) return;
-        rows = entries.filter(row => !row.isSkeleton).sort((a, b) => a.book.localeCompare(b.book)
+        rows = entries.filter(row => Boolean(row.isSkeleton) === skeleton).sort((a, b) => a.book.localeCompare(b.book)
             || (a.path || a.label).localeCompare(b.path || b.label));
         const books = [...new Set(rows.map(row => row.book))];
         bookLabels = buildBookLabels(books, ui.campaign.textContent);
@@ -428,8 +465,9 @@ export async function openMultihogLoreEditor() {
         }));
         ui.book.value = books.includes(book) ? book : '';
         const filtered = renderList();
-        await chooseEntry(rows.find(row => row.id === selection?.id) || filtered[0]);
-        if (!rows.length) ui.empty.textContent = 'This campaign has no lore entries yet.';
+        await chooseEntry(rows.find(row => row.id === (createdId || selection?.id)) || filtered[0]);
+        createdId = null;
+        if (!rows.length) ui.empty.textContent = skeleton ? 'This campaign has no skeleton entries yet.' : 'This campaign has no lore entries yet.';
     }
 
     async function run(work, progress, { save = false } = {}) {
@@ -455,6 +493,78 @@ export async function openMultihogLoreEditor() {
         syncControls();
     }
 
+    async function skeletonRequest(action, data) {
+        await flushStateSaves();
+        if (!getContext()) throw new Error('The campaign changed. Reopen the editor.');
+        const response = await multihogFetch(`/api/multihog/skeleton/entries/${action}`, {
+            method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ ...data, chatId: target.chatId }),
+        });
+        const result = await response.json();
+        if (!response.ok) throw Object.assign(new Error(result.error || 'The skeleton request failed.'), { status: response.status });
+        if (result.chatId !== target.chatId || result.scopeId !== target.scopeId) throw new Error('The skeleton scope changed. Reopen the editor.');
+        return result;
+    }
+
+    async function startCreation() {
+        const { revision } = await skeletonRequest('inspect', {});
+        if (!getContext()) return;
+        await chooseEntry(null);
+        creation = { revision };
+        ui.category.value = 'FAC';
+        ui['draft-title'].value = ui['draft-text'].value = '';
+        ui.empty.hidden = true;
+        ui.draft.hidden = false;
+        // The fieldset unlocks when run() finishes.
+        requestAnimationFrame(() => ui['draft-title'].focus());
+    }
+
+    async function saveCreation() {
+        const draft = { category: ui.category.value, label: ui['draft-title'].value, content: ui['draft-text'].value };
+        const signature = JSON.stringify(draft);
+        if (creation.signature && creation.signature !== signature) {
+            throw new Error('Retry with the submitted values or reload before creating another premise.');
+        }
+        creation.signature = signature;
+        creation.mutationId ||= generateUuid();
+        let result;
+        try {
+            result = await skeletonRequest('create', { ...draft, revision: creation.revision, mutationId: creation.mutationId });
+        } catch (error) {
+            if (error.status === 400) {
+                delete creation.signature;
+                delete creation.mutationId;
+            }
+            throw error;
+        }
+        if (!getContext()) return '';
+        if (result.ok !== true || result.mutationId !== creation.mutationId || !/^(?:FAC|LOC|EVENT):[1-9]\d*$/.test(result.entryId)) {
+            throw new Error('The save acknowledgement was invalid. Reload before continuing.');
+        }
+        createdId = result.entryId;
+        await chooseEntry(null);
+        await refreshSkeletonAfterWrite(true);
+        return 'Premise added.';
+    }
+
+    async function refreshSkeletonAfterWrite(created = false) {
+        try {
+            if (created) await refreshDatabaseCampaign(target.chatId);
+            if (!getContext()) return;
+            if (created) document.dispatchEvent(new CustomEvent('rt_lore_agent_updated', { detail: { chatId: target.chatId } }));
+            await loadCatalog();
+        } catch (error) {
+            throw new Error(`The skeleton was saved. Reload the editor to continue. ${error.message}`);
+        }
+    }
+
+    async function deletePremise() {
+        const result = await commitManifestEntry(entry, 'delete');
+        if (result.detached || !getContext()) return '';
+        await chooseEntry(null);
+        await refreshSkeletonAfterWrite();
+        return 'Premise deleted.';
+    }
+
     async function saveLore() {
         const changes = loreChanges();
         if (changes.label === '') throw new Error('Enter a title for this entry.');
@@ -476,7 +586,7 @@ export async function openMultihogLoreEditor() {
         if (result.detached || !getContext()) return '';
         try {
             await loadCatalog();
-            return 'Lore saved.';
+            return skeleton ? 'Premise saved.' : 'Lore saved.';
         } catch (error) {
             entry = null;
             paintEntry();
@@ -523,6 +633,15 @@ export async function openMultihogLoreEditor() {
     ui.reload.addEventListener('click', () => {
         if (mayDiscard()) void run(loadCatalog, 'Reloading catalog…');
     });
+    ui.new.addEventListener('click', () => {
+        if (mayDiscard()) void run(startCreation, 'Preparing a new premise…');
+    });
+    ui.delete.addEventListener('click', () => {
+        if (entry && mayDiscard() && globalThis.confirm(`Delete “${entry.label}” from this skeleton?`)) {
+            void run(deletePremise, 'Deleting premise…', { save: true });
+        }
+    });
+    ui.draft.addEventListener('input', draftChanged);
     ui['show-lore'].addEventListener('click', () => {
         if (view === 'lore' || !mayDiscard()) return;
         mapEditor = null;
@@ -541,7 +660,7 @@ export async function openMultihogLoreEditor() {
     ui.record.addEventListener('input', draftChanged);
     ui.save.addEventListener('click', () => {
         if (!isDirty()) return;
-        void run(view === 'map' ? saveMap : saveLore, 'Saving…', { save: true });
+        void run(creation ? saveCreation : view === 'map' ? saveMap : saveLore, 'Saving…', { save: true });
     });
 
     const retire = () => {

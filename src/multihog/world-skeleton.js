@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { ChatStateError } from '../chat-state/errors.js';
 import { MultihogStateError } from './errors.js';
 import { generationSettings } from './generation-settings.js';
@@ -6,6 +7,65 @@ import { parseSkeletonOutput } from './world-skeleton-parser.js';
 import { isSkeletonEntry } from '../../public/scripts/extensions/multihog/src/state/lore-entry-role.js';
 import { lorebookVisibleContent } from './lorebook-agent-context.js';
 import { scopedSkeletonSourceBooks } from './skeleton-source-preferences.js';
+
+const skeletonCategories = { FAC: 'FACTION', LOC: 'LOCATION', EVENT: 'CONFLICT' };
+const baselinePrefix = '[Day 0 Baseline]\n';
+
+export function createSkeletonOperation(book, { category, label, content }) {
+    return { op: 'create', book, category, entry: {
+        comment: `${skeletonCategories[category]}: ${label}`,
+        content: baselinePrefix + content, key: [], keysecondary: [], constant: false,
+        disable: true, addMemo: true, order: 100, position: 0, extensions: { rpgCategory: category, rpgSkeleton: true },
+    } };
+}
+
+export function resolveSkeletonBook(database, lore, scopeId, prefix, seedBook) {
+    const preferred = `${prefix || 'Campaign'}_Skeleton`;
+    let book = seedBook || preferred;
+    if (!seedBook && lore.getBookRevision(book)) {
+        const scoped = `${preferred} (${scopeId})`;
+        book = scoped;
+        for (let suffix = 2; lore.getBookRevision(book); suffix++) book = `${scoped} ${suffix}`;
+    }
+    const target = database.prepare('SELECT id FROM lorebooks WHERE name = ? COLLATE NOCASE').get(book);
+    if (!seedBook && target) throw new MultihogStateError('A new Skeleton cannot adopt an unrelated book.', 'WORLD_SKELETON_DESTINATION_CONFLICT', 409);
+    return { book, target };
+}
+
+export function inspectSkeletonCreation(repository, lore, { chatId }) {
+    const { database } = repository;
+    if (typeof chatId !== 'string' || !database.prepare('SELECT 1 FROM chats WHERE id = ? AND deleted_at IS NULL').get(chatId)) {
+        throw new MultihogStateError('Open a campaign chat to add a premise.', 'CHAT_NOT_FOUND', 404);
+    }
+    const config = repository.getStoredComponent('campaign', chatId, 'campaign-config');
+    const scopeId = config.value.lorebookScopeId || chatId;
+    const seed = database.prepare(`SELECT b.name FROM entries e
+        JOIN lorebooks b ON b.id = e.lorebook_id JOIN scope_books s ON s.lorebook_id = b.id
+        WHERE s.scope_id = ? AND json_type(e.extra_json, '$.extensions.rpgSkeleton') = 'true'
+        ORDER BY e.id LIMIT 1`).get(scopeId);
+    const { book, target } = resolveSkeletonBook(database, lore, scopeId, config.value.routerCampaignPrefix, seed?.name);
+    if (target && database.prepare('SELECT count(*) AS n FROM scope_books WHERE lorebook_id = ?').get(target.id).n !== 1) {
+        throw new MultihogStateError('Shared lorebooks cannot be edited as private campaign records.', 'ENTRY_BOOK_SHARED', 409);
+    }
+    const scopeRevision = lore.getScopeState(scopeId).revision;
+    const bookRevision = lore.getBookRevision(book);
+    const revision = createHash('sha256').update(JSON.stringify([
+        chatId, scopeId, config.revision, scopeRevision, book, target?.id, bookRevision,
+    ])).digest('hex');
+    return { chatId, scopeId, scopeRevision, book, bookRevision, revision };
+}
+
+export function validateSkeletonCreation({ chatId, revision, mutationId, category, label, content }) {
+    if (typeof chatId !== 'string' || !chatId || typeof revision !== 'string' || !/^[a-f0-9]{64}$/.test(revision)
+        || typeof mutationId !== 'string' || !mutationId || mutationId.length > 200
+        || typeof category !== 'string' || !Object.hasOwn(skeletonCategories, category)
+        || typeof label !== 'string' || !label.trim() || label.trim().length > 500
+        || typeof content !== 'string' || !content.trim() || Buffer.byteLength(baselinePrefix + content, 'utf8') > 1024 * 1024
+        || /\[\/?(?:CORE|MAP)\]/i.test(content)) {
+        throw new MultihogStateError('Choose a premise category and enter a title and plain lore text.', 'INVALID_SKELETON_PREMISE', 400);
+    }
+    return { chatId, revision, mutationId, category, label: label.trim(), content: content.trim() };
+}
 
 export function composeWorldSkeletonPlan(database, chatId, intent) {
     const config = database.prepare(`SELECT payload FROM multihog_components
@@ -53,10 +113,7 @@ export async function executeWorldSkeleton({ repository, lore, job, run, provide
     }
     const rows = lore.readEntries(lore.catalog({ scopeId }).map(row => row.id));
     const seeds = rows.filter(row => isSkeletonEntry(row.entry)).sort((a, b) => Number(a.id.split(':')[1]) - Number(b.id.split(':')[1]));
-    const preferred = `${settings.routerCampaignPrefix || 'Campaign'}_Skeleton`;
-    const book = seeds[0]?.book || (lore.getBookRevision(preferred) ? `${preferred} (${scopeId})` : preferred);
-    const target = repository.database.prepare(`SELECT id FROM lorebooks WHERE name = ? COLLATE NOCASE`).get(book);
-    if (!seeds.length && target) throw new MultihogStateError('A new Skeleton cannot adopt an unrelated book.', 'WORLD_SKELETON_DESTINATION_CONFLICT', 409);
+    const { book, target } = resolveSkeletonBook(repository.database, lore, scopeId, settings.routerCampaignPrefix, seeds[0]?.book);
     const writtenBooks = new Set([book, ...(plan.append ? [] : seeds.map(row => row.book))]);
     for (const name of writtenBooks) {
         const links = repository.database.prepare(`SELECT count(*) AS n, sum(CASE WHEN scope_id = ? THEN 1 ELSE 0 END) AS owned
@@ -79,12 +136,14 @@ export async function executeWorldSkeleton({ repository, lore, job, run, provide
         ? formatSkeletonSource(rows.filter(row => !selectedNames.length || selectedNames.includes(row.book)),
             { lorebookOnly: settings.worldProgressionSkeletonLorebookOnly }) : '';
     if (settings.worldProgressionSkeletonLorebookOnly && (!settings.worldProgressionSkeletonUseLorebooks || !source)) {
-        throw new MultihogStateError('Lorebook-only mode requires usable scoped canon.', 'WORLD_SKELETON_SOURCE_REQUIRED', 409);
+        throw new MultihogStateError('Lorebook-only mode needs at least one usable entry in an enabled source lorebook for this campaign.', 'WORLD_SKELETON_SOURCE_REQUIRED', 409);
     }
     const existing = plan.append && settings.worldProgressionSkeletonUseExisting
         ? seeds.map(row => `### ${row.entry.comment}\n${lorebookVisibleContent(row.entry.content, row.fields).replace(/^\[Day 0 Baseline\]\n?/i, '')}`).join('\n\n') : '';
     const atmosphere = String(settings.worldProgressionSkeletonAtmosphereSummary || '').trim();
-    if (!atmosphere && !source && !existing) throw new MultihogStateError('Skeleton requires a committed source or existing premises.', 'WORLD_SKELETON_SOURCE_REQUIRED', 409);
+    if (!atmosphere && !source && !existing) throw new MultihogStateError(
+        'Save a Skeleton Source or enable a campaign lorebook with usable entries. To build the skeleton by hand, use Edit Skeleton → New premise.',
+        'WORLD_SKELETON_SOURCE_REQUIRED', 409);
     let system = String(settings.worldProgressionSkeletonSystemPrompt || '');
     for (const [placeholder, field, fallback] of [['factionCount', 'worldProgressionSkeletonFactions', 4],
         ['locationCount', 'worldProgressionSkeletonLocations', 4], ['conflictCount', 'worldProgressionSkeletonConflicts', 3]]) {
@@ -107,11 +166,7 @@ Only output factions, locations, and conflicts explicitly mentioned in the suppl
         'Skeleton output contains no usable bounded macro premises.', 'WORLD_SKELETON_INVALID_OUTPUT', 502);
     const removed = new Set(plan.append ? [] : seeds.map(row => row.id));
     const operations = [...removed].map(id => ({ op: 'delete', id }));
-    for (const row of records) operations.push({ op: 'create', book, category: row.category, entry: {
-        comment: `${{ FAC: 'FACTION', LOC: 'LOCATION', EVENT: 'CONFLICT' }[row.category]}: ${row.label}`,
-        content: `[Day 0 Baseline]\n${row.content}`, key: [], keysecondary: [], constant: false,
-        disable: true, addMemo: true, order: 100, position: 0, extensions: { rpgCategory: row.category, rpgSkeleton: true },
-    } });
+    for (const row of records) operations.push(createSkeletonOperation(book, row));
     const scopeState = { ...scope.value };
     for (const key of ['activeWorldKeys', 'activeRouterKeys', 'keywordActivatedKeys', 'pinnedRouterKeys']) {
         if (Array.isArray(scopeState[key])) scopeState[key] = scopeState[key].filter(id => !removed.has(id));

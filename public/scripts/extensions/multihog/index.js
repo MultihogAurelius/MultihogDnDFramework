@@ -208,13 +208,20 @@ function onNativeConfigurationSaved({ keys = [] } = {}) {
 
 
 /** Confirm the inspected immutable campaign targets, then await one atomic commit. */
-async function confirmAndPurgeWorldHistory() {
-    const task = captureWorldHistoryPurge();
+async function confirmAndPurgeWorldHistory({ skeletonOnly = false } = {}) {
+    const task = captureWorldHistoryPurge({ skeletonOnly });
+    const subject = skeletonOnly ? 'World Skeleton' : 'World History';
     let acknowledged = false;
     try {
         const inspection = await task.inspect();
         if (inspection.detached) return;
-        const body = `
+        if (skeletonOnly && !inspection.skeletonCleared) {
+            toastr.info('This campaign has no skeleton entries.', subject);
+            return;
+        }
+        const body = skeletonOnly
+            ? `Delete all ${inspection.skeletonCleared} skeleton premises in this campaign? World Reports and ordinary campaign lore will be kept.`
+            : `
             <div style="text-align:left; font-size:13px; line-height:1.5;">
                 <p>Remove the inspected World Progression history from this campaign?</p>
                 <ul style="margin:8px 0; padding-left:20px;">
@@ -225,26 +232,27 @@ async function confirmAndPurgeWorldHistory() {
                 <p>Ordinary lore, maps, chat messages and other campaigns are not removed. Book names do not select these targets.</p>
                 <p>If any inspected entry or state changes while this dialog is open, the purge is rejected.</p>
             </div>`;
-        const choice = await Popup.show.confirm('Purge World History for this Campaign?', body,
-            withSettingsPopupTheme({ okButton: 'Purge', cancelButton: 'Cancel' }));
+        const choice = await Popup.show.confirm(skeletonOnly ? 'Delete World Skeleton?' : 'Purge World History for this Campaign?', body,
+            withSettingsPopupTheme({ okButton: skeletonOnly ? 'Delete Skeleton' : 'Purge', cancelButton: 'Cancel' }));
         if (choice !== 1 || !task.isCurrent()) return;
         const result = await task.purge();
         if (result.detached || !task.isCurrent()) return;
         acknowledged = result.ok === true;
         if (result.refreshRequired) {
-            toastr.warning('World History was removed, but the view could not refresh. Reload before editing.', 'World Progression');
+            toastr.warning(`${subject} was removed, but the view could not refresh. Reload before editing.`, 'World Progression');
             return;
         }
         renderWorldScheduleStatus();
         await updateSkeletonStatus();
         if (!task.isCurrent()) return;
         scheduleAgentManifestRefresh(true);
-        const message = `Purged ${result.worldCleared} report(s) and ${result.skeletonCleared} skeleton entries.`;
+        const message = skeletonOnly ? `Deleted ${result.skeletonCleared} skeleton entries.`
+            : `Purged ${result.worldCleared} report(s) and ${result.skeletonCleared} skeleton entries.`;
         if (result.projection?.healthy === false) toastr.warning(`${message} Compatibility projections still require repair.`, 'World Progression');
         else toastr.success(message, 'World Progression');
     } catch (error) {
         if (task.isCurrent()) toastr.error(acknowledged
-            ? `World History was removed, but its display could not refresh: ${error.message}`
+            ? `${subject} was removed, but its display could not refresh: ${error.message}`
             : `Purge failed: ${error.message}`, 'World Progression');
     }
 }
@@ -1723,6 +1731,12 @@ export const multihogReady = (async function init() {
         const $wpGenerateAtmosphere = $('#rpg_world_progression_btn_generate_atmosphere');
         const $wpGenerateSkeleton = $('#rpg_world_progression_btn_generate_skeleton');
         const $wpAddSkeleton = $('#rpg_world_progression_btn_add_skeleton');
+        $('#rpg_world_progression_btn_edit_skeleton').on('click', async () => {
+            const { openMultihogLoreEditor } = await import('../../multihog/lore-editor.js');
+            await openMultihogLoreEditor({ skeleton: true });
+            await updateSkeletonStatus();
+        });
+        $('#rpg_world_progression_btn_delete_skeleton').on('click', () => { void confirmAndPurgeWorldHistory({ skeletonOnly: true }); });
 
         const skeletonSources = bindSkeletonSourceControls(document);
         void skeletonSources?.refresh();

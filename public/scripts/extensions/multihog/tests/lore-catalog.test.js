@@ -63,6 +63,16 @@ describe('read-only immutable campaign lore catalog', () => {
         expect(Object.isFrozen(target)).toBe(true);
     });
 
+    it('inspects seed revisions only in the skeleton editor', async () => {
+        const f = editEntryFixture();
+        f.rows[1].entry.extensions = { rpgSkeleton: true };
+        expect(await readCampaignLoreEditEntry('LOC:2', 'LOC', f.options)).toBeNull();
+        expect(await readCampaignLoreEntry('LOC:2', 'LOC', { ...f.options, skeleton: true })).toBeNull();
+        const entry = await readCampaignLoreEditEntry('LOC:2', 'LOC', { ...f.options, skeleton: true });
+        expect(entry.content).toBe('Place');
+        expect(readManifestPinTarget(entry)).toMatchObject({ id: 'LOC:2', scopeId: 'scope-a', entryRevision: 2, bookRevision: 7 });
+    });
+
     it.each(['missing', 'duplicate', 'substituted', 'stale', 'scope'])('rejects %s single-entry edit targets', async failure => {
         const f = editEntryFixture(), original = f.request.getMockImplementation();
         f.request.mockImplementation(async (endpoint, init) => {

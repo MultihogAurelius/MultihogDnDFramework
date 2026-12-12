@@ -1,12 +1,14 @@
 import crypto from 'node:crypto';
 import { MultihogStateError } from './errors.js';
+import { hasStoredMap } from '../lorebooks/map-store.js';
 
 export const WORLD_HISTORY_COMPONENTS = Object.freeze(['campaign-config', 'scheduler', 'map']);
 export const worldHistoryToken = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
 /** Inspect explicit entry metadata inside immutable scope associations, never book names. */
-export function inspectWorldHistory(repository, lore, { chatId, includeSkeleton = true }) {
-    if (typeof chatId !== 'string' || !chatId || typeof includeSkeleton !== 'boolean') {
+export function inspectWorldHistory(repository, lore, { chatId, includeSkeleton = true, skeletonOnly = false }) {
+    if (typeof chatId !== 'string' || !chatId || typeof includeSkeleton !== 'boolean'
+        || typeof skeletonOnly !== 'boolean' || (skeletonOnly && !includeSkeleton)) {
         throw new MultihogStateError('An immutable chat ID and boolean skeleton choice are required.', 'INVALID_WORLD_HISTORY_REQUEST', 400);
     }
     if (!repository.database.prepare('SELECT 1 FROM chats WHERE id = ? AND deleted_at IS NULL').get(chatId)) {
@@ -15,7 +17,7 @@ export function inspectWorldHistory(repository, lore, { chatId, includeSkeleton 
     const documents = Object.fromEntries(WORLD_HISTORY_COMPONENTS.map(component =>
         [component, repository.getComponent('campaign', chatId, component)]));
     const scopeId = String(documents['campaign-config'].value.lorebookScopeId || chatId);
-    const rows = repository.database.prepare(`SELECT e.public_id, e.extra_json, b.name, b.revision,
+    const rows = repository.database.prepare(`SELECT e.id, e.public_id, e.extra_json, b.name, b.revision,
         (SELECT count(*) FROM scope_books other WHERE other.lorebook_id = b.id) AS scope_count
         FROM entries e JOIN lorebooks b ON b.id = e.lorebook_id
         JOIN scope_books s ON s.lorebook_id = b.id WHERE s.scope_id = ? ORDER BY e.id`).all(scopeId);
@@ -24,13 +26,15 @@ export function inspectWorldHistory(repository, lore, { chatId, includeSkeleton 
         const kind = extensions.rpgSkeleton === true ? 'skeleton'
             : extensions.rpgWorldProgression && typeof extensions.rpgWorldProgression === 'object'
                 && !Array.isArray(extensions.rpgWorldProgression) ? 'report' : null;
-        if (!kind || (kind === 'skeleton' && !includeSkeleton)) return [];
+        if (!kind || (kind === 'skeleton' && !includeSkeleton) || (skeletonOnly && kind !== 'skeleton')) return [];
         if (Number(row.scope_count) !== 1) throw new MultihogStateError(
             'A selected World/Skeleton book is shared with another campaign. Separate its ownership before purging.',
             'SHARED_LOREBOOK_CONFLICT', 409);
+        if (skeletonOnly && hasStoredMap(repository.database, row.id)) throw new MultihogStateError(
+            'Remove the private map before deleting its skeleton location.', 'MAP_DETACH_REQUIRED', 409);
         return [{ id: row.public_id, book: row.name, revision: Number(row.revision), kind }];
     });
-    const snapshot = { chatId, scopeId, includeSkeleton,
+    const snapshot = { chatId, scopeId, includeSkeleton, ...(skeletonOnly ? { skeletonOnly } : {}),
         expectedRevisions: Object.fromEntries(Object.entries(documents).map(([name, document]) => [name, document.revision])),
         expectedScopeRevision: lore.getScopeState(scopeId).revision,
         expectedBookRevisions: Object.fromEntries(targets.map(row => [row.book, row.revision])),
@@ -51,7 +55,7 @@ export function prepareWorldHistoryPurge(repository, lore, inspection) {
         loreWrite: { scopeId: inspection.scopeId, expectedScopeRevision: inspection.expectedScopeRevision,
             expectedBookRevisions: inspection.expectedBookRevisions,
             operations: inspection.entryIds.map(id => ({ op: 'delete', id })), scopeState: state },
-        componentWrites: [
+        componentWrites: inspection.skeletonOnly ? [] : [
             { component: 'scheduler', expectedRevision: inspection.expectedRevisions.scheduler, operations: [
                 { type: 'set', path: 'worldProgressionLastFiredAtMinutes', value: -1 },
                 { type: 'set', path: 'worldProgressionLastFiredPeriodLabel', value: '' },

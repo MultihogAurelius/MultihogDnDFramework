@@ -5,7 +5,7 @@ import { inspectCampaignWorldHistory, purgeCampaignWorldHistory } from '../exten
 /** Bind inspection, confirmation and acknowledgement to one immutable chat view. */
 export function captureWorldHistoryPurge({ getIdentity = getChatIdentity, getViewSignal = getChatViewSignal,
     inspect = inspectCampaignWorldHistory, commit = purgeCampaignWorldHistory,
-    mutationId = generateUuid() } = {}) {
+    mutationId = generateUuid(), skeletonOnly = false } = {}) {
     const chatId = getIdentity().chatId;
     const signal = getViewSignal();
     const isCurrent = () => Boolean(chatId) && !signal.aborted && getIdentity().chatId === chatId;
@@ -15,7 +15,7 @@ export function captureWorldHistoryPurge({ getIdentity = getChatIdentity, getVie
         isCurrent,
         async inspect() {
             if (!isCurrent()) return detached();
-            const result = await inspect({ chatId, includeSkeleton: true });
+            const result = await inspect({ chatId, includeSkeleton: true, ...(skeletonOnly ? { skeletonOnly } : {}) });
             if (!isCurrent()) return detached();
             inspected = structuredClone(result);
             return structuredClone(inspected);

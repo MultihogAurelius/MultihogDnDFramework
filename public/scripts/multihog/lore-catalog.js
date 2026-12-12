@@ -98,12 +98,13 @@ async function readScopedLoreEntry(id, category, options, inspectEdit) {
     const matches = catalog.entries.filter(row => row.id === id);
     if (matches.length > 1) throw new Error('Duplicate lore catalog IDs.');
     const selected = matches[0];
-    if (!selected || selected.category !== category || selected.isSkeleton) return null;
+    const skeleton = inspectEdit && options.skeleton === true;
+    if (!selected || selected.category !== category || Boolean(selected.isSkeleton) !== skeleton) return null;
     const result = await reader.post('/api/worldinfo/entries/read', { ids: [id],
         ...(inspectEdit ? { scopeId: reader.scopeId, includeEditTargets: true } : {}) });
     if (!Array.isArray(result.entries) || result.entries.length !== 1 || result.entries[0].id !== id
         || result.entries[0].category !== category || !result.entries[0].entry
-        || isSkeletonEntry(result.entries[0].entry)) throw new Error('Lore entry changed while reading its catalog.');
+        || isSkeletonEntry(result.entries[0].entry) !== skeleton) throw new Error('Lore entry changed while reading its catalog.');
     const row = result.entries[0];
     const state = catalog.scopeState.value;
     let target;

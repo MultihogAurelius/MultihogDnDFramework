@@ -915,11 +915,11 @@ export function getCampaignComponentRevision(chatId, component) {
 }
 
 /** Inspect before confirmation; the returned token binds every affected authority. */
-export async function inspectCampaignWorldHistory({ chatId = activeCampaignId, includeSkeleton = true } = {}) {
+export async function inspectCampaignWorldHistory({ chatId = activeCampaignId, includeSkeleton = true, skeletonOnly = false } = {}) {
     const epoch = campaignLoadEpoch;
     await flushStateSaves();
     if (!chatId || chatId !== activeCampaignId || epoch !== campaignLoadEpoch) throw new Error('The campaign changed before inspection.');
-    const response = await appStateClient.post('/api/multihog/world/history/inspect', { chatId, includeSkeleton });
+    const response = await appStateClient.post('/api/multihog/world/history/inspect', { chatId, includeSkeleton, ...(skeletonOnly ? { skeletonOnly } : {}) });
     const result = await response.json();
     if (!response.ok) throw Object.assign(new Error(result.error || 'World History could not be inspected.'), { code: result.code });
     if (chatId !== activeCampaignId || epoch !== campaignLoadEpoch) throw new Error('The campaign changed during inspection.');

@@ -184,6 +184,29 @@ describe('atomic scoped Skeleton generation', () => {
         await expect(executeWorldProgressionJob(args(job, provider(() => {}, kind === 'empty-output' ? 'No headings.' : output)))).rejects.toBeDefined();
         expect(seeds()).toHaveLength(1); expect(lore.listHistory(chat.chatId)).toEqual([]);
     });
+    test('missing source fails once and allows manual creation and fresh generation', async () => {
+        field('worldProgressionSkeletonAtmosphereSummary', '');
+        const queued = chats.queueWorldTask(request());
+        let providerCalls = 0;
+        const coordinator = new GenerationCoordinator(state, {
+            chats, lore, directories, provider: provider(() => providerCalls++), readSecret: () => '',
+        });
+        await coordinator.waitForIdle();
+        const run = state.getGenerationRun(queued.runId);
+        expect(run).toMatchObject({ status: 'failed', error: { code: 'WORLD_SKELETON_SOURCE_REQUIRED' } });
+        expect(run.jobs[0]).toMatchObject({ status: 'cancelled', attempts: 1, error: { code: 'WORLD_SKELETON_SOURCE_REQUIRED' } });
+        expect(providerCalls).toBe(0);
+        expect(seeds().map(row => row.id)).toEqual([seed]);
+        const target = state.inspectSkeletonCreation({ chatId: chat.chatId }, lore);
+        expect(state.commitSkeletonCreation({ chatId: chat.chatId, revision: target.revision,
+            mutationId: 'manual-after-failed-generation', category: 'FAC', label: 'Canal Wardens', content: 'They keep the locks.' }, lore).ok).toBe(true);
+        field('worldProgressionSkeletonAtmosphereSummary', 'A city linked by canals.');
+        const next = chats.queueWorldTask({ ...request(), mutationId: 'fresh-skeleton-after-source' });
+        await coordinator.waitForIdle();
+        expect(state.getGenerationRun(next.runId).status).toBe('finalized');
+        expect(providerCalls).toBe(1);
+    });
+
     test('parser supports headings/bold names and content labels without turning named-individual sections into seeds', () => {
         expect(parseSkeletonOutput(output).map(row => row.category)).toEqual(['FAC', 'LOC', 'EVENT']);
         expect(parseSkeletonOutput('## CONFLICTS\n**River toll**: Trade pressure.\nParties involved: Councils and guilds.')[0])

@@ -65,7 +65,7 @@ describe('confirmed World History action ownership', () => {
         const index = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
         expect(router).not.toContain('clearWorldInfoBookEntries');
         expect(router).not.toContain('purgeWorldHistoryForChat');
-        const handler = index.slice(index.indexOf('async function confirmAndPurgeWorldHistory()'), index.indexOf('function sleepMs'));
+        const handler = index.slice(index.indexOf('async function confirmAndPurgeWorldHistory('), index.indexOf('function sleepMs'));
         expect(handler.indexOf('await task.inspect()')).toBeLessThan(handler.indexOf('Popup.show.confirm'));
         expect(handler.indexOf('await task.purge()')).toBeLessThan(handler.indexOf('toastr.success'));
         expect(handler).not.toContain('getEffectiveRouterCampaignPrefix');

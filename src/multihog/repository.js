@@ -49,6 +49,7 @@ import { resolvePromptSettings } from '../../public/scripts/multihog/managed-mai
 import { applyControlRoomOperations, validateControlRoomOperations, CONTROL_ROOM_GLOBAL_FIELDS, CONTROL_ROOM_CAMPAIGN_FIELDS } from '../../public/scripts/multihog/control-room-contract.js';
 import { inspectNpcDestination, validateNpcDraft } from './npc-creation.js';
 import { applyLoreEntryIntent, validateLoreEntryIntent } from './lore-entry-intents.js';
+import { createSkeletonOperation, inspectSkeletonCreation, validateSkeletonCreation } from './world-skeleton.js';
 import { readCampaignMaps, readPresentSceneNpcs } from './campaign-lore-views.js';
 import { inspectEvolutionSitePreferences, validateEvolutionSiteIntent, prepareEvolutionSiteIntent } from './evolution-site-preferences.js';
 import { inspectSkeletonSources, validateSkeletonSourceIntent, prepareSkeletonSourceIntent, SKELETON_SOURCE_FIELDS } from './skeleton-source-preferences.js';
@@ -97,7 +98,7 @@ const MAX_UTILITY_REQUEST_BYTES = 2 * 1024 * 1024;
 const MAX_UTILITY_RUNS = 1_000;
 const UTILITY_RETENTION_MS = 7 * 24 * 60 * 60 * 1_000;
 const RETRY_DELAYS_MS = Object.freeze([1_000, 5_000, 30_000]);
-const NON_RETRYABLE_GENERATION_ERRORS = new Set(['PROVIDER_SECRET_MISSING', 'NARRATOR_OUTPUT_LIMIT']);
+const NON_RETRYABLE_GENERATION_ERRORS = new Set(['PROVIDER_SECRET_MISSING', 'NARRATOR_OUTPUT_LIMIT', 'WORLD_SKELETON_SOURCE_REQUIRED']);
 const RECOVERY_TABLES = Object.freeze([
     'multihog_image_media',
     'multihog_evolution_history',
@@ -578,6 +579,28 @@ export class MultihogRepository {
     readCampaignMaps(request) { return readCampaignMaps(this, request); }
     readPresentSceneNpcs(request) { return readPresentSceneNpcs(this, request); }
 
+    inspectSkeletonCreation(request, lore) { return inspectSkeletonCreation(this, lore, request); }
+
+    commitSkeletonCreation(request, lore) {
+        const input = validateSkeletonCreation(request);
+        const { chatId, mutationId } = input;
+        const result = commitGenerationMutation(this, { mutationId, request: { ...input, domain: 'skeleton-create' }, apply: () => {
+            this.#assertCampaignIdle(chatId);
+            return lore.withTransaction(this.database, view => {
+                const target = inspectSkeletonCreation(this, view, input);
+                if (target.revision !== input.revision) {
+                    throw new MultihogStateError('Skeleton changed after inspection. Reload the editor.', 'REVISION_CONFLICT', 409);
+                }
+                const written = view.commitEntries({ chatId, scopeId: target.scopeId,
+                    mutationId: `skeleton-create:${mutationId}`, operations: [createSkeletonOperation(target.book, input)],
+                    expectedScopeRevision: target.scopeRevision, expectedBookRevisions: { [target.book]: target.bookRevision } });
+                return { ok: true, chatId, scopeId: target.scopeId, mutationId, entryId: written.created[0].id };
+            });
+        } });
+        lore.reconcileProjections();
+        return result;
+    }
+
     commitLoreEntryIntent(request, lore) {
         const input = validateLoreEntryIntent(request);
         const result = commitGenerationMutation(this, { mutationId: input.mutationId,
@@ -680,7 +703,8 @@ export class MultihogRepository {
         const result = commitGenerationMutation(this, { mutationId,
             request: { action: 'world-history-purge', chatId, inspection, confirmation }, apply: () => {
                 this.#assertCampaignIdle(chatId);
-                const current = inspectWorldHistory(this, lore, { chatId, includeSkeleton: inspection.includeSkeleton });
+                const current = inspectWorldHistory(this, lore, { chatId, includeSkeleton: inspection.includeSkeleton,
+                    skeletonOnly: inspection.skeletonOnly });
                 if (current.token !== token) throw new MultihogStateError(
                     'World History changed after inspection. Review the current entries before purging.', 'REVISION_CONFLICT', 409);
                 const prepared = prepareWorldHistoryPurge(this, lore, current);
@@ -1694,7 +1718,7 @@ export class MultihogRepository {
 
     /** Terminal runs retain identity and status while large prompt/job payloads age out. */
     #maintainGenerationHistoryWithinTransaction(now, preserveRunId) {
-        const terminal = `r.status IN ('finalized', 'aborted') AND r.draft_id IS NULL
+        const terminal = `r.status IN ('finalized', 'aborted', 'failed') AND r.draft_id IS NULL
             AND NOT EXISTS (SELECT 1 FROM multihog_generation_jobs pending
                 WHERE pending.run_id = r.id AND pending.status NOT IN ('succeeded', 'waived', 'cancelled'))`;
         const removable = this.database.prepare(`SELECT r.id FROM multihog_generation_runs r
@@ -2605,6 +2629,8 @@ export class MultihogRepository {
     }
 
     #failJobWithinTransaction(job, error, now) {
+        // A standalone skeleton task must release the campaign so the user can supply a source.
+        const missingSkeletonSource = job.kind === 'world-progression' && error.code === 'WORLD_SKELETON_SOURCE_REQUIRED';
         const retrying = Number(job.attempt_count) < 4 && !NON_RETRYABLE_GENERATION_ERRORS.has(error?.code);
         if (retrying) {
             const delay = RETRY_DELAYS_MS[Math.max(0, Number(job.attempt_count) - 1)] ?? RETRY_DELAYS_MS.at(-1);
@@ -2612,12 +2638,13 @@ export class MultihogRepository {
                 next_attempt_at = ?, lease_token = NULL, lease_expires_at = NULL, updated_at = ? WHERE id = ?`)
                 .run(serialize(error), now + delay, now, job.id);
         } else {
-            this.database.prepare(`UPDATE multihog_generation_jobs SET status = 'failed', error_json = ?,
+            this.database.prepare(`UPDATE multihog_generation_jobs SET status = ?, error_json = ?,
                 lease_token = NULL, lease_expires_at = NULL, updated_at = ?, completed_at = ? WHERE id = ?`)
-                .run(serialize(error), now, now, job.id);
+                .run(missingSkeletonSource ? 'cancelled' : 'failed', serialize(error), now, now, job.id);
             if (job.required) {
-                this.database.prepare(`UPDATE multihog_generation_runs SET status = 'barrier_failed', error_json = ?,
-                    updated_at = ? WHERE id = ?`).run(serialize({ code: 'TURN_BARRIER_FAILED', jobId: job.id }), now, job.run_id);
+                this.database.prepare(`UPDATE multihog_generation_runs SET status = ?, error_json = ?,
+                    updated_at = ? WHERE id = ?`).run(missingSkeletonSource ? 'failed' : 'barrier_failed',
+                    serialize(missingSkeletonSource ? error : { code: 'TURN_BARRIER_FAILED', jobId: job.id }), now, job.run_id);
             }
         }
         if (job.kind === 'map-updater' && error?.code === 'REVISION_CONFLICT') {
@@ -2823,8 +2850,8 @@ export class MultihogRepository {
                         this.#recordRunLifecycle(job.run_id, 'generation:failed', `job-complete:${jobId}:${leaseToken}`, error, now);
                     }
                 }
-                if (this.database.prepare(`SELECT status FROM multihog_generation_runs WHERE id = ?`)
-                    .get(job.run_id)?.status === 'finalized') {
+                if (['finalized', 'failed'].includes(this.database.prepare('SELECT status FROM multihog_generation_runs WHERE id = ?')
+                    .get(job.run_id)?.status)) {
                     this.#maintainGenerationHistoryWithinTransaction(now, job.run_id);
                 }
                 return { runId: job.run_id };

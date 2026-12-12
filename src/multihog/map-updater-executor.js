@@ -364,6 +364,15 @@ async function runOccupancyPass({
         if (isMapUpdaterNoop(parsed.value)) {
             return { ok: true, noop: true, siteRoot: loadedContext.siteRoot, stamp: !deferWatermark };
         }
+        if (Array.isArray(parsed.value.operations)) {
+            for (const operation of parsed.value.operations) {
+                if (operation?.notEntered === true && text(operation.op).toUpperCase() === 'ADD_ASSET'
+                    && text(operation.kind).toUpperCase() === 'BUILDING') {
+                    // ADD_ASSET already initializes buildings as unentered.
+                    delete operation.notEntered;
+                }
+            }
+        }
         const committed = prepareDungeonMapTransaction({
             lore,
             context: loadedContext,

@@ -12,6 +12,7 @@ OPERATIONS
 - Make only the minimum changes needed for the direct instruction. Allowed op values are ADD_AREA, SET_AREA, ADD_ASSET, SET_ASSET, MOVE_ASSET, REMOVE_ASSET, and SET_CONNECTION.
 - Every operation is one flat object with op and cause. Use exact existing IDs from CURRENT MAP. ADD_AREA and ADD_ASSET use a new name and the extension generates the ID. Never nest fields under asset.
 - ADD_ASSET uses kind, location, and detail. MOVE_ASSET uses asset_id and to. REMOVE_ASSET uses asset_id. SET_ASSET uses asset_id plus only the requested fields. SET_AREA uses area_id. SET_CONNECTION uses from and to plus the requested fields.
+- New BUILDING assets start with notEntered:true automatically. Omit notEntered from ADD_ASSET. If the user asks to mark a building entered, use SET_ASSET with notEntered:false after the building exists.
 - cause is why the change happened. detail is the lasting on-map description of what the asset is — appearance, function, or notable traits. Never ADD_ASSET with only a bare name; write detail the same way routine Map Updater occupancy does.
 - When the instruction creates or materially changes an asset (OBJECT, LOOT, CREATURE, GROUP, BUILDING, HAZARD, TRAP, etc.), include a concise detail string derived from the instruction and supplied story context. SET_ASSET detail when the instruction adds or revises substantive facts about an existing asset.
 - Existing people are CREATURE; unnamed bands are GROUP. Never add the player or a supplied [PARTY] member as an asset.

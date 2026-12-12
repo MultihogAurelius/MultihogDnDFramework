@@ -83,7 +83,7 @@ describe('server-owned Map Updater execution', () => {
         });
     }
 
-    function seedLocationsBook(bookName = `${PREFIX}_Locations`, scopeId = chat.chatId) {
+    function seedLocationsBook(bookName = `${PREFIX}_Locations`, scopeId = chat.chatId, kind = 'DUNGEON') {
         commit(MULTIHOG_COMPONENTS.CAMPAIGN_CONFIG, [
             { type: 'set', path: 'routerCampaignPrefix', value: PREFIX },
         ], `seed-prefix:${bookName}`);
@@ -96,7 +96,7 @@ describe('server-owned Map Updater execution', () => {
                     content: `[CORE]\nA bone-lined hall.\n[/CORE]\n[MAP]\n${JSON.stringify({
                         version: 3,
                         site: SITE,
-                        kind: 'DUNGEON',
+                        kind,
                         areas: [{
                             id: 'ossuary',
                             name: 'Ossuary',
@@ -188,6 +188,33 @@ describe('server-owned Map Updater execution', () => {
             .run(queued.runId);
         return multihog.claimNextJob({ kinds: ['map-updater'] });
     }
+
+    test('adds an unentered building without a correction request for the redundant default', async () => {
+        seedLocationsBook(undefined, undefined, 'SETTLEMENT');
+        const job = claimUpdater();
+        const capture = {};
+        const transaction = {
+            operation_id: 'add-house',
+            operations: [{
+                op: 'ADD_ASSET',
+                kind: 'BUILDING',
+                name: 'Aline\'s House',
+                location: 'ossuary',
+                state: 'ACTIVE',
+                knowledge: 'KNOWN',
+                notEntered: true,
+                detail: 'A small cottage with a propped pane.',
+                cause: 'The party saw the cottage.',
+                evidence: 'CONFIRMED',
+            }],
+        };
+        await executeMapUpdaterJob({
+            repository: multihog, chats, lore, job, directories, readSecret,
+            provider: scriptedProvider([{ type: 'delta', text: JSON.stringify(transaction) }], capture),
+        });
+        expect(capture.requests).toHaveLength(1);
+        expect(mapDocument().assets).toEqual([expect.objectContaining({ name: 'Aline\'s House', notEntered: true })]);
+    });
 
     test('reads arbitrary scoped book names and ignores a matching prefix book owned by another scope', async () => {
         seedLocationsBook('The River Atlas');
